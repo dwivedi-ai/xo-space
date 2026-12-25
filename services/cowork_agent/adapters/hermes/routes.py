@@ -42,7 +42,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from routers.cowork_agent.bff.read_host import require_key_host
+from routers.cowork_agent.bff.read_host import require_key_host_or_coder
 from routers.page_guard import refuse_pages
 from app.core.paths import agent_dir
 from services.cowork_agent.registry.agent_registry import get_agent
@@ -459,7 +459,7 @@ async def hermes_profile_config_set(profile: str, body: HermesConfigSetBody):
 # ── Raw secrets (.env) ───────────────────────────────────────────────────────
 
 
-@router.get("/api/agents/hermes/{profile}/secrets", dependencies=[Depends(require_key_host), Depends(refuse_pages)])
+@router.get("/api/agents/hermes/{profile}/secrets", dependencies=[Depends(require_key_host_or_coder), Depends(refuse_pages)])
 async def hermes_profile_secrets_get(profile: str, request: Request):
     """Return ``<profile>/.env`` as a list of entries. Values are NEVER
     masked here — the FE's secrets tab wants the raw values to let the

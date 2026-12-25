@@ -26,7 +26,7 @@ from routers.cowork_agent.bff.filters import (
     is_valid_value,
     preview_value,
 )
-from routers.cowork_agent.bff.read_host import require_key_host
+from routers.cowork_agent.bff.read_host import require_key_host_or_coder
 from routers.page_guard import refuse_pages
 from services.cowork_agent import scopes
 
@@ -158,7 +158,7 @@ def list_secrets() -> ListSecretsResponse:
     return ListSecretsResponse(items=items, total=len(items))
 
 
-@router.get("/api/secrets/{key}/reveal", response_model=RevealResponse, dependencies=[Depends(require_key_host), Depends(refuse_pages)])
+@router.get("/api/secrets/{key}/reveal", response_model=RevealResponse, dependencies=[Depends(require_key_host_or_coder), Depends(refuse_pages)])
 def reveal_secret(key: str) -> RevealResponse:
     _require_valid_key(key)
     if key in HIDDEN_KEYS:

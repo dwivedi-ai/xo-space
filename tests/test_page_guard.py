@@ -38,6 +38,9 @@ EIGHT = [("POST", "/api/files/list-directory"), ("POST", "/api/files/content"), 
          ("GET", "/api/secrets/env"), ("PUT", "/api/secrets/env"), ("GET", "/api/secrets/A_KEY/reveal"),
          ("PUT", "/api/secrets"), ("GET", "/api/agents/hermes/work/secrets"), ("PUT", "/api/agents/hermes/work/secrets")]
 
+#: The ones that answer with key values.
+KEY_READS = [path for method, path in EIGHT if method == "GET"]
+
 
 def guarded(app: FastAPI) -> TestClient:
     page_guard.add_page_guard(app)
@@ -84,6 +87,22 @@ class EightRequestTests(unittest.TestCase):
                     status, text = self.ask(method, path, headers)
                     self.assertNotIn("not_for_pages", text)
                     self.assertNotEqual(status, 403, text)
+
+    def test_key_values_are_given_to_xo_swarm_in_a_coder_workspace(self) -> None:
+        for path in KEY_READS:
+            with self.subTest(path):
+                self.assertNotEqual(self.ask("GET", path, SWARM)[0], 403)
+
+    def test_key_values_are_refused_to_that_name_outside_coder_or_with_a_port(self) -> None:
+        with_port = {**SWARM, "host": f"{HOSTED}:5002"}
+        for path in KEY_READS:
+            with self.subTest(f"{path} with a port"):
+                status, text = self.ask("GET", path, with_port)
+                self.assertEqual((status, "host_not_allowed" in text), (403, True), text)
+            with self.subTest(f"{path} without the variable"), mock.patch.dict(os.environ):
+                del os.environ["VSCODE_PROXY_URI"]
+                status, text = self.ask("GET", path, SWARM)
+                self.assertEqual((status, "host_not_allowed" in text), (403, True), text)
 
     def test_every_page_is_refused(self) -> None:
         for method, path in EIGHT:
