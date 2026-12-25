@@ -146,12 +146,6 @@ class OauthTests(unittest.TestCase):
         expected = {key for runtime in reg.runtimes() for key in xo_manifest.own_oauth(runtime.name)}
         self.assertEqual({key for key, node in oauth.items() if node["enabled"]}, expected)
 
-    def test_a_disabled_models_section_still_cascades(self) -> None:
-        exception = next(m.name for m in reg.all_agents() if m.boot_rank is None
-                         and xo_manifest._load_capabilities(m.name)["models"].get("enabled") is False)
-        oauth = xo_manifest.build_static_manifest(exception)["models"]["oauth"]
-        self.assertFalse(any(node["enabled"] for node in oauth.values()))
-
     def test_providers_status_adds_other_runtimes_enabled_missing_entries_from_the_advisory(self) -> None:
         facts = {"a": RuntimeFacts("a", installed=True, signed_in=True),
                  "b": RuntimeFacts("b", installed=True, signed_in=False),

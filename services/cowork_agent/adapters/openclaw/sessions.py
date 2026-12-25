@@ -154,34 +154,6 @@ def get_messages(session_id: str) -> list:
     return convert_messages(session_id, parse_jsonl(path))
 
 
-def find_session_key(session_id: str) -> str | None:
-    """Look up the openclaw session key for a given session ID."""
-    # Native store
-    if AGENTS_DIR.exists():
-        for agent_dir in AGENTS_DIR.iterdir():
-            if not agent_dir.is_dir():
-                continue
-            index_path = agent_dir / "sessions" / "sessions.json"
-            if not index_path.exists():
-                continue
-            try:
-                with open(index_path, encoding="utf-8") as f:
-                    index_data = json.load(f)
-            except Exception:
-                continue
-            for key, meta in index_data.items():
-                if isinstance(meta, dict) and meta.get("sessionId") == session_id:
-                    return key
-
-    # Project-tied (tee'd) sessions
-    for _project_id, _project_dir, index in _session_index.iter_project_session_indexes():
-        for key, meta in index.items():
-            if meta.get("sessionId") == session_id:
-                return key
-
-    return None
-
-
 def _persist_session_directory(session_id: str, directory: str) -> bool:
     """Persist the selected workspace directory onto the matching native
     sessions.json entry under ~/.openclaw/agents/<a>/sessions/."""

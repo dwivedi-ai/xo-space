@@ -22,10 +22,6 @@ from utils.commands import run
 from services.cowork_agent.registry.agent_registry import get_agent, get_active_agent
 from services.cowork_agent.helpers import _mask_sensitive
 from services.cowork_agent.registry.agent_env import upsert_env_entry
-from services.cowork_agent.registry.agent_settings import (
-    clear_settings_env,
-    merge_settings_env,
-)
 from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.storm import engine as storm_engine
@@ -68,23 +64,6 @@ async def _run_provider_provisioning(provider_id: str, argvs: list[list[str]]) -
         log.write("[chain ok]\n")
 
 
-def _render_settings_env(template: dict, api_key: str) -> dict[str, str]:
-    """Substitute the user's key into a ``settings_env`` recipe template.
-
-    Values are treated as plain strings; the only placeholder is ``{api_key}``
-    (replaced literally, so base URLs with no braces pass through untouched and
-    there's no ``str.format`` brace-escaping to worry about). The rendered dict
-    is written to the agent's config file via ``json.dump``, so the key is JSON-
-    escaped at write time — no injection surface.
-    """
-    rendered: dict[str, str] = {}
-    for key, value in template.items():
-        if not isinstance(value, str):
-            raise ValueError(f"settings_env value for '{key}' must be a string")
-        rendered[key] = value.replace("{api_key}", api_key)
-    return rendered
-
-
 @router.post("/api/config/providers/{provider_id}/key")
 async def save_provider_key(provider_id: str, request: Request):
     """Persist a provider API key and kick off the agent's CLI chain.
@@ -116,7 +95,7 @@ async def save_provider_key(provider_id: str, request: Request):
     settings_env = recipe.get("settings_env")
     if settings_env:
         try:
-            merge_settings_env(get_active_agent().config_file, _render_settings_env(settings_env, api_key))
+            try_load_capability("settings_env").connect(get_active_agent().config_file, settings_env, api_key)
         except Exception as e:  # noqa: BLE001 — surface the real reason to the UI
             return JSONResponse(status_code=500, content={"detail": f"Failed to save key: {e}"})
         return {"ok": True, "provider": provider_id}
@@ -164,7 +143,7 @@ async def disconnect_provider_key(provider_id: str):
         )
 
     try:
-        clear_settings_env(get_active_agent().config_file, list(settings_env.keys()))
+        try_load_capability("settings_env").disconnect(get_active_agent().config_file, settings_env)
     except Exception as e:  # noqa: BLE001 — surface the real reason to the UI
         return JSONResponse(status_code=500, content={"detail": f"Failed to disconnect: {e}"})
 

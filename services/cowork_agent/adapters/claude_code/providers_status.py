@@ -37,7 +37,7 @@ from services.cowork_agent.providers_status_lib import (
     claude_auth_status,
 )
 from services.cowork_agent.registry.agent_registry import get_agent
-from services.cowork_agent.registry.agent_settings import read_settings_env
+from services.cowork_agent.adapters.claude_code.settings_env import read_settings_env
 
 
 def _openrouter_configured() -> bool:

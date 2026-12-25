@@ -141,7 +141,6 @@ class Route:
     agent: str | None = None
     session: Session | None = None
     adopted: Adopted | None = None
-    today: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -180,7 +179,7 @@ async def route(body: Any) -> Route:
 
 async def _route(body: Any) -> Route:
     if not isinstance(body, dict):
-        return Route(storm=False)          # today's path answers it as it always has
+        raise PlainRefused("bad_body", "Send a JSON object with text and client_id.")
     engine = running()
     session_id = _text(body.get("session_id"))
     named = _text(body.get("agent")) or _text(body.get("agent_name"))
@@ -194,15 +193,7 @@ async def _route(body: Any) -> Route:
         if agent not in {m.name for m in all_agents()}:
             raise PlainRefused("unknown_runtime", f"No agent is named {agent!r}; GET /api/chat/runtimes lists the "
                                                   "runtimes.", status=404)
-        if _offers_no_chat(agent):
-            raise Unsupported("chat", f"{agent} has no storm runtime and no chat of its own, so it can't chat here "
-                                      "yet; chat with another agent.")
-        today: dict[str, Any] = {}
-        if known is not None:
-            today["session_id"] = None       # a storm chat, and the person switched agent: a fresh chat, as today
-        if _text(body.get("agent")) and not _text(body.get("agent_name")):
-            today["agent_name"] = agent      # storm's field; today's path reads only agent_name
-        return Route(storm=False, today=today)
+        raise Unsupported("chat", f"{agent} has no storm runtime, so it can't chat here yet; chat with another agent.")
     if engine is None:
         storm_engine.current()              # raises why this server runs no engine (503)
     if not session_id:
@@ -551,21 +542,6 @@ def _has_runtime(engine: Engine | None, agent: str) -> bool:
     if engine is not None:
         return engine.runtime(agent) is not None
     return agent in storm_engine.runtime_providers()
-
-
-def _offers_no_chat(agent: str) -> bool:
-    """An adapter with no chat at all: no prompt handler of its own and no
-    ``stream`` for the dispatcher. Read from its class, never built; an agent
-    with no adapter (or no such agent) keeps today's path as it is."""
-    try:
-        chat = try_load_capability("chat", agent=agent)
-        module = try_load_capability("adapter", agent=agent)
-    except ValueError:                      # not an agent name: today's path answers it
-        return False
-    adapter = getattr(module, "Adapter", None) if module is not None else None
-    if adapter is None or getattr(chat, "handle_prompt", None) is not None:
-        return False
-    return not adapter.chats()
 
 
 def _text(value: Any) -> str | None:

@@ -252,7 +252,7 @@ class StreamRouteTests(unittest.IsolatedAsyncioTestCase):
         from routers.cowork_agent import chat
         from routers.cowork_agent.storm import stream
         self.assertIs(endpoint("/api/chat/stream"), stream.global_stream)
-        self.assertIs(endpoint("/api/chat/stream/abc123"), chat.chat_stream)
+        self.assertIsNone(endpoint("/api/chat/stream/abc123"))
         self.assertIs(endpoint("/api/chat/sessions/cse_1/stream"), stream.session_stream)
         self.assertIs(endpoint("/api/chat/events"), stream.state_log)
         self.assertIs(endpoint("/api/chat/prompt", "POST"), chat.chat_prompt)

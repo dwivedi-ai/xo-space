@@ -68,7 +68,6 @@ PREDATING: dict[tuple[str, str], int] = {
     ("services/cowork_agent/helpers.py", "claude"): 1,
     # The legacy ~/claude-cowork folder (CLAUDE_COWORK_ROOT): the product's old name, not the agent.
     ("services/cowork_agent/registry/settings.py", "claude"): 3,
-    ("routers/cowork_agent/chat.py", "claude"): 2,
     # Plugin packaging: each CLI's plugin folder and instructions file.
     ("plugins/quirq/scripts/package_plugin.py", "claude"): 1,
     ("plugins/quirq/scripts/package_plugin.py", "codex"): 1,

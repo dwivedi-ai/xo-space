@@ -616,11 +616,8 @@ class OneExecutorTests(unittest.TestCase):
     RUNNER = "utils/commands/__init__.py"
     MIGRATION_BACKLOG = {
         # streaming / PTY runtimes — need a live pipe, migrate last
-        "services/cowork_agent/adapters/antigravity/adapter.py",
-        "services/cowork_agent/adapters/claude_code/adapter.py",
         "services/cowork_agent/adapters/claude_code/remote_control.py",
         "services/cowork_agent/adapters/cli_status.py",
-        "services/cowork_agent/adapters/codex/adapter.py",
         "services/cowork_agent/adapters/hermes/agents.py",
         "services/cowork_agent/adapters/hermes/gateway_pool.py",
         "services/cowork_agent/adapters/hermes/routes.py",
