@@ -58,6 +58,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Mapping
 
+from app.db.repositories import chat_sessions as chat_sessions_db, chats as chats_db, messages as messages_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.engine import sessions_io
@@ -285,23 +286,17 @@ async def abort(engine: Engine, session_id: str) -> dict[str, Any]:
 
 async def active(engine: Engine) -> dict[str, Any]:
     """The turns running now, one per session (ch 17 §2.1)."""
-    rows = await engine.store.read(lambda conn: conn.execute(
-        "SELECT t.session_id, s.agent, s.role, s.chat_id, s.thread_ts, t.id, t.origin, t.started_at FROM turns t "
-        "JOIN sessions s ON s.id = t.session_id WHERE t.status = 'running' ORDER BY t.started_at, t.id").fetchall())
+    rows = await engine.store.read(chat_sessions_db.running_turns)
     keys = ("session_id", "agent", "role", "chat_id", "thread_ts", "turn_id", "origin", "started_at")
     return {"turns": [dict(zip(keys, row)) for row in rows]}
-
-
-_SESSION = "SELECT id, agent, role, json_extract(spec, '$.cwd'), spec, paused, retired_at IS NOT NULL FROM sessions"
 
 
 async def find(engine: Engine, session_id: str) -> Session | None:
     """A storm session by its id, else by its CLI's native id (the id
     observation lists it under; the newest that isn't retired)."""
     def read(conn) -> tuple | None:
-        return conn.execute(f"{_SESSION} WHERE id = ?", (session_id,)).fetchone() or conn.execute(
-            f"{_SESSION} WHERE native_id = ? AND retired_at IS NULL ORDER BY seq DESC LIMIT 1",
-            (session_id,)).fetchone()
+        return (chat_sessions_db.plain_session(conn, session_id)
+                or chat_sessions_db.plain_session_by_native_id(conn, session_id))
     row = await engine.store.read(read)
     if row is None:
         return None
@@ -324,13 +319,11 @@ async def _request_key(engine: Engine) -> bytes:
     """The store's key for request hashes, made the first time one is
     needed (``INSERT OR IGNORE``: overlapping first requests keep one)."""
     def read(conn) -> str | None:
-        row = conn.execute("SELECT json_extract(value, '$') FROM space_settings WHERE key = ?",
-                           (REQUEST_KEY,)).fetchone()
+        row = chats_db.setting_scalar(conn, REQUEST_KEY)
         return row[0] if row else None
 
     def make(w: Writes) -> str:
-        w.execute("INSERT OR IGNORE INTO space_settings (key, value, updated_at) VALUES (?, json(?), ?)",
-                  (REQUEST_KEY, json.dumps(secrets.token_hex(REQUEST_KEY_BYTES)), w.now))
+        chats_db.add_setting_if_missing(w, REQUEST_KEY, json.dumps(secrets.token_hex(REQUEST_KEY_BYTES)), w.now)
         return read(w)
     return bytes.fromhex(await engine.store.read(read) or await engine.write(make))
 
@@ -345,17 +338,14 @@ class _Claimed(Exception):
 def _claim(client_id: str, wake_id: str, digest: str):
     """Record the request in the transaction that delivers it."""
     def claim(w: Writes, session_id: str) -> None:
-        if w.execute("SELECT 1 FROM prompt_requests WHERE client_id = ?", (client_id,)).fetchone():
+        if messages_db.prompt_request_exists(w, client_id):
             raise _Claimed(client_id)
-        w.execute("INSERT INTO prompt_requests (client_id, session_id, wake_id, request_sha256, created_at) "
-                  "VALUES (?, ?, ?, ?, ?)", (client_id, session_id, wake_id, digest, w.now))
+        messages_db.add_prompt_request(w, client_id, session_id, wake_id, digest, w.now)
     return claim
 
 
 async def _first(engine: Engine, client_id: str) -> tuple[str, str, str] | None:
-    return await engine.store.read(lambda conn: conn.execute(
-        "SELECT session_id, wake_id, request_sha256 FROM prompt_requests WHERE client_id = ?",
-        (client_id,)).fetchone())
+    return await engine.store.read(lambda conn: messages_db.prompt_request(conn, client_id))
 
 
 async def _replay(engine: Engine, first: tuple[str, str, str], digest: str) -> dict[str, Any]:
@@ -369,8 +359,7 @@ async def _replay(engine: Engine, first: tuple[str, str, str], digest: str) -> d
 async def _turn_of(engine: Engine, wake_id: str) -> str | None:
     """The turn that took the wake; None while it waits (or once retention
     pruned the wake)."""
-    row = await engine.store.read(lambda conn: conn.execute("SELECT turn_id FROM wakes WHERE id = ?",
-                                                            (wake_id,)).fetchone())
+    row = await engine.store.read(lambda conn: chat_sessions_db.wake_turn(conn, wake_id))
     return row[0] if row else None
 
 
@@ -394,9 +383,7 @@ async def _not_retired(engine: Engine, native_id: str, chat_id: str) -> None:
     """A transcript a retired session holds (and no live one) is refused:
     the successor carries that conversation, so it never comes back as a
     plain chat."""
-    retired = await engine.store.read(lambda conn: conn.execute(
-        "SELECT id FROM sessions WHERE native_id = ? AND retired_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "
-        "sessions WHERE native_id = ? AND retired_at IS NULL) LIMIT 1", (native_id, native_id)).fetchone())
+    retired = await engine.store.read(lambda conn: chat_sessions_db.only_retired_session_of_native_id(conn, native_id))
     if retired is not None:
         raise SessionRefused("session_retired", f"Chat {chat_id} belongs to storm session {retired[0]}, which was "
                                                 "retired; continue in its successor.", status=409)
@@ -420,11 +407,10 @@ async def _start(engine: Engine, to: Route, req: Prompt, wake: Wake, claim) -> s
 
     def first_input(w: Writes, session_id: str) -> None:
         if adopted is not None:             # its process resumes the chat's own transcript
-            holder = w.execute("SELECT id FROM sessions WHERE native_id = ? AND id <> ?",
-                               (adopted.native_id, session_id)).fetchone()
+            holder = chat_sessions_db.other_session_of_native_id(w, adopted.native_id, session_id)
             if holder is not None:
                 raise _AdoptedMeanwhile(holder[0])
-            w.execute("UPDATE sessions SET native_id = ? WHERE id = ?", (adopted.native_id, session_id))
+            chat_sessions_db.set_native_id(w, session_id, adopted.native_id)
         claim(w, session_id)
         w.wake(session_id, wake)
     return await engine.create_session(result.spec, agent=agent, role=ROLE, preset=PRESET, requires=result.requires,
