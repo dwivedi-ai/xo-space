@@ -42,6 +42,8 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any, Mapping
 
+from app.db.repositories import approvals as approvals_db, chat_sessions as chat_sessions_db, chats as chats_db
+from app.db.repositories import messages as messages_db
 from services.cowork_agent.storm.chats import envelope, memory, requests, rows
 from services.cowork_agent.storm.engine import Writes
 from services.cowork_agent.storm.engine.ports import iso
@@ -77,7 +79,6 @@ MESSAGES_IN_HANDOFF = 30
 BETWEEN_INPUTS = ("cold", "queued", "warm")
 #: Of those, the ones with no process.
 NO_PROCESS = ("cold", "queued")
-_MEASURED = "usage IS NOT NULL AND json_extract(usage, '$.context_tokens') IS NOT NULL"
 
 
 class Busy(Exception):
@@ -97,15 +98,13 @@ def input_ended(conn, session_id: str) -> bool:
     an input (its ``SessionIdle``, a worker gap included, ch 07 §2);
     this is the part after it: the reply gate, cards and routing record
     written (ch 11 §5), so a gate is never lost to a replacement."""
-    status = conn.execute("SELECT status FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    status = chat_sessions_db.session_status(conn, session_id)
     if status is not None and status[0] in NO_PROCESS:
         return True
-    last_turn = conn.execute("SELECT max(seq) FROM events WHERE session_id = ? AND type = 'turn.finished'",
-                             (session_id,)).fetchone()[0]
+    last_turn = chat_sessions_db.last_finished_turn_event(conn, session_id)[0]
     if last_turn is None:
         return True
-    through = conn.execute("SELECT json_extract(data, '$.through') FROM events WHERE session_id = ? "
-                           "AND type = 'input.ended' ORDER BY seq DESC LIMIT 1", (session_id,)).fetchone()
+    through = chat_sessions_db.last_input_through(conn, session_id)
     return through is not None and through[0] >= last_turn
 
 
@@ -140,10 +139,7 @@ def _at_the_point(usage: str | None, features: FeatureList | None) -> bool:
 def _measured(conn, session_id: str, *, first: bool = False, before: int | None = None) -> str | None:
     """The usage of the session's first or latest measured turn (latest of
     those before the turn at rowid ``before``); turns are in rowid order."""
-    sql, params = f"SELECT usage FROM turns WHERE session_id = ? AND {_MEASURED}", [session_id]
-    if before is not None:
-        sql, params = sql + " AND rowid < ?", [*params, before]
-    row = conn.execute(f"{sql} ORDER BY rowid {'ASC' if first else 'DESC'} LIMIT 1", params).fetchone()
+    row = chat_sessions_db.measured_usage(conn, session_id, first=first, before=before)
     return row[0] if row else None
 
 
@@ -166,8 +162,7 @@ def context_full(conn, session_id: str, features: FeatureList | None) -> bool:
     came after a measured turn that left it nearly full."""
     if not _room_to_gain(conn, session_id, features):
         return False
-    latest = conn.execute("SELECT max(rowid) FROM turns WHERE session_id = ? AND origin <> 'injected'",
-                          (session_id,)).fetchone()[0]
+    latest = chat_sessions_db.latest_input_turn(conn, session_id)[0]
     return latest is not None and _at_the_point(_measured(conn, session_id, before=latest), features)
 
 
@@ -192,22 +187,20 @@ def succeed(w: Writes, *, old: str, new: str, why: str, chat: Mapping[str, Any])
     hops now lead to ``new``). Nothing more is queued: ``new`` starts with
     its next real wake. Raises ``Busy`` when ``old`` is not between inputs
     (its process busy, or its last input not ended): nothing is written."""
-    row = w.execute("SELECT incarnation, status, epoch, retired_at FROM sessions WHERE id = ?", (old,)).fetchone()
-    taken = w.execute("SELECT 1 FROM wakes WHERE session_id = ? AND state = 'taken' LIMIT 1", (old,)).fetchone()
+    row = chat_sessions_db.session_to_retire(w, old)
+    taken = chat_sessions_db.taken_wake(w, old)
     if row is None or row[3] is not None or row[1] not in BETWEEN_INPUTS or taken or not input_ended(w, old):
         raise Busy(old)
     incarnation, status, epoch, _retired = row
     # The queued input moves below; a predecessor with no process is now cold.
     # A warm process remains warm until the engine releases it.
     status = "cold" if status == "queued" else status
-    w.execute("UPDATE sessions SET status = ?, retired_at = ?, retired_reason = ?, updated_at = ? WHERE id = ?",
-              (status, w.now, why, w.now, old))
-    w.execute("UPDATE sessions SET incarnation = ?, predecessor = ? WHERE id = ?", (incarnation + 1, old, new))
+    chat_sessions_db.retire_session(w, old, status=status, why=why, now=w.now)
+    chat_sessions_db.set_predecessor(w, new, incarnation=incarnation + 1, predecessor=old)
     w.append("session", {"status": status, "reason": "retired", "why": why, "successor": new},
              session_id=old, chat_id=chat["id"], epoch=epoch)
     moved = w.move_queued(old)
-    w.tx.conn.executemany("UPDATE hops SET to_session = ? WHERE wake_id = ? AND to_session = ?",
-                          [(new, wid, old) for wid in moved])
+    messages_db.redirect_hops(w.tx.conn, moved, old=old, new=new)
 
 
 def keep_note(w: Writes, *, session_id: str, chat_id: str, sections: Mapping[str, str]) -> None:
@@ -219,7 +212,7 @@ def _requests(conn, chat_id: str, since: str) -> list[dict[str, Any]]:
     """The workspace's requests live or changed since ``since`` (``chats/requests.py``)."""
     out = []
     for r in requests.of_workspace(conn, chat_id, since=since, limit=-1):
-        chat = conn.execute("SELECT project_name, project_pid FROM chats WHERE id = ?", (r["project_chat"],)).fetchone()
+        chat = chats_db.project_name_and_pid(conn, r["project_chat"])
         out.append({"id": r["id"], "project": (chat[0] or chat[1]) if chat else r["project_chat"],
                     "state": r["state"], "message": r["message_id"], "asked": r["excerpt"],
                     "outcome": r["outcome"], "threads": " ".join(ts for _c, ts in requests.threads(conn, r["id"]))
@@ -236,8 +229,7 @@ def facts(conn, chat_id: str, role: str, *, since: str) -> dict[str, list[dict[s
     set to wake its role; and the founder's own words since, word for word,
     on the timeline and in its threads. Thread states are as the store holds
     them."""
-    line = [r[0] for r in conn.execute("SELECT id FROM sessions WHERE chat_id = ? AND role = ?", (chat_id, role))]
-    marks = ", ".join("?" * len(line))
+    line = [r[0] for r in chat_sessions_db.sessions_of_role(conn, chat_id, role)]
     listed = [t for t in tasks.of_chat(conn, chat_id, limit=-1)
               if t.state not in tasks.ENDED or t.updated_at >= since]
     return {
@@ -248,34 +240,26 @@ def facts(conn, chat_id: str, role: str, *, since: str) -> dict[str, list[dict[s
                    "results": [{"id": r.id, "summary": r.summary, "at": r.created_at,
                                 "artifacts": len(json.loads(r.artifacts))} for r in results.of_task(conn, t.id)]}
                   for t in listed],
-        "asks": [dict(zip(("hop", "thread", "from", "to", "question", "asked_at", "state"), r)) for r in conn.execute(
-            f"SELECT id, thread_ts, from_role, to_role, note, created_at, state FROM hops WHERE kind = 'ask' "
-            f"AND state <> 'answered' AND (to_session IN ({marks}) OR from_session IN ({marks})) ORDER BY seq",
-            (*line, *line))],
-        "items": [dict(zip(("id", "thread", "kind", "risk", "blocking", "title", "asked_at"), r)) for r in conn.execute(
-            "SELECT id, thread_ts, kind, risk, blocking, title, created_at FROM review_items WHERE chat_id = ? "
-            "AND state = 'open' ORDER BY urgency, seq", (chat_id,))],
+        "asks": [dict(zip(("hop", "thread", "from", "to", "question", "asked_at", "state"), r))
+                 for r in messages_db.open_asks_of_sessions(conn, line)],
+        "items": [dict(zip(("id", "thread", "kind", "risk", "blocking", "title", "asked_at"), r))
+                  for r in approvals_db.open_items_of_chat(conn, chat_id)],
         "threads": [{**t, "card": rows.latest_card(conn, chat_id, t["ts"])} for t in rows.list_threads(conn, chat_id)
                     if t["state"] != "resolved" or t["updated_at"] >= since],
         "timers": [{"id": t.id, "kind": t.kind, "at": t.due_at, "every_s": t.every_s, "on": t.event, "note": t.note,
                     "goal": t.goal_id} for t in timers.addressed(conn, chat_id=chat_id, role=role, thread_ts=None)],
-        "founder": [rows.message_view(r) for r in conn.execute(
-            f"SELECT {rows.MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? AND author_kind = 'owner' "
-            "AND created_at >= ? ORDER BY seq", (chat_id, since))],
+        "founder": [rows.message_view(r) for r in messages_db.owner_messages_since(conn, chat_id, since)],
         **({"requests": _requests(conn, chat_id, since)} if role == "workspace-coordinator" else {}),
     }
 
 
 def _first_input(conn, session_id: str, *, now: str, since: str) -> dict[str, Any] | None:
     """A successor's handoff, while it has taken no input yet; else None."""
-    predecessor, chat_id, role = conn.execute("SELECT predecessor, chat_id, role FROM sessions WHERE id = ?",
-                                              (session_id,)).fetchone()
-    if predecessor is None or conn.execute("SELECT 1 FROM turns WHERE session_id = ? LIMIT 1",
-                                           (session_id,)).fetchone():
+    predecessor, chat_id, role = chat_sessions_db.session_lineage(conn, session_id)
+    if predecessor is None or chat_sessions_db.any_turn(conn, session_id):
         return None
-    why = conn.execute("SELECT retired_reason FROM sessions WHERE id = ?", (predecessor,)).fetchone()[0]
-    note = conn.execute("SELECT data, ts FROM events WHERE session_id = ? AND type = ? ORDER BY seq DESC LIMIT 1",
-                        (predecessor, NOTE_EVENT)).fetchone()
+    why = chat_sessions_db.retired_reason(conn, predecessor)[0]
+    note = chat_sessions_db.latest_session_event(conn, predecessor, NOTE_EVENT)
     return {"predecessor": predecessor, "reason": why, "chat": rows.get_chat(conn, chat_id),
             "note": json.loads(note[0])["sections"] if note else None, "note_at": note[1] if note else None,
             "messages": rows.latest_messages(conn, chat_id=chat_id, thread_ts=None, limit=MESSAGES_IN_HANDOFF),

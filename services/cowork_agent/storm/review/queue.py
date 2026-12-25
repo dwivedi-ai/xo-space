@@ -46,6 +46,8 @@ import uuid
 from collections import OrderedDict
 from typing import Any, Awaitable, Mapping, Protocol, Sequence
 
+from app.db.repositories import approvals as approvals_db, chat_sessions as chat_sessions_db, chats as chats_db
+from app.db.repositories import rules as rules_db
 from services.cowork_agent.adapters.contract import PermissionRequest
 from services.cowork_agent.storm.redact import redact, redact_data
 from services.cowork_agent.storm.review import engine_link as link
@@ -53,7 +55,6 @@ from services.cowork_agent.storm.review import loops, rule_store
 from services.cowork_agent.storm.review.decisions import Plan, Request, ReviewRefused, plan
 from services.cowork_agent.storm.review.items import (
     ASK_KINDS,
-    COLUMNS,
     DECIDED_BY,
     EXPIRING_KINDS,
     EXPIRY,
@@ -95,11 +96,6 @@ WITHDRAWN_WHY: Mapping[str, str] = {
 PERSON_REPLIED = "You answered in the thread."
 PERSON_WROTE = "You wrote in the chat instead."
 EXPIRED_WHY = f"No answer in {EXPIRY.days} days; the agent was told."
-#: The open items a person's message closes where they wrote it: an agent's
-#: asks, and a CLI's calls (a held one is denied with a note). Not a
-#: proposal (a project, a job): words can't make one.
-_ANSWERED_BY_REPLY = (f"((origin = 'agent' AND kind IN ({', '.join(repr(k) for k in sorted(ASK_KINDS))})) "
-                      "OR (origin = 'cli' AND kind IN ('permission', 'question')))")
 #: Deciding an item no longer asked (its ``review.withdrawn`` says why).
 WITHDRAWN_REFUSAL = "This request was withdrawn, so there is nothing to decide."
 
@@ -175,15 +171,13 @@ class ReviewQueue:
 
     def park(self, w: link.Writes, item_id: str, reason: str) -> None:
         expires = expiry(w.now)
-        if w.execute("UPDATE review_items SET parked = 1, expires_at = ? WHERE id = ? AND state = 'open'",
-                     (expires, item_id)).rowcount:
+        if approvals_db.park_open_item(w, item_id, expires):
             w.append("review.parked", {"id": item_id, "reason": reason, "expires_at": expires}, **_ids(w, item_id))
 
     def withdraw(self, w: link.Writes, item_id: str, reason: str, *, by: str | None = None,
                  why: str | None = None) -> bool:
         """Withdraw an open item with ``review.withdrawn {id, reason, why, by?}``; False if it wasn't open."""
-        if not w.execute("UPDATE review_items SET state = 'withdrawn' WHERE id = ? AND state = 'open'",
-                         (item_id,)).rowcount:
+        if not approvals_db.withdraw_open_item(w, item_id):
             return False
         if not why:
             why = PERSON_REPLIED if by == link.PERSON_MESSAGE else WITHDRAWN_WHY.get(reason, "It was withdrawn.")
@@ -194,14 +188,12 @@ class ReviewQueue:
 
     def person_replied(self, w: link.Writes, session_id: str, *, delivery: str | None = None) -> list[str]:
         """Withdraw the asks open where the person wrote, a replaced coordinator's too, and tell each asker."""
-        where = w.execute("SELECT role, chat_id, thread_ts FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        where = chat_sessions_db.role_and_place(w, session_id)
         if where is None:
             return []
         role, chat_id, thread_ts = where
         coordinator = role in link.COORDINATOR_ROLES
-        rows = w.execute(f"SELECT id, origin, title, session_id, kind FROM review_items WHERE state = 'open' AND "
-                         f"{_ANSWERED_BY_REPLY} AND (session_id = ? OR (chat_id = ? AND thread_ts IS ?)) ORDER BY seq",
-                         (session_id, chat_id, thread_ts)).fetchall()
+        rows = approvals_db.open_items_a_message_answers(w, ASK_KINDS, session_id, chat_id, thread_ts)
         why = PERSON_WROTE if coordinator else PERSON_REPLIED
         closed = [row for row in rows if self.withdraw(w, row[0], "superseded", by=link.PERSON_MESSAGE, why=why)]
         asks: dict[str, list[tuple[str, str, str]]] = {}
@@ -215,22 +207,18 @@ class ReviewQueue:
 
     def replace_asks(self, w: link.Writes, item_id: str) -> list[str]:
         """Withdraw the session's open asks of the same kind and title or command, as superseded by ``item_id``."""
-        new = w.execute("SELECT session_id, kind, title, json_extract(detail, '$.command') FROM review_items "
-                        "WHERE id = ? AND origin = 'agent'", (item_id,)).fetchone()
+        new = approvals_db.agent_ask(w, item_id)
         if new is None or not new[0]:
             return []
         session_id, kind, title, command = new
-        rows = w.execute("SELECT id, title, json_extract(detail, '$.command') FROM review_items WHERE session_id = ? "
-                         "AND origin = 'agent' AND kind = ? AND state = 'open' AND id <> ? ORDER BY seq",
-                         (session_id, kind, item_id)).fetchall()
+        rows = approvals_db.other_open_agent_asks(w, session_id, kind, item_id)
         same = [old for old, old_title, old_command in rows
                 if _subject(old_title) == _subject(title) or (command and _subject(old_command) == _subject(command))]
         return [old for old in same if self.withdraw(w, old, "superseded", by=item_id)]
 
     def thread_resolved(self, w: link.Writes, chat_id: str, thread_ts: str) -> list[str]:
         """Withdraw the thread's agent asks and CLI prompts; XO's alerts stay, so an agent can't resolve them away."""
-        rows = w.execute(f"SELECT id FROM review_items WHERE state = 'open' AND {_ANSWERED_BY_REPLY} AND chat_id = ? "
-                         "AND thread_ts = ? ORDER BY seq", (chat_id, thread_ts)).fetchall()
+        rows = approvals_db.open_thread_items_a_message_answers(w, ASK_KINDS, chat_id, thread_ts)
         return [item for (item,) in rows if self.withdraw(w, item, "resolved")]
 
     def supersede(self, w: link.Writes, session_id: str, *, by: str, call: link.CallRef | None = None) -> list[str]:
@@ -239,9 +227,7 @@ class ReviewQueue:
         grant. With ``call`` (a new item just opened for it, ``by``): only
         the parked items asked for the same call. Without (``by`` is the
         person's new message): all of them."""
-        rows = w.execute("SELECT id, kind, json_extract(detail, '$.input_sha256') FROM review_items "
-                         "WHERE session_id = ? AND state = 'open' AND parked = 1 AND id <> ?",
-                         (session_id, by)).fetchall()
+        rows = approvals_db.other_open_parked_items(w, session_id, by)
         old = [item for item, kind, digest in rows
                if call is None or (kind == call.kind and digest == call.input_sha256)]
         return [item for item in old if self.withdraw(w, item, "superseded", by=by)]
@@ -265,7 +251,7 @@ class ReviewQueue:
         logged = {**item, "detail": {k: v for k, v in item["detail"].items() if k != "input"}}
         row[1] = w.append("review.opened", logged, chat_id=spec.chat_id, session_id=spec.session_id,
                           thread_ts=spec.thread_ts, turn_id=spec.turn_id, run_id=spec.run_id, epoch=spec.epoch)
-        w.execute(f"INSERT INTO review_items ({COLUMNS}) VALUES ({', '.join('?' * len(row))})", row)
+        approvals_db.insert_item(w, row)
         if self.conversation is not None:
             self.conversation.opened(w, {**item, "seq": row[1]})
         return item_id
@@ -273,10 +259,9 @@ class ReviewQueue:
     def _permission(self, w: link.Writes, ask: link.Ask) -> ItemSpec:
         req, verdict, call = ask.request, ask.verdict, ask.call
         tier = verdict.tier if verdict is not None else None
-        role = w.execute("SELECT role FROM sessions WHERE id = ?", (ask.session_id,)).fetchone()
-        chat = w.execute("SELECT project_pid, project_name FROM chats WHERE id = ?", (ask.chat_id,)).fetchone() \
-            if ask.chat_id else None
-        revoked = frozenset(r[0] for r in w.execute("SELECT id FROM default_rule_revocations").fetchall())
+        role = chat_sessions_db.role_of(w, ask.session_id)
+        chat = chats_db.project_pid_and_name(w, ask.chat_id) if ask.chat_id else None
+        revoked = frozenset(r[0] for r in rules_db.revoked_default_rules(w))
         options = permission_options(
             kind=req.kind, tier=tier, assessment=verdict.assessment if verdict is not None else None, revoked=revoked,
             coordinator=bool(role) and role[0].endswith("coordinator"), thread_ts=ask.thread_ts,
@@ -304,21 +289,17 @@ class ReviewQueue:
         """One question per subject (the pool and its window): one open or
         decided is never asked again. An open one about an earlier window of
         the pool asks about a window that is over: it expires."""
-        known = w.execute("SELECT id FROM review_items WHERE subject = ? AND state IN ('open', 'decided')",
-                          (ask.subject,)).fetchone()
+        known = approvals_db.asked_about_subject(w, ask.subject)
         if known:
             return known[0]
-        for (old,) in w.execute("SELECT id FROM review_items WHERE kind = 'usage' AND state = 'open' "
-                                "AND json_extract(detail, '$.pool') = ? AND json_extract(detail, '$.limit') IS NULL",
-                                (ask.pool,)).fetchall():
+        for (old,) in approvals_db.open_pool_usage_items(w, ask.pool):
             self._expire_usage(w, old)
         return self.open_item(w, ItemSpec(kind="usage", title=ask.title, origin="engine", blocking=True,
                                           subject=ask.subject, detail={"pool": ask.pool, "resets_at": ask.resets_at,
                                                                     **(ask.facts or {})}))
 
     def _expire_usage(self, w: link.Writes, item_id: str) -> None:
-        if w.execute("UPDATE review_items SET state = 'expired' WHERE id = ? AND state = 'open'",
-                     (item_id,)).rowcount:
+        if approvals_db.expire_open_item(w, item_id):
             w.append("review.expired", {"id": item_id, "kind": "usage"})
             self._closed_item(w, item_id)
 
@@ -328,8 +309,7 @@ class ReviewQueue:
         """The person's decision (the decision route is the only caller)."""
         engine = self._engine()
         async with self._deciding:
-            row = await link.read(engine, lambda conn: conn.execute(
-                f"SELECT {COLUMNS} FROM review_items WHERE id = ?", (item_id,)).fetchone())
+            row = await link.read(engine, lambda conn: approvals_db.item(conn, item_id))
             if row is None:
                 raise _not_found(item_id)
             item, native = view(row), json.loads(row[-1]) if row[-1] else None
@@ -353,7 +333,7 @@ class ReviewQueue:
                 # refresh may have settled it meanwhile (withdrawn): the person is told what it is now.
                 def expire(w: link.Writes) -> str:
                     self._expire_usage(w, item_id)
-                    return w.execute("SELECT state FROM review_items WHERE id = ?", (item_id,)).fetchone()[0]
+                    return approvals_db.item_state(w, item_id)[0]
                 if await link.write(engine, expire) == "withdrawn":
                     raise _withdrawn(item)
                 raise ReviewRefused("expired", f"{item_id} asked about a usage window that has reset since; XO "
@@ -380,9 +360,9 @@ class ReviewQueue:
                                                            "the agent another way.", status=409)
             rule = self._make_rule(w, item, p) if p.rule else None
             decision = {**p.record, "rule_id": rule["id"] if rule else None}
-            if w.execute("UPDATE review_items SET state = 'decided', decision = json(?), decided_by = json(?), "
-                         "decided_at = ?, delivery = ? WHERE id = ? AND state = 'open'",
-                         (json.dumps(decision), json.dumps(DECIDED_BY), w.now, delivery, item["id"])).rowcount != 1:
+            if approvals_db.decide_open_item(w, item["id"], decision=json.dumps(decision),
+                                             decided_by=json.dumps(DECIDED_BY), decided_at=w.now,
+                                             delivery=delivery) != 1:
                 raise _settled(w, item["id"])
             seq = w.append("review.decided", {"id": item["id"], "kind": item["kind"], "decision": decision,
                                               "decided_by": DECIDED_BY, "delivery": delivery, "rule": rule,
@@ -429,8 +409,7 @@ class ReviewQueue:
     # ── reads ────────────────────────────────────────────────────────────
 
     async def get_item(self, item_id: str) -> dict[str, Any]:
-        row = await link.read(self._engine(), lambda conn: conn.execute(
-            f"SELECT {COLUMNS} FROM review_items WHERE id = ?", (item_id,)).fetchone())
+        row = await link.read(self._engine(), lambda conn: approvals_db.item(conn, item_id))
         if row is None:
             raise _not_found(item_id)
         return view(row)
@@ -442,25 +421,16 @@ class ReviewQueue:
         queue = state == "open"
 
         def read(conn) -> list[tuple]:
-            where = ["(:state IS NULL OR state = :state)", "(:kind IS NULL OR kind = :kind)",
-                     "(:chat IS NULL OR chat_id = :chat)", "(:thread IS NULL OR thread_ts = :thread)",
-                     "(:session IS NULL OR session_id = :session)", "(:before IS NULL OR seq < :before)",
-                     "NOT EXISTS (SELECT 1 FROM threads d WHERE d.chat_id = review_items.chat_id "
-                     "AND d.ts = review_items.thread_ts AND d.deleted_at IS NOT NULL)"]
-            params = {"state": state, "kind": kind, "chat": chat, "thread": thread, "session": session,
-                      "before": before_seq, "after": after_seq, "limit": limit}
+            urgency = None
             if queue and after_seq:
-                last = conn.execute("SELECT urgency FROM review_items WHERE seq = ?", (after_seq,)).fetchone()
+                last = approvals_db.item_urgency(conn, after_seq)
                 if last is None:
                     raise ReviewRefused("bad_cursor", "after_seq must be the seq of the last item of the previous "
                                                       "page.")
-                where.append("(urgency, seq) > (:urgency, :after)")
-                params["urgency"] = last[0]
-            elif after_seq:
-                where.append("seq > :after")
-            order = "urgency, seq" if queue else "seq"
-            return conn.execute(f"SELECT {COLUMNS} FROM review_items WHERE {' AND '.join(where)} "
-                                f"ORDER BY {order} LIMIT :limit", params).fetchall()
+                urgency = last[0]
+            return approvals_db.items_page(conn, state=state, kind=kind, chat=chat, thread=thread, session=session,
+                                           before_seq=before_seq, after_seq=after_seq, limit=limit, queue=queue,
+                                           urgency=urgency)
         return [view(r) for r in await link.read(self._engine(), read)]
 
     # ── rules (the person's, from settings) ──────────────────────────────
@@ -510,11 +480,9 @@ class ReviewQueue:
         """A denial without an item is the policy's own (a person's deny is
         counted where it is recorded; a parked call's deny is no denial)."""
         def count(w: link.Writes) -> bool:
-            if w.execute("SELECT 1 FROM review_items WHERE session_id = ? AND json_extract(native, '$.request_id') = ?",
-                         (session_id, request_id)).fetchone():
+            if approvals_db.item_of_request(w, session_id, request_id):
                 return False
-            chat_id, thread_ts = w.execute("SELECT chat_id, thread_ts FROM sessions WHERE id = ?",
-                                           (session_id,)).fetchone()
+            chat_id, thread_ts = chat_sessions_db.place_of(w, session_id)
             return self._denied(w, session_id, chat_id, thread_ts, action)
         if await link.write(self._engine(), count):
             await link.pause(self._engine(), session_id, why=loops.STUCK, by="loop_breaker")
@@ -525,9 +493,7 @@ class ReviewQueue:
         whether the session is now stuck (to pause)."""
         scope = loops.scope_of(session_id, chat_id, thread_ts)
         outcome = loops.count(w, scope=scope, action=action)
-        if outcome.suggest and not w.execute(
-                "SELECT 1 FROM review_items WHERE kind = 'suggestion' AND state = 'open' AND "
-                "json_extract(detail, '$.scope') = ?", (scope,)).fetchone():
+        if outcome.suggest and not approvals_db.open_suggestion(w, scope):
             self.open_item(w, ItemSpec(kind="suggestion", title=loops.suggestion_title(bool(thread_ts),
                                                                                        outcome.denials),
                                        origin="xo", session_id=session_id, chat_id=chat_id, thread_ts=thread_ts,
@@ -572,13 +538,12 @@ class ReviewQueue:
 
     def _expire(self, w: link.Writes) -> str | None:
         """Past due: a non-blocking agent ask is withdrawn, anything else expires."""
-        due = w.execute("SELECT id, kind, title, session_id, blocking, origin FROM review_items WHERE state = 'open' "
-                        "AND expires_at IS NOT NULL AND expires_at <= ?", (w.now,)).fetchall()
+        due = approvals_db.items_past_due(w, w.now)
         for item_id, kind, title, session_id, blocking, origin in due:
             if origin == "agent" and kind in ASK_KINDS and not blocking:
                 self.withdraw(w, item_id, "unanswered")
             else:
-                w.execute("UPDATE review_items SET state = 'expired' WHERE id = ?", (item_id,))
+                approvals_db.expire_item(w, item_id)
                 w.append("review.expired", {"id": item_id, "kind": kind, "why": EXPIRED_WHY}, **_ids(w, item_id))
                 self._closed_item(w, item_id)
             if session_id:
@@ -592,7 +557,7 @@ class ReviewQueue:
 
     def _closed_item(self, w: link.Writes, item_id: str) -> None:
         if self.conversation is not None:
-            row = w.execute(f"SELECT {COLUMNS} FROM review_items WHERE id = ?", (item_id,)).fetchone()
+            row = approvals_db.item(w, item_id)
             self.conversation.closed(w, view(row))
 
     def _engine(self) -> link.Engine:
@@ -650,8 +615,7 @@ def current() -> ReviewQueue:
 
 
 def _next_expiry(conn) -> str | None:
-    return conn.execute("SELECT min(expires_at) FROM review_items WHERE state = 'open' AND "
-                        "expires_at IS NOT NULL").fetchone()[0]
+    return approvals_db.next_item_expiry(conn)[0]
 
 
 def _where(ask: link.Ask) -> dict[str, Any]:
@@ -660,9 +624,7 @@ def _where(ask: link.Ask) -> dict[str, Any]:
 
 
 def _ids(w: link.Writes, item_id: str) -> dict[str, Any]:
-    chat_id, session_id, thread_ts, turn_id, run_id, epoch = w.execute(
-        "SELECT chat_id, session_id, thread_ts, turn_id, run_id, epoch FROM review_items WHERE id = ?",
-        (item_id,)).fetchone()
+    chat_id, session_id, thread_ts, turn_id, run_id, epoch = approvals_db.item_ids(w, item_id)
     return {"chat_id": chat_id, "session_id": session_id, "thread_ts": thread_ts, "turn_id": turn_id,
             "run_id": run_id, "epoch": epoch}
 
@@ -721,7 +683,7 @@ def _subject(text: Any) -> str:
 
 def _settled(w: link.Writes, item_id: str) -> Exception:
     """Why a decision found its item no longer open: decided meanwhile, withdrawn, or expired."""
-    state = w.execute("SELECT state FROM review_items WHERE id = ?", (item_id,)).fetchone()[0]
+    state = approvals_db.item_state(w, item_id)[0]
     if state == "withdrawn":
         return ReviewRefused("withdrawn", WITHDRAWN_REFUSAL, status=409)
     if state == "expired":

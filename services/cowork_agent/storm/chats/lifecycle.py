@@ -42,6 +42,8 @@ import logging
 from functools import partial
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
+from app.db.repositories import approvals as approvals_db, chat_sessions as chat_sessions_db
+from app.db.repositories import messages as messages_db, threads as threads_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm.chats import cards, envelope, requests, router, rows
 from services.cowork_agent.storm.chats import live_coordinator
@@ -120,15 +122,8 @@ class Lifecycle:
         that run's own end, and so is one whose process is already working
         on an input when its turn to be judged comes: its ``SessionIdle``
         judges it (between an input's turns, its first result is not its end)."""
-        marks = ", ".join("?" * len(GATED_ROLES))
-
         def unjudged(conn) -> list[str]:
-            return [sid for (sid,) in conn.execute(
-                f"SELECT s.id FROM sessions s WHERE s.retired_at IS NULL AND s.role IN ({marks}) AND EXISTS ("
-                "SELECT 1 FROM events f WHERE f.session_id = s.id AND f.type = 'turn.finished' AND f.seq > coalesce(("
-                "SELECT json_extract(i.data, '$.through') FROM events i WHERE i.session_id = s.id "
-                "AND i.type = 'input.ended' ORDER BY i.seq DESC LIMIT 1), 0)) AND NOT EXISTS ("
-                "SELECT 1 FROM wakes k WHERE k.session_id = s.id AND k.state IN ('queued', 'taken'))", GATED_ROLES)]
+            return [sid for (sid,) in chat_sessions_db.unjudged_sessions(conn, GATED_ROLES)]
         for session_id in await self.chats.engine.store.read(unjudged):
             self._spawn(partial(self._input_ended, session_id, unheard=True), session_id, "recover")
 
@@ -187,8 +182,8 @@ class Lifecycle:
                 if c.get("ok") and c.get("tool") == "forward_to_project" and c.get("hop_id")]
         if not made or not any(requests.get(w, hop_id) for hop_id in made):
             return
-        if w.execute("SELECT 1 FROM messages WHERE author_session_id = ? AND chat_id = ? AND seq > ? AND seq <= ? "
-                     "LIMIT 1", (found["session_id"], found["chat_id"], found["since"], found["through"])).fetchone():
+        if messages_db.session_wrote_between(w, found["session_id"], found["chat_id"], found["since"],
+                                             found["through"]):
             return
         w.wake(found["session_id"], Wake(id=f"gate:{turn_id}", text=ACK_TEXT, priority="now", reason=GATE_REASON,
                                          origin="system"))
@@ -206,14 +201,12 @@ class Lifecycle:
             gone = rows.deleted(w, chat_id, ts)
             if gone is not None and gone[1] is not None:
                 return                  # purged: its session's retirement ends no input worth a card
-            items = w.execute("SELECT title, blocking FROM review_items WHERE chat_id = ? AND thread_ts = ? "
-                              "AND state = 'open' ORDER BY seq", (chat_id, ts)).fetchall()
+            items = approvals_db.open_items_of_thread(w, chat_id, ts)
             card = cards.card(thread=thread, replies=found["replies"], failed=failed, error=error,
                               oldest_open_item=items[0][0] if items else None, stopped=stopped, waiting=waiting)
             seq = w.append("card", {"ts": ts, "card": card}, chat_id=chat_id, thread_ts=ts,
                            session_id=found["session_id"], turn_id=turn_id)
-            w.execute("INSERT INTO cards (chat_id, thread_ts, seq, card, created_at) VALUES (?, ?, ?, json(?), ?)",
-                      (chat_id, ts, seq, json.dumps(card), w.now))
+            threads_db.add_card(w, chat_id, ts, seq=seq, card=json.dumps(card), now=w.now)
             rows.touch_thread(w, chat_id, ts)
             if card["state"] == "failed":
                 if timers.run_setting(w, thread.get("job"), "on_failure") != "silent":
@@ -238,10 +231,7 @@ class Lifecycle:
             return
 
         def mark(w: Writes) -> None:
-            marks = ", ".join("?" * len(taken))
-            for (hop_id,) in w.execute(
-                    f"SELECT h.id FROM hops h JOIN wakes k ON k.id = h.wake_id WHERE k.turn_id IN ({marks}) "
-                    "AND h.state = 'sent'", taken).fetchall():
+            for (hop_id,) in messages_db.sent_hops_taken_by_turns(w, taken):
                 rows.set_hop_state(w, hop_id, "delivered")
         await self.chats.engine.write(mark)
 
@@ -253,21 +243,15 @@ def _input(conn, session_id: str, *, unheard: bool = False) -> dict[str, Any] | 
     person stopped it (a Stop after its first turn began). None when
     there is nothing to judge; with ``unheard`` (boot's pass), also when the
     session's process is working on an input now."""
-    row = conn.execute("SELECT role, chat_id, thread_ts, retired_at IS NOT NULL, status FROM sessions WHERE id = ?",
-                       (session_id,)).fetchone()
+    row = chat_sessions_db.session_for_input(conn, session_id)
     if row is None or row[0] not in GATED_ROLES or (unheard and row[4] in WORKING):
         return None
     role, chat_id, thread_ts, retired, _status = row
-    since = conn.execute("SELECT json_extract(data, '$.through') FROM events WHERE session_id = ? "
-                         "AND type = 'input.ended' ORDER BY seq DESC LIMIT 1", (session_id,)).fetchone()
+    since = chat_sessions_db.last_input_through(conn, session_id)
     since = since[0] if since else 0
-    through = conn.execute("SELECT coalesce(max(seq), 0) FROM events").fetchone()[0]
-    window = (session_id, since, through)
+    through = chat_sessions_db.last_event_seq(conn)[0]
     turns = [{"id": t, "status": s, "error": e, "requeued": bool(json.loads(q or "[]")), "seq": n}
-             for n, t, s, e, q in conn.execute(
-                 "SELECT seq, turn_id, json_extract(data, '$.status'), json_extract(data, '$.error'), "
-                 "json_extract(data, '$.wakes_requeued') FROM events WHERE session_id = ? AND type = 'turn.finished' "
-                 "AND seq > ? AND seq <= ? ORDER BY seq", window)]
+             for n, t, s, e, q in chat_sessions_db.finished_turns_between(conn, session_id, since, through)]
     # A turn whose wakes went back to the queue doesn't end its input: it runs again.
     redone = [i for i, t in enumerate(turns) if t["requeued"]]
     if redone:
@@ -275,39 +259,26 @@ def _input(conn, session_id: str, *, unheard: bool = False) -> dict[str, Any] | 
     if not turns:
         return None
     ids = [t["id"] for t in turns]
-    marks = ", ".join("?" * len(ids))
-    ended = {t for (t,) in conn.execute(
-        f"SELECT turn_id FROM events WHERE session_id = ? AND type = 'turn.stopped' AND turn_id IN ({marks}) "
-        "AND json_extract(data, '$.by') = ?", (session_id, *ids, TURN_ENDED))}
+    ended = {t for (t,) in chat_sessions_db.turns_stopped_by(conn, session_id, ids, TURN_ENDED)}
     turns = [{**t, "status": "finished"} if t["id"] in ended else t for t in turns]
     # A Stop between the input's turns stops no turn: the session's own `stop` record says it.
-    began = conn.execute("SELECT min(seq) FROM events WHERE session_id = ? AND type = 'turn.started' "
-                         f"AND turn_id IN ({marks})", (session_id, *ids)).fetchone()[0]
-    stopped = conn.execute("SELECT 1 FROM events WHERE session_id = ? AND type = 'session' AND "
-                           "json_extract(data, '$.reason') = 'stop' AND seq > ? AND seq <= ? LIMIT 1",
-                           (session_id, began or since, through)).fetchone() is not None
+    began = chat_sessions_db.first_turn_started(conn, session_id, ids)[0]
+    stopped = chat_sessions_db.stop_between(conn, session_id, began or since, through) is not None
     # Only the calls these turns made: a decision model's calls for a
     # coordinator (no turn) answer nothing of the coordinator's (ch 11 §3.1).
-    calls = [json.loads(d) for (d,) in conn.execute(
-        f"SELECT data FROM events WHERE session_id = ? AND type = 'comms.call' AND turn_id IN ({marks}) ORDER BY seq",
-        (session_id, *ids))]
-    taken = conn.execute(f"SELECT id, reason FROM wakes WHERE turn_id IN ({marks})", ids).fetchall()
+    calls = [json.loads(d) for (d,) in chat_sessions_db.comms_calls_of_turns(conn, session_id, ids)]
+    taken = chat_sessions_db.wakes_of_turns(conn, ids)
     # The forwards an input that only met the reply gate took: the gate's own input answers them.
     gated: list[str] = []
     nudged = False
     if any(r == GATE_REASON for _w, r in taken):
-        before = conn.execute("SELECT json_extract(data, '$.turns'), json_extract(data, '$.answered') FROM events "
-                              "WHERE session_id = ? AND type = 'input.ended' ORDER BY seq DESC LIMIT 1",
-                              (session_id,)).fetchone()
+        before = chat_sessions_db.last_input_turns(conn, session_id)
         earlier = json.loads(before[0]) if before and before[0] else []
         nudged = role == "thread" and bool(before and before[1])    # the gate was the owner nudge
         if earlier:
-            gated = [w.removeprefix("deleg:") for (w,) in conn.execute(
-                f"SELECT id FROM wakes WHERE turn_id IN ({', '.join('?' * len(earlier))}) AND id LIKE 'deleg:%'",
-                earlier)]
-    replies = [text for (text,) in conn.execute(
-        "SELECT text FROM messages WHERE author_session_id = ? AND author_kind = 'agent' AND thread_ts IS ? "
-        "AND seq > ? AND seq <= ? ORDER BY seq", (session_id, thread_ts, since, through))] if role == "thread" else []
+            gated = [w.removeprefix("deleg:") for (w,) in chat_sessions_db.hop_wakes_of_turns(conn, earlier)]
+    replies = [text for (text,) in messages_db.replies_between(
+        conn, session_id, thread_ts, since, through)] if role == "thread" else []
     # The owner's words this thread took and left unanswered, unless something will wake it again.
     owed = None
     if role == "thread" and not any(_answers_owner(c) for c in calls):
@@ -356,10 +327,7 @@ def _settle_asks(w: Writes, found: Mapping[str, Any]) -> None:
     if not any(c.get("tool") == "no_reply_needed" for c in done) or any(
             c.get("tool") in ("post_message", "ask") for c in done):
         return
-    marks = ", ".join("?" * len(found["hops"]))
-    for (hop_id,) in w.execute(f"SELECT id FROM hops WHERE id IN ({marks}) AND kind = 'ask' "
-                               "AND to_role = 'workspace-coordinator' AND state <> 'answered'",
-                               found["hops"]).fetchall():
+    for (hop_id,) in messages_db.open_workspace_asks_of(w, found["hops"]):
         rows.set_hop_state(w, hop_id, "answered")
 
 
@@ -381,12 +349,10 @@ def _requests(w: Writes, found: Mapping[str, Any], *, failed: bool) -> None:
     for request in taken:
         if requests.threads(w, request["id"]):
             continue
-        sent = w.execute("SELECT seq FROM hops WHERE id = ?", (request["id"],)).fetchone()
+        sent = messages_db.hop_seq(w, request["id"])
         after = sent[0] if sent else 0
-        briefed = [ts for (ts,) in w.execute(
-            "SELECT DISTINCT thread_ts FROM hops WHERE from_session = ? AND to_role = 'thread' AND kind IN "
-            "('brief', 'relay', 'answer') AND thread_ts IS NOT NULL AND seq > ? AND seq <= ? ORDER BY seq",
-            (found["session_id"], after, found["through"]))]
+        briefed = [ts for (ts,) in messages_db.threads_sent_to_between(
+            w, found["session_id"], after, found["through"])]
         for ts in briefed:
             requests.link(w, request["id"], found["chat_id"], ts)
         if briefed:
@@ -399,9 +365,8 @@ def _requests(w: Writes, found: Mapping[str, Any], *, failed: bool) -> None:
             continue
         if threaded or not any(c.get("tool") == "post_message" for c in done):
             continue
-        posted = w.execute("SELECT text FROM messages WHERE author_session_id = ? AND chat_id = ? AND thread_ts IS "
-                           "NULL AND seq > ? AND seq <= ? ORDER BY seq DESC LIMIT 1",
-                           (found["session_id"], found["chat_id"], after, found["through"])).fetchone()
+        posted = messages_db.last_timeline_post_between(w, found["session_id"], found["chat_id"], after,
+                                                        found["through"])
         if posted:
             requests.tell_workspace(w, request, what="answered", cause=cause, state="answered", note=posted[0])
 
@@ -436,31 +401,22 @@ def _owner_message(conn, wake_ids: Sequence[str], chat_id: str, thread_ts: str |
         if kind == "msg":
             ids.append(ref)
         elif kind == "try":
-            ids += [m for (m,) in conn.execute("SELECT id FROM messages WHERE chat_id = ? AND thread_ts IS ? AND "
-                                               "author_kind = 'owner' ORDER BY seq LIMIT 1", (chat_id, thread_ts))]
+            ids += [m for (m,) in messages_db.first_owner_message(conn, chat_id, thread_ts)]
         elif kind == "deleg":
-            row = conn.execute("SELECT message_ids FROM hops WHERE id = ? AND kind IN ('brief', 'relay', 'answer')",
-                               (ref,)).fetchone()
+            row = messages_db.messages_of_downward_hop(conn, ref)
             ids += json.loads(row[0] or "[]") if row else []
     if not ids:
         return None
-    row = conn.execute(f"SELECT id, text FROM messages WHERE id IN ({', '.join('?' * len(ids))}) AND "
-                       "author_kind = 'owner' ORDER BY seq DESC LIMIT 1", ids).fetchone()
+    row = messages_db.newest_owner_message_of(conn, ids)
     return {"id": row[0], "text": row[1]} if row else None
 
 
 # Something will wake the thread again, so its answer to the owner can wait for it.
 def _still_working(conn, session_id: str, chat_id: str, thread_ts: str | None) -> bool:
-    checks = (
-        ("SELECT 1 FROM wakes WHERE session_id = ? AND state IN ('queued', 'taken') LIMIT 1", (session_id,)),
-        ("SELECT 1 FROM runs WHERE session_id = ? AND background = 1 AND state IN ('running', 'waiting') LIMIT 1",
-         (session_id,)),
-        ("SELECT 1 FROM hops WHERE from_session = ? AND kind = 'ask' AND state <> 'answered' LIMIT 1", (session_id,)),
-        ("SELECT 1 FROM review_items WHERE session_id = ? AND state = 'open' AND kind IN ('question', 'approval', "
-         "'action') LIMIT 1", (session_id,)),
-    )
+    checks = (chat_sessions_db.pending_wake, chat_sessions_db.live_background_run, messages_db.open_ask_from,
+              approvals_db.open_ask_item_of_session)
     return bool(timers.addressed(conn, chat_id=chat_id, role="thread", thread_ts=thread_ts)) or any(
-        conn.execute(sql, params).fetchone() for sql, params in checks)
+        check(conn, session_id) for check in checks)
 
 
 # The owner's words on one short line.
@@ -506,9 +462,7 @@ def _idle(w: Writes, found: Mapping[str, Any]) -> None:
     """Wake the coordinator once per input it started that left the thread stalled with its task open."""
     if not found["hops"]:
         return
-    marks = ", ".join("?" * len(found["hops"]))
-    started = w.execute(f"SELECT id FROM hops WHERE id IN ({marks}) AND to_role = 'thread' "
-                        "AND kind IN ('brief', 'relay', 'answer') ORDER BY seq DESC LIMIT 1", found["hops"]).fetchone()
+    started = messages_db.latest_hop_down_of(w, found["hops"])
     thread = rows.get_thread(w, found["chat_id"], found["thread_ts"]) if started else None
     if thread is None or thread["activity"] != "stalled" or tasks.of_thread(
             w, found["chat_id"], found["thread_ts"]) is None:
@@ -523,7 +477,7 @@ def _idle(w: Writes, found: Mapping[str, Any]) -> None:
 
 def _decided(w: Writes, item_id: str) -> str:
     """What the owner decided on a review item the thread's input carried out."""
-    row = w.execute("SELECT title, decision FROM review_items WHERE id = ?", (item_id,)).fetchone()
+    row = approvals_db.title_and_decision(w, item_id)
     if row is None or row[1] is None:
         return ""
     decision = json.loads(row[1])

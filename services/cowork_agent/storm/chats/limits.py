@@ -17,6 +17,7 @@ import logging
 from functools import partial
 from typing import Any, Mapping, Sequence
 
+from app.db.repositories import approvals as approvals_db, threads as threads_db
 from services.cowork_agent.storm.chats import continuation, rows
 from services.cowork_agent.storm.engine import Writes
 from services.cowork_agent.storm.engine.engine import pool_agent
@@ -33,18 +34,12 @@ WAIT = "wait"
 def waiting_threads(conn, pool_id: str) -> list[dict[str, Any]]:
     """The live threads whose session runs in ``pool_id`` and has input
     waiting to run."""
-    found = conn.execute(
-        "SELECT t.chat_id, t.ts, t.title FROM threads t JOIN sessions s ON s.id = t.session_id "
-        "WHERE s.pool = ? AND s.retired_at IS NULL AND s.paused IS NULL AND t.resolved_at IS NULL "
-        "AND EXISTS (SELECT 1 FROM wakes k WHERE k.session_id = s.id AND k.state = 'queued') ORDER BY t.rowid",
-        (pool_id,)).fetchall()
+    found = threads_db.threads_waiting_on_pool(conn, pool_id)
     return [{"chat_id": c, "ts": ts, "title": title} for c, ts, title in found]
 
 
 def open_card(conn, pool_id: str) -> str | None:
-    row = conn.execute("SELECT id FROM review_items WHERE kind = 'usage' AND state = 'open' "
-                       "AND json_extract(detail, '$.pool') = ? AND json_extract(detail, '$.limit') = 'closed'",
-                       (pool_id,)).fetchone()
+    row = approvals_db.open_limit_card(conn, pool_id)
     return row[0] if row else None
 
 

@@ -9,6 +9,7 @@ import json
 import logging
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
+from app.db.repositories import chat_sessions as chat_sessions_db, messages as messages_db, threads as threads_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.registry.agent_registry import get_active_agent
@@ -196,7 +197,7 @@ class _Launcher:
         handle = await self.engine.spawn(argv, cwd=cwd, env=env, label=label)
         row = (handle.pid, handle.start_ticks or 0, None, None, str(argv[0]), now_iso())
         try:
-            await self.engine.write(lambda w: w.execute("INSERT OR REPLACE INTO procs VALUES (?, ?, ?, ?, ?, ?)", row))
+            await self.engine.write(lambda w: chat_sessions_db.record_process(w, row))
         except BaseException:
             await handle.terminate(2.0)
             raise
@@ -248,17 +249,14 @@ def _read(conn, chat_id: str, ts: str) -> tuple[str | None, str | None, tuple[in
     thread = rows.get_thread(conn, chat_id, ts)
     if thread is None or not thread["session_id"]:
         return None, None, (), False
-    session = conn.execute("SELECT agent, role FROM sessions WHERE id = ?", (thread["session_id"],)).fetchone()
-    last_end = conn.execute("SELECT max(ended_at) FROM turns WHERE session_id = ?",
-                            (thread["session_id"],)).fetchone()[0]
+    session = chat_sessions_db.agent_and_role(conn, thread["session_id"])
+    last_end = chat_sessions_db.last_turn_end(conn, thread["session_id"])[0]
     if last_end is None or session is None:
         return None, None, (), False
     stale = thread["summary_at"] is None or thread["summary_at"] < last_end
-    root = conn.execute("SELECT text FROM messages WHERE id = ? AND chat_id = ?", (ts, chat_id)).fetchone()
-    replies = conn.execute(
-        "SELECT text FROM messages WHERE chat_id = ? AND thread_ts = ? AND author_kind = 'agent' "
-        "ORDER BY seq DESC LIMIT ?", (chat_id, ts, REPLIES_READ)).fetchall()
-    git = conn.execute("SELECT state FROM thread_git WHERE chat_id = ? AND thread_ts = ?", (chat_id, ts)).fetchone()
+    root = messages_db.text_in_chat(conn, ts, chat_id)
+    replies = messages_db.last_agent_texts(conn, chat_id, ts, REPLIES_READ)
+    git = threads_db.git_state(conn, chat_id, ts)
     parts = [f"Title: {thread['title'] or '(none)'}", f"State: {thread['state']}"]
     if root:
         parts.append(f"The person asked:\n{root[0][:REQUEST_CHARS]}")

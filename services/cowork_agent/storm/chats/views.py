@@ -20,6 +20,8 @@ import json
 import logging
 from typing import Any, Mapping
 
+from app.db.repositories import (chat_sessions as chat_sessions_db, chats as chats_db, messages as messages_db,
+                                 threads as threads_db)
 from services.cowork_agent.storm.chats import Chats, ChatRefused, check_pin, memory, projects, router, rows
 from services.cowork_agent.storm.chats import catchup, chat_permissions, deletion, live_coordinator, thread_scope
 from services.cowork_agent.storm.engine import Writes
@@ -37,8 +39,7 @@ PIN_KEYS = ("agent", "model", "effort")
 
 
 def _pin(conn, scope: str, scope_id: str) -> dict[str, Any]:
-    row = conn.execute("SELECT agent, model, effort, permissions, set_by, set_at FROM intelligence "
-                       "WHERE scope = ? AND scope_id = ?", (scope, scope_id)).fetchone()
+    row = chats_db.pin(conn, scope, scope_id)
     return dict(zip(("agent", "model", "effort", "permissions", "set_by", "set_at"), row)) if row else {}
 
 
@@ -53,12 +54,10 @@ def _shown_pin(pin: Mapping[str, Any]) -> dict[str, Any]:
 def _set_pin(w: Writes, scope: str, scope_id: str, **fields: Any) -> None:
     """Upsert the conversation's ``intelligence`` row with ``fields``; the
     person set it."""
-    w.execute("INSERT INTO intelligence (scope, scope_id, set_by, set_at) VALUES (?, ?, ?, ?) "
-              "ON CONFLICT (scope, scope_id) DO UPDATE SET set_by = excluded.set_by, set_at = excluded.set_at",
-              (scope, scope_id, PERSON, w.now))
+    chats_db.mark_pin_set(w, scope, scope_id, PERSON, w.now)
     for column, value in fields.items():
-        w.execute(f"UPDATE intelligence SET {column} = ? WHERE scope = ? AND scope_id = ?",
-                  (json.dumps(value) if column == "routing" and value is not None else value, scope, scope_id))
+        chats_db.set_pin_column(w, scope, scope_id, column,
+                                json.dumps(value) if column == "routing" and value is not None else value)
 
 
 # ── chats ────────────────────────────────────────────────────────────────────
@@ -166,15 +165,8 @@ async def hops(chats: Chats, chat_id: str, *, thread: str | None, after_seq: int
     def page(conn) -> list[dict[str, Any]]:
         if thread is not None:
             deletion.refuse_deleted(conn, chat_id, thread)
-        found = conn.execute(
-            f"SELECT {rows.HOP_COLUMNS} FROM hops h WHERE (chat_id = :chat OR from_session IN (SELECT id FROM "
-            "sessions WHERE chat_id = :chat) OR to_session IN (SELECT id FROM sessions WHERE chat_id = :chat) "
-            "OR cause IN (SELECT id FROM hops WHERE chat_id = :chat)) "
-            f"AND (:thread IS NULL OR thread_ts = :thread) AND {rows.in_shown_thread('h')} "
-            "AND seq > :after AND (:before IS NULL OR seq < :before) "
-            f"ORDER BY seq {'DESC' if backwards else 'ASC'} "
-            "LIMIT :limit", {"chat": chat_id, "thread": thread, "after": after_seq, "before": before_seq,
-                             "limit": limit}).fetchall()
+        found = messages_db.page_hops(conn, chat_id=chat_id, thread_ts=thread, after_seq=after_seq,
+                                      before_seq=before_seq, limit=limit, backwards=backwards)
         return [rows.hop_view(r) for r in (reversed(found) if backwards else found)]
     return await chats.engine.store.read(page)
 
@@ -200,18 +192,13 @@ def _threads(conn, chat_id: str, ts: str | None) -> list[dict[str, Any]]:
     found = [rows.get_thread(conn, chat_id, ts)] if ts else rows.list_threads(conn, chat_id)
     found = [t for t in found if t is not None]
     sessions = [t["session_id"] for t in found]
-    marks = ", ".join("?" * len(sessions)) or "NULL"
-    agent_ms = dict(conn.execute(f"SELECT session_id, coalesce(sum(wall_ms), 0) FROM turns WHERE session_id IN "
-                                 f"({marks}) GROUP BY session_id", sessions).fetchall())
+    agent_ms = dict(chat_sessions_db.agent_ms(conn, sessions))
     # A thread's work continued in another (``chats.continuation``): its links both ways.
     continued_in: dict[str, str] = {}
     continued_from: dict[str, str] = {}
-    for old, new in conn.execute("SELECT json_extract(data, '$.from'), json_extract(data, '$.to') FROM events "
-                                 "WHERE type = 'thread.continued' AND chat_id = ? ORDER BY seq", (chat_id,)):
+    for old, new in chat_sessions_db.continuations(conn, chat_id):
         continued_in[old], continued_from[new] = new, old
-    git = {t: json.loads(state) for t, state in conn.execute(
-        "SELECT thread_ts, state FROM thread_git WHERE chat_id = ? AND (? IS NULL OR thread_ts = ?)",
-        (chat_id, ts, ts)).fetchall()}
+    git = {t: json.loads(state) for t, state in threads_db.git_states(conn, chat_id, ts)}
     return [{**t, "card": rows.latest_card(conn, chat_id, t["ts"], include_seq=True),
              "agent_ms": agent_ms.get(t["session_id"], 0),
              "continued_in": continued_in.get(t["ts"]), "continued_from": continued_from.get(t["ts"]),
@@ -257,12 +244,7 @@ async def _apply_permissions(chats: Chats, chat: Mapping[str, Any], thread_ts: s
 
     def read(conn) -> list[tuple[str, str, str, str]]:
         project = chat_permissions(conn, chat_id)
-        found = conn.execute(
-            "SELECT t.ts, t.session_id, json_extract(s.spec, '$.permissions.mode'), i.permissions FROM threads t "
-            "JOIN sessions s ON s.id = t.session_id "
-            "LEFT JOIN intelligence i ON i.scope = 'thread' AND i.scope_id = t.chat_id || ':' || t.ts "
-            "WHERE t.chat_id = ? AND (? IS NULL OR t.ts = ?) AND s.retired_at IS NULL AND s.role = 'thread' "
-            "AND s.preset IN ('thread', 'job') ORDER BY t.ts", (chat_id, thread_ts, thread_ts)).fetchall()
+        found = threads_db.permission_modes(conn, chat_id, thread_ts)
         return [(ts, session_id, old, own or project or DEFAULT_SETTING) for ts, session_id, old, own in found
                 if thread_ts is not None or own is None]
     targets, now = await chats.engine.store.read(lambda conn: (read(conn), _setting(conn, chat_id, thread_ts)))
@@ -338,9 +320,7 @@ async def update_thread(chats: Chats, chat_id: str, ts: str, *, resolved: bool |
         if permission_mode is not UNSET:
             _set_pin(w, "thread", thread_scope(chat_id, ts), permissions=permission_mode)
             # A row left holding nothing goes, so the thread reads as it did before it had a mode of its own.
-            w.execute("DELETE FROM intelligence WHERE scope = 'thread' AND scope_id = ? AND agent IS NULL AND "
-                      "model IS NULL AND effort IS NULL AND routing IS NULL AND permissions IS NULL",
-                      (thread_scope(chat_id, ts),))
+            chats_db.delete_empty_thread_pin(w, thread_scope(chat_id, ts))
     if pin:
         # Persist the overrides the session will use next turn.
         running = await engine.update(session_id, **pin)

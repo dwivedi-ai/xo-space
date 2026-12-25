@@ -25,6 +25,7 @@ import uuid
 from typing import Any, Mapping
 
 import services.decision_models as dm
+from app.db.repositories import chats as chats_db
 from services.cowork_agent.adapters.contract import ModelInfo
 from services.cowork_agent.storm.chats import rows
 from services.cowork_agent.storm.engine import Engine, Writes
@@ -99,19 +100,17 @@ class RouterRefused(ServiceError):
 # ── settings ─────────────────────────────────────────────────────────────────
 
 def read_setting(conn, key: str, default: Any) -> Any:
-    row = conn.execute("SELECT value FROM space_settings WHERE key = ?", (key,)).fetchone()
+    row = chats_db.setting(conn, key)
     return json.loads(row[0]) if row else default
 
 
 def read_settings(conn, prefix: str) -> dict[str, Any]:
     """Every setting whose key starts with ``prefix``, by the rest of its key."""
-    return {key[len(prefix):]: json.loads(value) for key, value in conn.execute(
-        "SELECT key, value FROM space_settings WHERE substr(key, 1, ?) = ?", (len(prefix), prefix))}
+    return {key[len(prefix):]: json.loads(value) for key, value in chats_db.settings_with_prefix(conn, prefix)}
 
 
 def write_setting(w: Writes, key: str, value: Any) -> None:
-    w.execute("INSERT INTO space_settings (key, value, updated_at) VALUES (?, json(?), ?) ON CONFLICT (key) "
-              "DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", (key, json.dumps(value), w.now))
+    chats_db.save_setting(w, key, json.dumps(value), w.now)
     w.append("settings", {"key": key, "value": value})
 
 
@@ -120,7 +119,7 @@ def space_router(conn) -> dict[str, Any]:
 
 
 def chat_override(conn, chat_id: str) -> dict[str, Any] | None:
-    row = conn.execute("SELECT routing FROM intelligence WHERE scope = 'chat' AND scope_id = ?", (chat_id,)).fetchone()
+    row = chats_db.chat_routing(conn, chat_id)
     return json.loads(row[0]) if row and row[0] else None
 
 
@@ -218,16 +217,14 @@ PENDING: Mapping[str, Any] = {"pending": True}
 
 def record(w: Writes, *, chat_id: str, message_id: str, decided_by: str, route: Mapping[str, Any]) -> str:
     decision_id = f"rdec_{uuid.uuid4().hex[:16]}"
-    w.execute("INSERT INTO router_decisions (id, chat_id, message_id, decided_by, route, created_at) "
-              "VALUES (?, ?, ?, ?, json(?), ?)", (decision_id, chat_id, message_id, decided_by,
-                                                   json.dumps({"schema": SCHEMA, **route}), w.now))
+    chats_db.add_router_decision(w, decision_id, chat_id, message_id, decided_by,
+                                 json.dumps({"schema": SCHEMA, **route}), w.now)
     return decision_id
 
 
 def settle(w: Writes, decision_id: str, route: Mapping[str, Any]) -> None:
     """A pending decision's route, once made."""
-    w.execute("UPDATE router_decisions SET route = json(?) WHERE id = ?",
-              (json.dumps({"schema": SCHEMA, **route}), decision_id))
+    chats_db.set_router_decision_route(w, decision_id, json.dumps({"schema": SCHEMA, **route}))
 
 
 def title_from(text: str) -> str:

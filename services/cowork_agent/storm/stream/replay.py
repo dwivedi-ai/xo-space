@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import sqlite3
 
+from app.db.repositories import chat_sessions as chat_sessions_db, threads as threads_db
 from services.cowork_agent.storm.store import Store, StoredEvent
-from services.cowork_agent.storm.store.db import EVENT_COLUMNS, event_from_row
+from services.cowork_agent.storm.store.db import event_from_row
 from services.cowork_agent.storm.store.retention import RETENTION_S
 from services.cowork_agent.storm.stream.frames import Filter, Frame, Point
 from services.cowork_agent.storm.stream.presenter import TURN_EVENTS
@@ -31,20 +32,9 @@ async def read_page(store: Store, filter: Filter, *, after: int = 0, before: int
     """Stored events after ``after`` (and before ``before``) that the
     filter's chat and session allow, in seq order. ``newest``: the last
     ``limit`` of them rather than the first."""
-    # Only the filters given go in the SQL: ``(:session IS NULL OR session_id
-    # = :session)`` can't use an index, and walks the whole log by seq. With
-    # both, the session's index is read (``+`` keeps SQLite off the chat's,
-    # which would walk every event of the chat): a session is in one chat.
-    where = ["seq > :after"] + [clause for clause, value in (
-        ("seq < :before", before), ("+chat_id = :chat" if filter.session else "chat_id = :chat", filter.chat),
-        ("session_id = :session", filter.session)) if value is not None]
-
     def query(conn: sqlite3.Connection) -> list[StoredEvent]:
-        rows = conn.execute(
-            f"SELECT {EVENT_COLUMNS} FROM events WHERE {' AND '.join(where)} "
-            f"ORDER BY seq {'DESC' if newest else 'ASC'} LIMIT :limit",
-            {"after": after, "before": before, "chat": filter.chat, "session": filter.session,
-             "limit": limit}).fetchall()
+        rows = chat_sessions_db.event_page(conn, after=after, before=before, chat=filter.chat, session=filter.session,
+                                           limit=limit, newest=newest)
         events = [event_from_row(r) for r in rows]
         return events[::-1] if newest else events
     return await store.read(query)
@@ -63,13 +53,10 @@ async def visible(store: Store, events: list[StoredEvent]) -> list[StoredEvent]:
         return events
 
     def query(conn: sqlite3.Connection) -> tuple[set, set]:
-        threads = {(c, t) for c, t in conn.execute(
-            "SELECT chat_id, ts FROM threads WHERE deleted_at IS NOT NULL")}
+        threads = {(c, t) for c, t in threads_db.deleted_threads(conn)}
         if not threads:
             return set(), set()
-        sessions = {s for (s,) in conn.execute(
-            "SELECT s.id FROM sessions s JOIN threads t ON t.chat_id = s.chat_id AND t.ts = s.thread_ts "
-            "WHERE t.deleted_at IS NOT NULL")}
+        sessions = {s for (s,) in chat_sessions_db.sessions_of_deleted_threads(conn)}
         return threads, sessions
     threads, sessions = await store.read(query)
     if not threads:
@@ -95,9 +82,9 @@ async def stale_point(store: Store, seq: int, *, now: float) -> tuple[str, int] 
         or before it lost its own event, unless it is the store's start and
         the store's first event is still there (then its time stands for
         the point's)."""
-        row = conn.execute("SELECT ts FROM events WHERE seq <= ? ORDER BY seq DESC LIMIT 1", (seq,)).fetchone()
+        row = chat_sessions_db.time_of_last_event_up_to(conn, seq)
         if row is None:
-            row = conn.execute("SELECT ts FROM events WHERE seq = 1").fetchone()
+            row = chat_sessions_db.time_of_first_event(conn)
         return row[0] if row else None
     ts = await store.read(reached)
     if ts is None or parse_ts(ts).timestamp() < now - RETENTION_S:
@@ -131,9 +118,6 @@ class Replay:
         first, turns = events[0].seq, sorted(mid_way)
 
         def query(conn: sqlite3.Connection) -> list[StoredEvent]:
-            marks = ", ".join("?" * len(turns))
-            rows = conn.execute(f"SELECT {EVENT_COLUMNS} FROM events WHERE turn_id IN ({marks}) AND seq < ? "
-                                "ORDER BY seq", (*turns, first)).fetchall()
-            return [event_from_row(r) for r in rows]
+            return [event_from_row(r) for r in chat_sessions_db.events_of_turns_before(conn, turns, first)]
         for event in await self._store.read(query):
             self._turns.apply(event)

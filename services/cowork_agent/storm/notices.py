@@ -8,6 +8,7 @@ import asyncio
 import logging
 from typing import Any, Mapping, Sequence
 
+from app.db.repositories import chat_sessions as chat_sessions_db
 from services.advisory import RuntimeFacts, Snapshot
 from services.cowork_agent.storm import runtime_policy
 from services.cowork_agent.storm.chats import envelope, rows
@@ -70,10 +71,7 @@ def _places(conn, session_ids: list[str]) -> dict[str, tuple[str | None, str | N
     """Each session's chat kind, project and thread."""
     if not session_ids:
         return {}
-    marks = ", ".join("?" * len(session_ids))
-    return {r[0]: r[1:] for r in conn.execute(
-        f"SELECT s.id, c.kind, c.project_name, s.thread_ts FROM sessions s LEFT JOIN chats c ON c.id = s.chat_id "
-        f"WHERE s.id IN ({marks})", session_ids)}
+    return {r[0]: r[1:] for r in chat_sessions_db.session_places(conn, session_ids)}
 
 
 class MemoryNotices:
