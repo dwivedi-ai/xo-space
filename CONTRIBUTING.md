@@ -183,7 +183,8 @@ review, and some by tests.
 ## Where things live
 
 ```
-server.py                      app wiring, lifespan
+server.py                      what is started; it only runs app/
+app/                           app wiring (main.py), start and stop order (lifespan.py), core/, middleware/, workers/
 routers/                       HTTP only — cowork_agent/ (/api/*), auth/, status/, space.py, xo_data.py
 services/cowork_agent/         the broker: engine, adapters/, registry/, connectors/, visualizer/, xo_projects_sync/
 config/agents/<name>/          per-runtime manifest, capabilities, settings, setup.sh

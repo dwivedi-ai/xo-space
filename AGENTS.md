@@ -11,6 +11,9 @@ edit here.
 
 ## Architecture conventions
 
+- `server.py` only starts the program: `app/main.py` builds the app, `app/lifespan.py` holds the start and stop
+  order, `app/workers/` one file per background task. A path into the checkout, the state root and the projects
+  root come from `app/core/paths.py`; no other module counts folders upwards (`tests/test_paths.py`).
 - Keep endpoint handlers in `routers/` via `APIRouter`.
 - Keep business logic in focused clients/services (thin route handlers).
 - Preserve request/response contracts unless explicitly asked to change.

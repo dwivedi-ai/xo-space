@@ -23,9 +23,8 @@ keyword, an import) or in prose (a docstring, a comment). Prose counts because
 a comment that explains one agent sits on code that serves one agent. The file
 name ``CLAUDE.md`` doesn't count: like ``AGENTS.md``, it is a project's file.
 
-``ALLOWED`` is DEVELOPING.md §6's allowlist, exactly. ``LEAVING`` holds the
-code another change removes, with the step that does; it only shrinks. An entry
-of either that no longer matches anything fails too, so it gets taken off.
+``ALLOWED`` is DEVELOPING.md §6's allowlist, exactly. An entry that no longer
+matches anything fails too, so it gets taken off.
 What this test can't see, core code that serves one agent without naming it,
 ``tests/test_agent_only_code.py`` finds. Run:
 ``venv/bin/python -m pytest -q tests/test_modularity.py``.
@@ -59,11 +58,6 @@ ALLOWED = (
     ("install/build.py", "claude", "a folder of this repository that the download leaves out has the name one CLI "
                                    "reads it by"),
 )
-#: (file, top-level name, or "" for the whole file) -> the step of the
-#: refactor that removes it. Not exceptions: nothing may be added here.
-LEAVING: dict[tuple[str, str], str] = {
-    ("server.py", ""): "step 5b moves its comments and code to app/",
-}
 
 
 def agents() -> tuple[set[str], set[str]]:
@@ -189,9 +183,8 @@ class ModularityTests(unittest.TestCase):
         self.found = scan(require_tools(self, "git")["git"])
 
     def test_core_names_no_agent(self) -> None:
-        new = [f"  {file}:{line}: {word} ({where})" for file, name, line, word, where in self.found
-               if not any(allows(path, allowed, file, word) for path, allowed, _why in ALLOWED)
-               and (file, name) not in LEAVING and (file, "") not in LEAVING]
+        new = [f"  {file}:{line}: {word} ({where})" for file, _name, line, word, where in self.found
+               if not any(allows(path, allowed, file, word) for path, allowed, _why in ALLOWED)]
         if new:
             self.fail("core names an agent. In code, reach it through the capability loader, its manifest or the "
                       "runtime contract's features; in a comment or docstring, say what is special without the name "
@@ -202,10 +195,6 @@ class ModularityTests(unittest.TestCase):
             with self.subTest(path=path, word=word):
                 self.assertTrue(any(allows(path, word, file, named) for file, _n, _l, named, _w in self.found),
                                 f"{path} no longer names {word} ({why}): take it off ALLOWED and DEVELOPING.md §6")
-        for (file, name), step in LEAVING.items():
-            with self.subTest(file=file, name=name):
-                self.assertTrue(any(file == f and name in ("", n) for f, n, _l, _w, _where in self.found),
-                                f"{file} {name} no longer names an agent ({step}): take it off LEAVING")
 
     def test_the_guard_reads_code_and_prose_as_meant(self) -> None:
         pattern, words = word_pattern({"claude_code", "claude", "codex", "openclaw", "agy"})

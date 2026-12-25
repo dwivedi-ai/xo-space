@@ -23,7 +23,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import server  # noqa: E402  (module scope: runs server's dotenv bootstrap once)
+from app.core import config  # noqa: E402,F401  (module scope: loads the environment once)
+from app.routers.agents import gateway  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 AGENT_SH = REPO / "config" / "agents" / "openclaw" / "agent.sh"
@@ -65,8 +66,8 @@ class GatewayRestartRouteTests(unittest.TestCase):
                            returncode=0, output="ok", stderr="")
         run = mock.AsyncMock(return_value=result)
         with mock.patch("services.cowork_agent.registry.agent_registry.space_agent", return_value=agent), \
-                mock.patch.object(server, "run", run):
-            body = asyncio.run(server.gateway_restart())
+                mock.patch.object(gateway, "run", run):
+            body = asyncio.run(gateway.gateway_restart())
 
         self.assertEqual(body["status"], "restarted")
         argv = run.await_args.args[0]

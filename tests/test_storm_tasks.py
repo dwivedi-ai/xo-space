@@ -1113,9 +1113,9 @@ class ReplayTests(CommsTestCase):
 
 class WiringTests(unittest.TestCase):
     def test_the_server_starts_every_coordinator_turn_with_its_digest(self) -> None:
-        """Production wiring: the engine ``server.py`` boots takes the digest
+        """Production wiring: the engine ``app/lifespan.py`` boots takes the digest
         among its turn notes."""
-        tree = ast.parse((Path(__file__).resolve().parents[1] / "server.py").read_text(encoding="utf-8"))
+        tree = ast.parse((Path(__file__).resolve().parents[1] / "app" / "lifespan.py").read_text(encoding="utf-8"))
         [boot] = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                   and node.func.attr == "boot" and getattr(node.func.value, "id", None) == "storm_review"]
         [notes] = [keyword.value for keyword in boot.keywords if keyword.arg == "notes"]

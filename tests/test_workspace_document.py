@@ -318,8 +318,8 @@ class XoDataRouteTests(unittest.TestCase):
         # an allowlist, not a static mount of the whole state directory
         self.assertNotIn("StaticFiles", router)
 
-        server = (ROOT / "server.py").read_text(encoding="utf-8")
-        self.assertIn("xo_data_router", server)
+        main = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("app.include_router(xo_data_router)", main)
 
 
 if __name__ == "__main__":

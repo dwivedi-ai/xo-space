@@ -24,7 +24,15 @@ Every request goes through this one system: `/api/chat/*` and the rest of
 ## 2. Repository layout
 
 ```
-server.py                         FastAPI app: lifespan, CORS, router mounts
+server.py                         what is started (`python server.py`, `server:app`); everything is in app/
+app/
+  main.py                         builds the app: middleware, routers; run() serves it
+  lifespan.py                     what starts and stops, in which order (tests/test_start_stop_order.py)
+  core/                           config.py (loads the environment), paths.py (where the program's and the
+                                    user's files are; nothing else counts folders), version.py
+  middleware/                     what every request passes
+  routers/                        the endpoints that used to be in server.py
+  workers/                        one file per background task; registry.py is the table of them
 
 config/
   agents/<name>/                  per-agent declarative config:
@@ -351,9 +359,6 @@ name `CLAUDE.md` doesn't count: like `AGENTS.md`, it is a project's file. Its
 - `install/build.py` may name `claude`: the download leaves out the repository's
   `.claude-plugin/`, a folder name that CLI sets.
 
-Its `LEAVING` names code that another step of the refactor removes, with the
-step. It only shrinks.
-
 **`tests/test_agent_only_code.py`: nothing in the core is there for one
 agent.** It follows every name at the top of a core file to whatever uses it,
 and fails when all of that ends in one agent's folder. It also fails when the
@@ -575,8 +580,8 @@ allows the review item (`approved_by: {review_id}`).
 
 
 - **Thin routers, logic in services.** Endpoints live in `routers/` via
-  `APIRouter`; business logic lives in `services/`. `server.py` is the only file
-  that wires the routers.
+  `APIRouter`; business logic lives in `services/`. `app/main.py` is the only
+  file that wires the routers.
 - **Backward compatibility is sacred.** Don't change any endpoint path, request
   schema, or response shape without an explicit ask. Behavior-preserving moves
   over rewrites.
@@ -654,9 +659,9 @@ The gates (authoritative values live in `install.sh` for local and the coder
 | `STAGE` | marks a local run; drives the port fallback | unset / non-local → pass-through | `local` | `utils/local_port.py` |
 | `QUIRQ_STATE_ROOT` | persistent local-install state dir | unset → `~/.quirq` | `<launch-dir>/.quirq` | `services/storage/paths.py` |
 | `COMPOSIO_STORE_DIR` | Composio local store dir (sessions + action prefs) | unset → `~/.config/composio` | unset → `~/.config/composio` | `connectors/composio/paths.py` |
-| `QUIRQ_RUNTIME_FILE` / `QUIRQ_SECRETS_FILE` | extra env / secrets files loaded at boot | unset (secrets injected via env) | `<state>/settings/runtime.env`, `<state>/secrets/secrets.env` | `server.py` (dotenv load) |
-| `PORT` + `resolve_server_port` | bind port | binds the given port as-is | explicit `PORT`; when it is the `5002` default and busy, shifts `5002→5003` | `utils/local_port.py`, `server.py` |
-| `QUIRQ_SKIP_BOOT_INSTALL` | skip boot-time dep/skill install | default (image pre-bakes deps) | `1` | `server.py` (`_boot_installs_disabled`) |
+| `QUIRQ_RUNTIME_FILE` / `QUIRQ_SECRETS_FILE` | extra env / secrets files loaded at boot | unset (secrets injected via env) | `<state>/settings/runtime.env`, `<state>/secrets/secrets.env` | `app/core/config.py` (dotenv load) |
+| `PORT` + `resolve_server_port` | bind port | binds the given port as-is | explicit `PORT`; when it is the `5002` default and busy, shifts `5002→5003` | `utils/local_port.py`, `app/main.py` |
+| `QUIRQ_SKIP_BOOT_INSTALL` | skip boot-time dep/skill install | default (image pre-bakes deps) | `1` | `app/workers/hosted_installs.py` (`_boot_installs_disabled`) |
 | `QUIRQ_WATCHER_SOURCE_MODE` | visualizer telemetry ingest source | default `active` | `all` | `services/cowork_agent/visualizer/watcher.py` |
 | `XO_LAUNCHPAD_URL` | the Launchpad API deploys go to (section 14) | unset → deploys stop (`launchpad_url_missing`) | unset → deploys stop (`launchpad_url_missing`) | `services/launchpad/launchpad.py` (`launchpad_url`) |
 | `XO_LAUNCHPAD_WEB_URL` | that Launchpad's website, for the panel's "Open in Launchpad" | unset → no link | unset → no link | `services/launchpad/runs.py` (`check`) |
@@ -1013,7 +1018,7 @@ rejects records "<collector>: <message>" while the other collectors still run.
 Neither path writes `events.jsonl`. `last_error` is at most 300 chars and is
 built from status codes and body snippets only, never from headers. The loop
 itself is switched off with `XO_CONNECTIONS_POLL_ENABLED=false` (started in the
-lifespan block right after the GitHub poller in `server.py`; `Poll now` still
+lifespan right after the GitHub poller, `app/lifespan.py`; `Poll now` still
 works); `XO_CONNECTIONS_POLL_TICK_S` (default 30, minimum 5) is how often it
 looks for connections whose interval has elapsed. `POST
 /api/connections/{toolkit}/poll` runs the same `poll_connection(force=True)`
