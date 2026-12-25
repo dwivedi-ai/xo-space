@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from services.cowork_agent.helpers import normalize_agent_id
 from services.cowork_agent.adapters.openclaw.store import (
@@ -193,6 +194,13 @@ def _patch_into_config(cfg: dict, agent_id: str, body) -> dict:
     agents_block = dict(cfg.get("agents") or {})
     agents_block["list"] = next_list
     return {**cfg, "agents": agents_block}
+
+
+class PatchFields(BaseModel):
+    """What ``PATCH /api/agents/{id}`` takes for this agent beside the common fields."""
+
+    identity_name: str | None = Field(None, max_length=200)
+    identity_emoji: str | None = Field(None, max_length=32)
 
 
 # ── Uniform agents contract ───────────────────────────────────────────────────
