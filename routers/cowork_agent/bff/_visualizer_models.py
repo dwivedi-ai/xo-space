@@ -10,9 +10,9 @@ from services.cowork_agent.visualizer.peers_store import (
     VALID_ROLES as _PEER_ROLES,
 )
 from services.cowork_agent.visualizer.todo_status import TodoStatus
-from services.cowork_agent.visualizer.workitems_store import (
-    VALID_STATE_REASONS as _WORKITEM_STATE_REASONS,
-    VALID_STATUSES as _WORKITEM_STATUSES,
+from services.cowork_agent.visualizer.workitem_projection import (
+    ISSUE_STATE_REASONS as _ISSUE_STATE_REASONS,
+    ISSUE_STATES as _ISSUE_STATES,
 )
 
 
@@ -218,7 +218,7 @@ class DeleteTodoResponse(_ForbidExtra):
 
 
 #: The role vocabulary, *derived* from the store's own frozenset rather than
-#: re-typed here, for the reason ``WorkitemStatus`` is: the store is already
+#: re-typed here, for the reason ``IssueState`` is: the store is already
 #: the one definition, so the enum the OpenAPI schema publishes cannot drift
 #: from the one the store validates against.
 PeerRole = Literal[*sorted(_PEER_ROLES)]
@@ -348,191 +348,13 @@ class TimelineResponse(_ForbidExtra):
     next_cursor: Optional[str] = None
 
 
-# ── /workitems ────────────────────────────────────────────────────────────────
-# The wire shape of ``<project>/.xo/workitems.json`` (workitems-plan §5.1) and
-# the request bodies for the project-tier CRUD surface (§7.1).
+# ── /github/issues ──────────────────────────────────────────────────────────
 
 
-#: The wire vocabularies, *derived* from the store's own frozensets rather than
-#: re-typed here.
-WorkitemStatus = Literal[*sorted(_WORKITEM_STATUSES)]
-WorkitemStateReason = Literal[*sorted(_WORKITEM_STATE_REASONS)]
-
-
-class GithubRef(_ForbidExtra):
-    """``source.github`` — the issue this workitem mirrors."""
-
-    repo: str
-    number: int
-    node_id: str
-    url: str
-
-
-class WorkitemSource(_ForbidExtra):
-    """
-    ``local`` or ``github``. ``github`` is populated only for an adopted item,
-    and only when the stored reference is well formed — see
-    ``_make_workitem_model``.
-    """
-
-    kind: Literal["local", "github"]
-    github: Optional[GithubRef] = None
-
-
-class WorkitemLinks(_ForbidExtra):
-    """
-    The join to the fine-grained records (§9, D3). An agent working a workitem
-    creates todos under it; ``todo_ids`` is the join to ``todos.json``.
-    """
-
-    todo_ids: list[str] = []
-    session_ids: list[str] = []
-
-
-class Workitem(_ForbidExtra):
-    """One workitem, as served."""
-
-    id: str
-    title: str
-    body: Optional[str] = None
-    labels: list[str] = []
-    # ``Literal`` so the OpenAPI schema carries the enum — the same reason
-    # ``Todo.status`` is one.
-    status: Optional[WorkitemStatus] = None
-    state_reason: Optional[WorkitemStateReason] = None
-    source: WorkitemSource
-    # Where the workitem came from, in this API's own words. ``"github"`` iff
-    # ``source.kind == "github"``; ``"space"`` otherwise — i.e. ``origin:
-    # "space"`` IS ``source.kind: "local"`` on disk.
-    origin: Literal["github", "space"] = "space"
-    # Who this Space says owes the work — from ``.xo/workitems.json``, for both
-    # kinds. ``null`` when nobody does.
-    assignee: Optional[str] = None
-    # "Is this assigned to anyone or not", so a caller does not have to null-
-    # check an identity to ask a yes/no question.
-    assigned: bool = False
-    # ``assignee`` as a list, at most one long. Kept because it has always been
-    # on the wire; it is the same fact, not a second one.
-    assignees: list[str] = []
-    # Who **GitHub** has on the issue, flattened to logins.
-    github_assignees: list[str] = []
-    # "This item is adopted and its issue is not in the mirror" — deleted,
-    # transferred, or the poller has never run (§5.3).
-    stale: bool = False
-    # Derived, never stored (§5.4, D7).
-    in_progress: bool = False
-    links: WorkitemLinks
-    created_at: Optional[str] = None
-    updated_at: Optional[str] = None
-    created_by: Optional[str] = None
-    # Soft delete, exactly as for todos: the tombstone is not a status value.
-    deleted_at: Optional[str] = None
-    deleted_by: Optional[str] = None
-
-
-class WorkitemsResponse(_ForbidExtra):
-    """``GET /workitems`` — a **list**, never the raw map."""
-
-    project_id: str
-    workitems: list[Workitem]
-
-
-class CreateWorkitemRequest(_ForbidExtra):
-    """POST /api/xo-projects/{id}/workitems — create a **local** workitem."""
-
-    runtime: str
-    title: str
-    body: Optional[str] = None
-    labels: Optional[list[str]] = None
-    status: Optional[str] = None
-    state_reason: Optional[str] = None
-    assignee: Optional[str] = None
-    todo_ids: Optional[list[str]] = None
-    session_ids: Optional[list[str]] = None
-
-
-#: The nullable trio — the fields for which "absent" and "null" are different
-#: requests. Everything else on the PATCH body is two-state.
-_WORKITEM_NULLABLE_FIELDS: tuple[str, ...] = ("body", "state_reason", "assignee")
-
-
-class UpdateWorkitemRequest(_ForbidExtra):
-    """PATCH /api/xo-projects/{id}/workitems/{workitem_id}."""
-
-    title: Optional[str] = None
-    labels: Optional[list[str]] = None
-    status: Optional[str] = None
-    todo_ids: Optional[list[str]] = None
-    session_ids: Optional[list[str]] = None
-    body: Optional[str] = None
-    state_reason: Optional[str] = None
-    assignee: Optional[str] = None
-
-    def store_kwargs(self) -> dict:
-        """The keyword arguments to hand ``workitems_store.update_workitem``."""
-        supplied = self.model_fields_set
-        kwargs: dict = {
-            "title": self.title,
-            "labels": self.labels,
-            "status": self.status,
-            "todo_ids": self.todo_ids,
-            "session_ids": self.session_ids,
-        }
-        for field in _WORKITEM_NULLABLE_FIELDS:
-            if field in supplied:
-                kwargs[field] = getattr(self, field)
-        return kwargs
-
-
-class DeleteWorkitemResponse(_ForbidExtra):
-    """
-    DELETE /api/xo-projects/{id}/workitems/{workitem_id} — idempotent (returns
-    ``deleted: false`` when the workitem was already absent or already
-    tombstoned).
-    """
-
-    project_id: str
-    workitem_id: str
-    deleted: bool
-
-
-# ── /workitems/{id}/claim ───────────────────────────────────────────────────
-# The API for "an agent is working this" is a **claim, not a status write**
-# (§5.4).
-
-
-class ClaimWorkitemRequest(_ForbidExtra):
-    """POST /api/xo-projects/{id}/workitems/{workitem_id}/claim."""
-
-    session_id: str
-    runtime: str
-
-
-class WorkitemClaim(_ForbidExtra):
-    """The claim as recorded, plus what it currently means."""
-
-    project_id: str
-    workitem_id: str
-    session_id: str
-    runtime: str
-    started_at: str
-    in_progress: bool
-
-
-class ReleaseWorkitemClaimResponse(_ForbidExtra):
-    """
-    DELETE /api/xo-projects/{id}/workitems/{workitem_id}/claim — idempotent
-    (``released: false`` when there was no claim to drop), matching the
-    tombstoning DELETE above.
-    """
-
-    project_id: str
-    workitem_id: str
-    released: bool
-
-
-# ── /github/issues, /adoption, /assignee ────────────────────────────────────
-# The GitHub-facing half of the surface (workitems-plan §7.2, W7 and W8).
+#: The wire vocabularies, *derived* from the frozensets the route checks a
+#: mirror row against rather than re-typed here.
+IssueState = Literal[*sorted(_ISSUE_STATES)]
+IssueStateReason = Literal[*sorted(_ISSUE_STATE_REASONS)]
 
 
 class GithubIssueAssignee(_ForbidExtra):
@@ -547,21 +369,21 @@ class GithubIssueAssignee(_ForbidExtra):
 
 
 class GithubIssue(_ForbidExtra):
-    """One row of the mirror, plus whether it is already tracked."""
+    """One row of the mirror."""
 
     node_id: str
     number: int
     title: str
-    state: Optional[WorkitemStatus] = None
-    state_reason: Optional[WorkitemStateReason] = None
+    state: Optional[IssueState] = None
+    state_reason: Optional[IssueStateReason] = None
     assignees: list[GithubIssueAssignee] = []
     labels: Optional[list[str]] = None
     url: str
     updated_at: Optional[str] = None
+    #: Work items are gone, so these three always hold their defaults. They
+    #: stay because clients read them (xo-swarm's issue board: "adopted").
     adopted: bool = False
     workitem_id: Optional[str] = None
-    #: Whether an agent is working this issue **right now**, derived from a
-    #: live claim on its workitem (never stored).
     in_progress: bool = False
     #: Who opened it; ``None`` for a deleted account or a row read before the
     #: poll fetched authors.
@@ -580,40 +402,18 @@ class GithubMirrorError(_ForbidExtra):
 
 
 class GithubIssuesResponse(_ForbidExtra):
-    """``GET /github/issues`` — the mirror, and how much of it is untracked."""
+    """``GET /github/issues`` — the mirror."""
 
     project_id: str
     repo: Optional[str] = None
     fetched_at: Optional[str] = None
     error: Optional[GithubMirrorError] = None
     issues: list[GithubIssue] = []
+    #: Every open issue, since nothing can be tracked any more.
     untracked: int = 0
+    #: Always 0, kept for the same clients.
     tracked: int = 0
     # **Which empty this is** (issuesplan I3).
     state: Literal[
         "ok", "empty", "never_polled", "issues_disabled", "no_remote", "error"
     ] = "never_polled"
-
-
-class AdoptIssueRequest(_ForbidExtra):
-    """POST /api/xo-projects/{id}/github/issues/{number}/adopt."""
-
-    runtime: str
-    workitem_id: Optional[str] = None
-
-
-class AssignWorkitemRequest(_ForbidExtra):
-    """PUT /api/xo-projects/{id}/workitems/{workitem_id}/assignee."""
-
-    assignee: Optional[str]
-
-
-class WorkitemAssignment(_ForbidExtra):
-    """The result of an assignment."""
-
-    project_id: str
-    workitem_id: str
-    kind: Literal["local", "github"]
-    assignee: Optional[str] = None
-    assignees: list[str] = []
-    pending: bool = False

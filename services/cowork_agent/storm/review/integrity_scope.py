@@ -23,7 +23,7 @@ WORKTREES_UNWATCHED = (f"{XO_DIRNAME}/{WORKTREES_DIRNAME}/**",)
 ATTACHMENTS_UNWATCHED = (f"{XO_DIRNAME}/{ATTACHMENTS_DIRNAME}", f"{XO_DIRNAME}/{ATTACHMENTS_DIRNAME}/**")
 NEVER_WATCHED = (*WORKTREES_UNWATCHED, *ATTACHMENTS_UNWATCHED)
 #: What XO's own services rewrite in a ``.xo/`` it shares with a session:
-#: a project's todos and work items (on every change), and, at the projects
+#: a project's todos (on every change) and the work items older versions wrote, and, at the projects
 #: root, the workspace's records (``space.json`` hourly; ``projects.json``,
 #: ``xo.json``, ``workspace.json`` and the legacy ``inbox.json``).
 XO_REWRITTEN = (TODOS, WORKITEMS, "space.json", "projects.json", "xo.json", "workspace.json", "inbox.json")

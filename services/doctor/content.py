@@ -25,7 +25,6 @@ VALIDATORS: dict[tuple[str, str], tuple[str, str]] = {
     (inventory.STATE, "scheduler/jobs.json"): ("utils.commands.scheduler", "shape_problem"),
     (inventory.STATE, "scheduler/state.json"): ("utils.commands.scheduler", "shape_problem"),
     (inventory.PROJECT, "todos.json"): ("services.cowork_agent.visualizer.todos_store", "shape_problem"),
-    (inventory.PROJECT, "workitems.json"): ("services.cowork_agent.visualizer.workitems_store", "shape_problem"),
     (inventory.PROJECT, "peers.json"): ("services.cowork_agent.visualizer.peers_store", "shape_problem"),
 }
 

@@ -565,7 +565,7 @@ async def lifespan(app: FastAPI):
         print(f"⚠️ Tier migration skipped (non-fatal): {e}")
 
     # GitHub issue poller: refreshes the runtime issue mirror for every
-    # project with a github.com remote (docs/workitems-plan.md §6).
+    # project with a github.com remote.
     _github_poll_task = None
     try:
         from services.cowork_agent.github_poller import (

@@ -12,7 +12,6 @@ so adding a provider (or swapping agents) is a config change.
 
 import asyncio
 from datetime import datetime, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse

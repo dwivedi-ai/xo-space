@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "xo/workitems.schema.json",
   "title": "xo workitems — durable, authored units of work",
-  "description": "Written only by services/cowork_agent/visualizer/workitems_store.py, so the document is identical whichever runtime is active (docs/workitems-plan.md §5.1). This is the SYNCED tier: it holds authored state and adoption records only. It must not cache anything GitHub owns, because a file that mirrored GitHub would churn at GitHub's rate inside the tier that syncs (§3, rule R-TIER). A workitem is coarse and durable — a todo is an agent's step list inside one session (§9); the two are distinct records joined by `links.todo_ids`.",
+  "description": "Retired: work items are gone, nothing reads or writes this file any more, and existing ones are left alone. Was written only by the work-item store, so the document is identical whichever runtime is active (docs/workitems-plan.md §5.1). This is the SYNCED tier: it holds authored state and adoption records only. It must not cache anything GitHub owns, because a file that mirrored GitHub would churn at GitHub's rate inside the tier that syncs (§3, rule R-TIER). A workitem is coarse and durable — a todo is an agent's step list inside one session (§9); the two are distinct records joined by `links.todo_ids`.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "items"],
