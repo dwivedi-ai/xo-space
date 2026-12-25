@@ -468,7 +468,7 @@ class PermissionRequest:
     run_title: str | None = None          # the asking sub-agent's title, so its ask can name it (ch 14 §6)
     # The agent's own words, display text only (they never lower a tier):
     description: str | None = None        # what the action does, in plain words (a command's description)
-    reason: str | None = None             # why the agent asks (codex's reason)
+    reason: str | None = None             # why the agent asks, when its CLI gives a reason
     scopes: tuple[Literal["once", "session", "rule"], ...] = ("once",)
     rule_suggestions: tuple[str, ...] = ()  # opaque; echoed back for "rule"
 
@@ -506,11 +506,11 @@ class ToolResult:
 
 @dataclass(frozen=True, kw_only=True)
 class RunInfo:
-    run_id: str                # claude task_id, codex child thread id, agy conversation_id
+    run_id: str                # the CLI's own id for it: a task, child thread or conversation id
     parent_run_id: str | None
     spawn_call_id: str | None  # the parent's tool call that spawned it
     kind: RunKind
-    agent_type: str | None     # "Explore", "worker", a custom agent, a codex role, an agy type
+    agent_type: str | None     # "Explore", "worker", a custom agent, a role or type of the CLI's own
     title: str                 # one line, at most 80 characters, built by the runtime
     background: bool
     depth: int                 # 1 = spawned by the root agent
@@ -577,7 +577,7 @@ class SessionStarted(Event):
 
 @dataclass(frozen=True, kw_only=True)
 class TurnStarted(Event):
-    # injected: a turn the CLI woke itself (claude, when a background worker finishes)
+    # injected: a turn the CLI woke itself (say, when a background worker finishes)
     origin: Literal["person", "wake", "system", "injected"]
 
 

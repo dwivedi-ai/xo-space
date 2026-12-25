@@ -347,7 +347,7 @@ def last_step(conn: sqlite3.Connection, turn_id: str | None) -> str:
 
 def _clear_session_folders(folder: Path, survivors: list[str | None]) -> int:
     """Remove each session's folder, except those of sessions whose process
-    may still be running: it may still use its folder (an agy hook socket)."""
+    may still be running: it may still use its folder (a CLI's hook socket)."""
     if not folder.is_dir():
         return 0
     removed = 0

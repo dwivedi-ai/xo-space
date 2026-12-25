@@ -14,7 +14,7 @@ always means "enabled but not authenticated", never "disabled in manifest".
 
 Unlike ``/models/status`` and ``/channels/status`` this result is **not**
 mirrored into xo.json: connection state can flip between probes (the user
-runs ``claude auth login``, edits .env, etc.), so we keep it live-only.
+signs in through an agent's CLI, edits .env, etc.), so we keep it live-only.
 """
 
 from fastapi import APIRouter, HTTPException

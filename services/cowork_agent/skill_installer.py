@@ -45,8 +45,8 @@ def install_xo_skills() -> None:
     if its `home_dir` is absent — that means the corresponding CLI isn't
     installed on this host. The one exception is the active agent: if its
     manifest sets `precreate_home_for_skills`, its home is created when
-    missing (the CLI may simply not have run yet at boot, e.g. ~/.claude
-    only materializes on the first `claude` invocation).
+    missing (the CLI may simply not have run yet at boot, and some CLIs
+    only create their home on their first run).
     """
     try:
         active_name = get_active_agent().name
@@ -184,7 +184,7 @@ def link_project_skill(project: Path, skill_name: str) -> dict[str, str]:
     ``{runtime: "linked" | "already_installed" | "conflict" | "not_linked" | "failed"}``:
     ``already_installed`` for a runtime that already sees the skill in one of
     its project folders (the copy's own, or a link made for another runtime,
-    such as one that also reads ``.claude/skills``), so no runtime loads it
+    such as one that also reads that runtime's folder), so no runtime loads it
     twice; ``conflict`` when its folder holds another skill of that name;
     ``not_linked`` for one whose project folders XO doesn't know, or whose
     folder links outside the project (never written through).

@@ -1466,7 +1466,7 @@ def project_usage_one_session(
     session_id: str,
 ) -> SessionCostSummary:
     """Single-session detail. ``session_id`` accepts either the composite key
-    (``claude:blackhole:web:67a1ac06``) or the runtime's own session id."""
+    (``<agent>:blackhole:web:67a1ac06``) or the runtime's own session id."""
     _require_project(project_id)
     rows = usage_rows(project_id)
     row = rows.get(session_id) or next((r for r in rows.values()

@@ -2,10 +2,10 @@
 Models status API router.
 
 Dispatches on `space_agent()` and returns the active agent's live model status
-in the openclaw envelope `{default, models:[{id, status}], ...}`. Hermes
-extends the envelope with a `fallback_providers` list; consumers that don't
+in one shared envelope `{default, models:[{id, status}], ...}`. An agent may
+extend it, for example with a `fallback_providers` list; consumers that don't
 care about it can ignore the extra field. Agents without a status source
-(e.g. claude_code) return HTTP 501.
+return HTTP 501.
 
 After every successful fetch the result is mirrored into
 `<projects root>/.xo/xo.json` under `models.status` (fire-and-forget) so the
@@ -26,7 +26,7 @@ from services.cowork_agent.registry.agent_registry import space_agent
 router = APIRouter(prefix="/models", tags=["models"])
 
 # Map adapter error `code` strings → HTTP status. The codes are the union of
-# what both openclaw and hermes status adapters raise.
+# what the agents' status adapters raise.
 _ERROR_STATUS = {
     "binary_not_found": 503,
     "timeout": 504,

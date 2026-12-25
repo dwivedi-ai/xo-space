@@ -1,5 +1,5 @@
 """The turn presenter (design ch 09 §2): one turn's events become the
-Claude-app blocks every client renders: Thinking, Narration, Activity group,
+chat blocks every client renders: Thinking, Narration, Activity group,
 Plan, Answer (and Shared files, which B3's ``share`` event brings).
 
 It is a deterministic fold with no clock and no I/O. Its state has two

@@ -1,7 +1,7 @@
 """
 Configuration / provider / model-list endpoints.
 
-Groups `/api/config/*` (api-key, providers, openclaw, openyak-account,
+Groups `/api/config/*` (api-key, providers, an agent's config, openyak-account,
 ollama, local, openai-subscription) and the per-agent model listing
 (`/api/models`). Responses here shape what the UI sees in provider menus
 and the settings screen.

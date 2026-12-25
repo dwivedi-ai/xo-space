@@ -2,14 +2,14 @@
 OpenTelemetry GenAI Semantic Conventions & OTLP Exporter implementation.
 
 Translates xo-space session messages and agent telemetry across all local runtimes
-(Claude Code, Codex, OpenClaw, Hermes, Antigravity, Grok Build) into OpenTelemetry
+(every agent under ``config/agents/``) into OpenTelemetry
 GenAI Semantic Conventions (v1.42.0+ / dedicated open-telemetry/semantic-conventions-genai repository):
 
 Semantic Attributes & Events:
-- gen_ai.provider.name: agent system / provider name (e.g. "claude_code", "codex", "openclaw")
+- gen_ai.provider.name: agent system / provider name (the agent's name, its folder under ``config/agents/``)
 - gen_ai.system: (legacy fallback maintained for backward compatibility)
 - gen_ai.operation.name: "chat", "tool_call", "agent_run", "session"
-- gen_ai.request.model: requested model (e.g. "claude-3-7-sonnet")
+- gen_ai.request.model: requested model (e.g. "provider/model-1")
 - gen_ai.response.model: actual model handling request
 - gen_ai.usage.input_tokens / prompt_tokens: input token count
 - gen_ai.usage.output_tokens / completion_tokens: output token count

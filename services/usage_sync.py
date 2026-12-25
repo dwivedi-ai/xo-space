@@ -30,8 +30,8 @@ from services.storage.layout import usage_dir
 # ---------------------------------------------------------------------------
 
 # Watermark file is namespaced under the active agent so each adapter keeps
-# its own independent sync state. Switching the agent (e.g. openclaw →
-# claude_code) lands on a fresh path with no watermark, which correctly
+# its own independent sync state. Switching the agent
+# lands on a fresh path with no watermark, which correctly
 # triggers a full backfill for the new agent rather than reusing the
 # previous agent's truncation point.
 _REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

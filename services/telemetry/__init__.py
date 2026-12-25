@@ -6,8 +6,8 @@ runtime whose format changes is fixed in its adapter alone.
 
     from services import telemetry
     telemetry.usage().summary_card(window={"days": 30})        # every runtime
-    telemetry.usage(keep={("codex", "<id>")}).analytics(...)   # some sessions (a project's)
-    telemetry.usage(only="codex").list_sessions()              # one runtime's
+    telemetry.usage(keep={("<name>", "<id>")}).analytics(...)  # some sessions (a project's)
+    telemetry.usage(only="<name>").list_sessions()             # one runtime's
     telemetry.sessions()                                       # the Sessions view's providers
 
 The first reader waits for initial ingestion. The background collector keeps

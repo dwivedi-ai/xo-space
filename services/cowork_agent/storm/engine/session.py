@@ -405,7 +405,7 @@ class LiveSession:
     async def park_held(self) -> None:
         """Shutdown: park every call this process still holds before it is
         closed, so the decision comes back as a grant and a wake however
-        long the close takes. The call is not answered (claude would carry
+        long the close takes. The call is not answered (the CLI would carry
         on) and the session's state doesn't change here; its end records
         that, without parking these again."""
         items = [h.item_id for h in self.facts.held.values() if h.item_id and not h.future.done()

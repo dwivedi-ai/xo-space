@@ -193,7 +193,7 @@ async def file_save(request: Request):
     - ``content`` (str, required): UTF-8 text content.
 
     Creates parent directories if missing. Intended for known workspace
-    files (e.g. `IDENTITY.md`, `SOUL.md`, etc.) — for generic uploads,
+    files (e.g. `AGENTS.md`, `README.md`, etc.) — for generic uploads,
     use `/api/files/upload` instead.
     """
     body = await request.json()

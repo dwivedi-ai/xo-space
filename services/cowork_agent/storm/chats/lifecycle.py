@@ -4,7 +4,7 @@ runtime's ``SessionIdle``, and acts on them in tasks it owns, one session at
 a time.
 
 * **An input ends** when the CLI says it has nothing left to do
-  (``SessionIdle``: claude may give two results for one input, a worker
+  (``SessionIdle``: a CLI may give two results for one input, a worker
   finishing wakes the second), or when its process ends without saying so (a
   crash). Its turns are those finished since the last ``input.ended``; turns
   whose wakes went back to the queue are dropped from it (the input runs

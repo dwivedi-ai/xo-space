@@ -16,7 +16,7 @@ CLI's own check decides), with no orchestration of the CLI's own, the same
 on every runtime. Its comms server is still the only one XO adds.
 
 ``shell:git status`` (ch 10 §4.3) is not in a project coordinator's allow
-list: claude's allow list for coordinators is exactly ch 02 §3.4's read set
+list: the allow list a CLI gets for coordinators is exactly ch 02 §3.4's read set
 (§0.92), and on every runtime a coordinator's other read-only commands reach
 XO's read-only check, which allows ``git status`` by its default rules.
 """
