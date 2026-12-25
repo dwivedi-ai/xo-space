@@ -17,7 +17,7 @@ from command.places import Places, Problem, read_json, write_text
 
 STOP_SECONDS = 45.0
 #: Where the program keeps what it knows of each agent.
-AGENTS = "config/agents"
+AGENTS = "app/agents"
 
 
 def _run(*argv: str) -> subprocess.CompletedProcess:
