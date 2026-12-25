@@ -290,7 +290,7 @@ def start(places: Places) -> Plain | Systemd | Launchd:
 
 def stop(places: Places) -> bool:
     """Stop the Space of this state folder, whichever way it was started. False when it won't end."""
-    now = health.live(places)
+    now = health.live(places) or health.leftover(places)
     for manager in every(places):
         if manager.installed():
             manager.stop()

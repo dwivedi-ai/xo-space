@@ -232,6 +232,20 @@ class LifeTests(Case):
         self.assertIsNone(processes.started(left["server_pid"]))
         self.assertEqual(self.world.status()["state"], "running")
 
+    def test_stop_ends_a_server_whose_supervisor_was_killed(self) -> None:
+        self.fine(self.world.setup())
+        left = self.world.live()
+        os.kill(left["pid"], signal.SIGKILL)
+        self.assertTrue(processes.wait_for(lambda: processes.started(left["pid"]) is None, 10))
+        self.fine(self.world.xo("stop"))
+        self.assertIsNone(processes.started(left["server_pid"]))
+
+    def test_a_download_without_the_web_pages_says_so(self) -> None:
+        self.assertIn("XO_UI_DIR=", self.fine(self.world.setup("1.0.0", "--no-start")))
+        with open(self.world.state / "settings" / "space.env", "a") as stream:
+            stream.write("XO_UI_DIR=/somewhere\n")
+        self.assertNotIn("no web pages", self.fine(self.world.setup("1.0.0", "--no-start")))
+
     def test_stopped_from_the_page_stays_stopped(self) -> None:
         self.fine(self.world.setup())
         (self.world.state / "install" / "stop-requested").write_text("1")

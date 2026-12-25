@@ -32,6 +32,12 @@ def live(places: Places) -> dict[str, Any]:
     return read_json(places.live) if processes.is_held(places.running_lock) else {}
 
 
+def leftover(places: Places) -> dict[str, Any]:
+    """The same, for a server that still runs although its supervisor was killed; {} when there is none."""
+    left = read_json(places.live)
+    return left if processes.is_same(left.get("server_pid"), left.get("server_mark")) else {}
+
+
 def answers(url: str, server_pid: int | None) -> bool:
     """Whether the server we started is healthy at ``url``, and not another program that has the port."""
     try:

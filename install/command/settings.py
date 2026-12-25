@@ -145,6 +145,19 @@ def local_url(host: str, port: int) -> str:
     return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
 
 
+def _has_ui(places: Places) -> bool:
+    return (places.root() / "ui" / "current").is_file()
+
+
+def missing_ui(places: Places) -> str | None:
+    """What to say when this download came without the web pages and nobody named a build of them."""
+    named = os.environ.get("XO_UI_DIR") or read_env(places.env_file).get("XO_UI_DIR")
+    if named or _has_ui(places):
+        return None
+    return ("This download has no web pages in it, so your browser shows only a note. To add them, build xo-coworker, "
+            f"put XO_UI_DIR=/full/path/to/xo-coworker in {places.env_file}, then run: xo-space restart")
+
+
 def server_env(places: Places, version: str | None, host: str, port: int,
                outer: Mapping[str, str] | None = None) -> dict[str, str]:
     kept = load(places)
@@ -160,7 +173,7 @@ def server_env(places: Places, version: str | None, host: str, port: int,
         "QUIRQ_SECRETS_FILE": str(places.state / "secrets" / "secrets.env"),
         "QUIRQ_PUBLIC_URL": local_url(host, port),
         "AI_WORKSPACE_ROOT": folder,
-        **({"XO_UI_DIR": str(places.root() / "ui")} if (places.root() / "ui" / "current").is_file() else {}),
+        **({"XO_UI_DIR": str(places.root() / "ui")} if _has_ui(places) else {}),
     }):
         for key, value in source.items():
             if not env.get(key, "").strip():

@@ -61,6 +61,9 @@ def run(places: Places, unpacked: Path, args, say: Say, agree: Callable[..., boo
         say(f"  your projects:       {settings.projects(places)}")
         say(f"  settings and data:   {places.state}")
 
+        if note := settings.missing_ui(places):
+            say(f"\n{note}")
+
         if args.no_start:
             say("Start it with: xo-space start" + path_note)
             return 0

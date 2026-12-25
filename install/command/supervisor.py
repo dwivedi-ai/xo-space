@@ -148,8 +148,7 @@ class Supervisor:
 
     def _stop_leftover(self) -> None:
         """A server whose supervisor was killed still has the port and the database. It is ours: end it first."""
-        left = health.read_json(self.places.live)
-        if processes.is_same(left.get("server_pid"), left.get("server_mark")):
+        if left := health.leftover(self.places):
             self.say("Ending the server that an earlier run left behind.")
             processes.stop(left["server_pid"], left["server_mark"], STOP_SECONDS)
 
@@ -180,7 +179,7 @@ class Supervisor:
 
 def refuse_older(places: Places) -> None:
     """A Space that was started another way (the older installer, a container) has this state folder: leave it alone."""
-    if not processes.is_held(places.engine_lock):
+    if not processes.is_held(places.engine_lock) or health.leftover(places):
         return
     try:
         pid = places.engine_lock.read_text(encoding="utf-8").strip()
