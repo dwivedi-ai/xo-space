@@ -27,7 +27,7 @@ from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.middleware.browser_guard import TRUSTED_ORIGINS_KEY, write_allowed
+from app.middleware.browser_guard import TRUSTED_ORIGINS_KEY, sent_from_listed_address, write_allowed
 
 #: Where an outside sign-in sends the browser back to, under ``/api``.
 _SIGN_IN_RETURNS = frozenset({"/api/connectors/composio/callback"})
@@ -60,10 +60,16 @@ def from_own_page(request: Request) -> bool:
     ``Sec-Fetch-Site`` may be missing: browsers leave it out over plain http
     unless the page is on localhost, so it is missing when Space is opened by
     IP address or by its computer's name. When it is there, it has to say
-    ``same-origin``. A site in ``ALLOWED_ORIGINS`` isn't Space's own page.
+    ``same-origin``.
+
+    Over plain http that address is localhost, an IP address or a name of the
+    own network, or a name listed in ``ALLOWED_ORIGINS`` (``http://box.lan:5002``).
+    A listed site at another address than the request's isn't Space's own page.
     """
-    # No trusted origins: only the address itself, directly or through a proxy on this machine, counts.
-    return "origin" in request.headers and write_allowed(request, frozenset())
+    if "origin" not in request.headers:
+        return False
+    # No trusted origins here: being listed isn't enough, it has to be the address itself.
+    return write_allowed(request, frozenset()) or sent_from_listed_address(request)
 
 
 def _origin_of(url: str) -> str:

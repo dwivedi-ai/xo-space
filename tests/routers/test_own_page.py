@@ -22,23 +22,30 @@ from app.middleware.page_guard import add_page_guard
 BY_IP = "http://10.11.12.13:5002"
 BY_NAME = "http://mybox:5002"
 TRUSTED = "http://localhost:3000"
+LISTED = ("http://box.lan:5002", "http://x.ts.net:5002")
 
 
 class OwnPageTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.app = FastAPI()
+    @staticmethod
+    def space(*allowed_origins: str) -> FastAPI:
+        app = FastAPI()
         for method in ("PUT", "POST", "DELETE"):
-            self.app.add_api_route("/api/change", lambda: {"changed": True}, methods=[method],
-                                   dependencies=[Depends(ui_writer.require_ui_writer)])
-        add_page_guard(self.app)
-        add_browser_write_guard(self.app, [TRUSTED])
-        add_forwarding_middleware(self.app)
+            app.add_api_route("/api/change", lambda: {"changed": True}, methods=[method],
+                              dependencies=[Depends(ui_writer.require_ui_writer)])
+        add_page_guard(app)
+        add_browser_write_guard(app, allowed_origins)
+        add_forwarding_middleware(app)
+        return app
+
+    def setUp(self) -> None:
+        self.app = self.space(TRUSTED)
         patch = mock.patch.object(ui_writer.writer_key, "matches", lambda presented: False)
         patch.start()
         self.addCleanup(patch.stop)
 
-    def statuses(self, address: str, headers: dict[str, str], listens_on: str = "0.0.0.0") -> set[int]:
-        client = TestClient(self.app, base_url=address, client=("10.11.12.99", 40000))
+    def statuses(self, address: str, headers: dict[str, str], listens_on: str = "0.0.0.0",
+                 peer: str = "10.11.12.99") -> set[int]:
+        client = TestClient(self.app, base_url=address, client=(peer, 40000))
         with mock.patch.dict(os.environ, {"HOST": listens_on, "VSCODE_PROXY_URI": ""}):
             return {client.request(method, "/api/change", headers=headers).status_code
                     for method in ("PUT", "POST", "DELETE")}
@@ -79,6 +86,39 @@ class OwnPageTests(unittest.TestCase):
     def test_a_program(self) -> None:
         for address in (BY_IP, BY_NAME, "http://localhost:5002"):
             self.assertAnswers(403, address, {})
+
+    def test_a_name_listed_in_allowed_origins(self) -> None:
+        for address in LISTED:
+            self.assertAnswers(403, address, {"origin": address})
+        self.app = self.space(TRUSTED, *LISTED)
+        for address in LISTED:
+            self.assertAnswers(200, address, {"origin": address})
+            self.assertAnswers(200, address, {"origin": address, "sec-fetch-site": "same-origin"})
+            for site in ("same-site", "cross-site"):
+                self.assertAnswers(403, address, {"origin": address, "sec-fetch-site": site})
+
+    def test_a_listed_name_does_not_let_in_anything_but_itself(self) -> None:
+        self.app = self.space(TRUSTED, *LISTED)
+        listed, other = LISTED
+        for origin in (other, TRUSTED, "http://box.lan:8080", "http://box.lan", "https://box.lan:8443",
+                       "http://a.box.lan:5002", "null"):
+            self.assertAnswers(403, listed, {"origin": origin})
+        self.assertAnswers(403, listed, {})
+        self.assertAnswers(403, "http://box.lan:8080", {"origin": listed})
+        self.assertAnswers(403, BY_IP, {"origin": listed})
+
+    def test_a_listed_name_through_a_proxy_on_this_machine(self) -> None:
+        self.app = self.space(TRUSTED, *LISTED)
+        listed, other = LISTED
+        through = {"origin": listed, "x-forwarded-host": "box.lan:5002"}
+        self.assertAnswers(200, "http://localhost:5002", through, peer="127.0.0.1")
+        self.assertAnswers(200, "http://box.lan", through, peer="127.0.0.1")
+        self.assertAnswers(403, "http://localhost:5002", through)       # not from this machine
+        self.assertAnswers(403, "http://localhost:5002", {**through, "sec-fetch-site": "cross-site"}, peer="127.0.0.1")
+        self.assertAnswers(403, "http://localhost:5002", {**through, "x-forwarded-host": "x.ts.net:5002"},
+                           peer="127.0.0.1")
+        # Another listed site's page naming itself in the header:
+        self.assertAnswers(403, listed, {"origin": other, "x-forwarded-host": "x.ts.net:5002"}, peer="127.0.0.1")
 
 
 if __name__ == "__main__":
