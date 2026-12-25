@@ -49,7 +49,7 @@ Pillow>=11.3.0
 # all (ModuleNotFoundError: yaml). Floor at the 6.x line — the repo only calls
 # safe_load/safe_dump, so nothing here needs the 5.x FullLoader path the
 # CVE-2020-14343 advisory covers.
-PyYAML>=6.0
+PyYAML>=6.0.5
 
 # Model Context Protocol — local MCP server exposes composio meta-tools to
 # OpenClaw / Hermes / Claude Code so gateways don't load every action upfront.
