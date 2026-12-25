@@ -46,8 +46,6 @@ CONFIGS = "config/agents"
 #: DEVELOPING.md §6's frozen exceptions, as (file, word, why); the
 #: OAuth keys are one exception naming two agents.
 ALLOWED = (
-    ("services/cowork_agent/registry/agent_registry.py", "opencode",
-     "the safe-boot default: the server starts with no agent configured"),
     ("services/cowork_agent/providers_status_lib.py", "claude_code", "the /providers/status OAuth keys"),
     ("services/cowork_agent/providers_status_lib.py", "codex", "the /providers/status OAuth keys"),
 )
@@ -65,6 +63,7 @@ PREDATING: dict[tuple[str, str], int] = {
     # Plugin packaging: each CLI's plugin folder and instructions file.
     ("plugins/quirq/scripts/package_plugin.py", "claude"): 1,
     ("plugins/quirq/scripts/package_plugin.py", "codex"): 1,
+    ("install/build.py", "claude"): 1,
 }
 
 
