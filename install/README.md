@@ -75,7 +75,7 @@ so. To use a local build, put `XO_UI_DIR=/full/path/to/xo-coworker` in `~/.quirq
 
 ## How it is tested
 
-`tests/install/test_*.py` use stand-ins and a temporary home folder. `.github/workflows/new-install.yml` builds every
+`tests/install/` uses stand-ins and a temporary home folder. `.github/workflows/new-install.yml` builds every
 platform and runs `clean-machine-test.sh` there: install, service, crash, update, rollback, broken update, uninstall.
 `add-ui-for-test.sh` builds the web pages on the test machine itself. Never run these two scripts on a machine you use.
 

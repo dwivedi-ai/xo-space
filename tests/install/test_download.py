@@ -188,7 +188,7 @@ class Build(unittest.TestCase):
                      "install/requirements.lock"):
             self.assertTrue(build.is_left_out(name), name)
         for name in ("server.py", "LICENSE", ".agents/skills/default/SKILL.md", "install/main.py", "install/install.sh",
-                     "install/README.md", "services/ui_build/README.md", "services/cowork_agent/adapters/opencode/runtime/plugin/x.js"):
+                     "install/README.md", "app/services/ui_build/README.md", "app/agents/opencode/runtime/plugin/x.js", "scripts/install_shared_deps.sh"):
             self.assertFalse(build.is_left_out(name), name)
 
     def test_release_files(self):

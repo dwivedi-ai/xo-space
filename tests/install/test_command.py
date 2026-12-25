@@ -523,7 +523,7 @@ class ServiceTests(Case):
         world = self.world
         places = Places(world.programs, world.state)
         self.fine(world.setup("1.0.0", "--no-start"))
-        manifest = places.root() / "app/config/agents/with_gateway/manifest.json"
+        manifest = places.root() / "app" / service.AGENTS / "with_gateway/manifest.json"
         manifest.parent.mkdir(parents=True)
         manifest.write_text(json.dumps({"name": "with_gateway", "binary": "gw-stand-in"}))
         with open(places.env_file, "a") as stream:
@@ -587,6 +587,12 @@ class PartTests(unittest.TestCase):
             profile.write_bytes(b"one\r\nexport PATH=x  # added by xo-space\ntw\xff\n")
             uninstall._clean_profile(str(profile), True)
             self.assertEqual(profile.read_bytes(), b"one\r\ntw\xff\n")
+
+    def test_the_program_has_what_the_command_looks_for(self) -> None:
+        # Without the manifests, no gateway would ever be found, and a restart of the service would end one.
+        found = [json.loads(p.read_text()) for p in (REPO / service.AGENTS).glob("*/manifest.json")]
+        self.assertTrue(any(m.get("binary") and m.get("boot_rank") is None for m in found))
+        self.assertTrue((REPO / "server.py").is_file())
 
     def test_env_file(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
