@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from routers.cowork_agent.bff.filters import (
@@ -26,6 +26,7 @@ from routers.cowork_agent.bff.filters import (
     is_valid_value,
     preview_value,
 )
+from routers.page_guard import refuse_pages
 from services.cowork_agent import scopes
 
 logger = logging.getLogger(__name__)
@@ -156,7 +157,7 @@ def list_secrets() -> ListSecretsResponse:
     return ListSecretsResponse(items=items, total=len(items))
 
 
-@router.get("/api/secrets/{key}/reveal", response_model=RevealResponse)
+@router.get("/api/secrets/{key}/reveal", response_model=RevealResponse, dependencies=[Depends(refuse_pages)])
 def reveal_secret(key: str) -> RevealResponse:
     _require_valid_key(key)
     if key in HIDDEN_KEYS:
@@ -172,7 +173,7 @@ def reveal_secret(key: str) -> RevealResponse:
     return RevealResponse(key=key, value=entry.get("value") or "")
 
 
-@router.put("/api/secrets", response_model=ListSecretsResponse)
+@router.put("/api/secrets", response_model=ListSecretsResponse, dependencies=[Depends(refuse_pages)])
 def put_secrets(body: PutSecretsRequest) -> ListSecretsResponse:
     seen: set[str] = set()
     cleaned: list[dict] = []
