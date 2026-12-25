@@ -752,12 +752,12 @@ class TickTests(_Base):
     def test_cancellation_propagates_and_releases_the_lock(self) -> None:
         store.write_config("gmail")
 
-        async def slow(*args, **kwargs):
-            await asyncio.sleep(30)
+        async def cancelled_here(*args, **kwargs):
+            task.cancel()                       # the session is open and waits for its answer
+            await asyncio.Event().wait()
 
-        self.mocks["call"].side_effect = slow
+        self.mocks["call"].side_effect = cancelled_here
         task = self.loop.create_task(poller.poll_connection("gmail"))
-        self.loop.call_later(0.05, task.cancel)
         with self.assertRaises(asyncio.CancelledError):
             self.loop.run_until_complete(task)
         self.assertFalse(poller._lock("gmail").locked())
