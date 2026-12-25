@@ -21,8 +21,7 @@ from services.timestamps import parse_ts
 router = APIRouter(dependencies=[Depends(require_read_host)])
 
 
-_SAVING_IS_THE_UI_S = ("Saving project files is only for Space's own page, open as localhost or over https. Agents edit "
-                       "files with their own tools.")
+_SAVING_IS_THE_UI_S = "Saving project files is only for Space's own page. Agents edit files with their own tools."
 
 
 def _require_writer(request: Request, presented: Optional[str]) -> None:

@@ -54,13 +54,16 @@ def refuse_pages(request: Request) -> None:
 
 
 def from_own_page(request: Request) -> bool:
-    """Whether a page Space served sent this: the browser says "same origin"
-    and names the address the request was sent to. A site in
-    ``ALLOWED_ORIGINS`` isn't Space's own page."""
-    if request.headers.get("sec-fetch-site") != "same-origin" or "origin" not in request.headers:
-        return False
+    """Whether a page Space served sent this: its ``Origin``, which a browser
+    adds to every save and delete, is the address the request was sent to.
+
+    ``Sec-Fetch-Site`` may be missing: browsers leave it out over plain http
+    unless the page is on localhost, so it is missing when Space is opened by
+    IP address or by its computer's name. When it is there, it has to say
+    ``same-origin``. A site in ``ALLOWED_ORIGINS`` isn't Space's own page.
+    """
     # No trusted origins: only the address itself, directly or through a proxy on this machine, counts.
-    return write_allowed(request, frozenset())
+    return "origin" in request.headers and write_allowed(request, frozenset())
 
 
 def _origin_of(url: str) -> str:

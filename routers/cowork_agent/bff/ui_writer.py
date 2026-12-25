@@ -1,7 +1,7 @@
 """Proof that the person asked, through Space's own page.
 
-Either the request comes from a page Space served (``page_guard.from_own_page``),
-or it carries the UI writer key: xo-coworker's own server, where one still runs
+Either the request comes from a page Space served, under any address Space takes
+changes from (``page_guard.from_own_page``), or it carries the UI writer key: xo-coworker's own server, where one still runs
 in front of Space, makes the same check and adds the key.
 """
 
@@ -15,8 +15,7 @@ from routers.page_guard import from_own_page
 from services.project_files import writer_key
 
 
-ONLY_THE_PERSON = ("This is done in Space's own page, open as localhost or over https. Agents ask the person "
-                   "instead.")
+ONLY_THE_PERSON = "This is done in Space's own page. Agents ask the person instead."
 
 
 def check_ui_writer(request: Request, presented: Optional[str], message: str = ONLY_THE_PERSON) -> None:

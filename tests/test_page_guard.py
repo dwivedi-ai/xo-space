@@ -184,7 +184,7 @@ class PageGuardTests(unittest.TestCase):
                         {"x-forwarded-host": HOSTED, "origin": f"https://{HOSTED}", "sec-fetch-site": "same-origin"}):
             with self.subTest(headers):
                 self.assertEqual(self.client.put("/api/save", headers=headers).status_code, 200)
-        for headers in (PROGRAM, SWARM, OTHER_SITE, {"origin": HERE}, {"sec-fetch-site": "same-origin"},
+        for headers in (PROGRAM, SWARM, OTHER_SITE, {"sec-fetch-site": "same-origin"},
                         {"origin": FRONTEND, "sec-fetch-site": "same-site"},
                         {"origin": FRONTEND, "sec-fetch-site": "same-origin"},
                         {"origin": "http://localhost:3999", "sec-fetch-site": "same-origin"},
