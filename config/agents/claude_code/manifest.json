@@ -24,9 +24,6 @@
   "cwd": "~",
   "project_config_paths": [".claude/**", ".mcp.json"],
   "cli_timeout_seconds": 300,
-  "api": {
-    "session_header": ""
-  },
   "model_prefix": "claude_code",
   "inherited_env": {"names": ["CLAUDECODE"], "prefixes": ["CLAUDE_CODE_"]},
   "mcp": {
@@ -46,9 +43,6 @@
     "max_output": 16384
   },
   "runtime_setup": {
-    "extra_mounts": [
-      "~/claude-cowork"
-    ],
     "session_globs": [
       "projects/**/*.jsonl",
       "sessions/*.json"

@@ -56,7 +56,7 @@ from utils.commands import spawn_stream
 PROBE_TIMEOUT_S = 30.0
 KILL_GRACE_S = 2.0
 #: How long a failed model probe is answered from memory instead of starting
-#: codex again (``/api/models`` would otherwise start a process per call).
+#: codex again (a models read would otherwise start a process per call).
 MODELS_FAILURE_TTL_S = 30.0
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _VERSION = re.compile(r"(\d+\.\d+\.\d+\S*)")

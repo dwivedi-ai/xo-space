@@ -29,7 +29,8 @@ server.py                         FastAPI app: lifespan, CORS, router mounts
 config/
   agents/<name>/                  per-agent declarative config:
                                     manifest.json  settings.json  capabilities.json
-                                    setup.sh  agent.sh  troubleshoot.py
+                                    setup.sh; agent.sh and troubleshoot.py
+                                    for the gateway agents (openclaw, hermes)
 
 routers/                          broker routes only, NO agent branching
   auth/                           identity: auth.py (sign-in is services/runtime_lifecycle)
@@ -68,11 +69,11 @@ services/                         Placement rule: only what is specific to runni
                                     project_sharing chat. Nothing else builds a swarm URL.
   cowork_agent/                   what it takes to run an agent (see the placement rule above)
     adapters/                     ── THE AGENT EXTENSION SURFACE ──
-      base.py loader.py cli_status.py usage_common.py   contract + shared helpers
-      <name>/                     ALL agent code: adapter.py usage.py sessions.py chat.py
-                                    routes.py paths.py models.py *_status.py store/state_db …
-    engine/                       broker runtime: dispatcher messages sessions_io chat_state
-    registry/                     agent framework: agent_registry adapter_registry settings agent_env
+      contract.py loader.py cli_status.py usage_common.py   contract + shared helpers
+      <name>/                     ALL agent code: runtime/ lifecycle/ usage/ sessions.py
+                                    agents.py routes.py paths.py *_status.py store/state_db …
+    engine/                       reading conversations: messages sessions_io
+    registry/                     agent framework: agent_registry settings agent_env
     connectors/                   one package per external service: gdrive/ onedrive/ github/
                                     vercel/ composio/ + shared rclone/ engine and token_store.py
     visualizer/  xo_projects_sync/  project_template/   subsystems
@@ -99,7 +100,7 @@ The **only** two trees an agent author touches are `config/agents/<name>/` and
 `services/cowork_agent/registry/agent_registry.py` discovers every
 `config/agents/<name>/manifest.json`. A manifest with a `boot_rank` is a
 **runtime** (it ships a storm `runtime/`); one without is an **exception** with
-its own gateway (OpenClaw, Hermes, Grok Bot). Two seams, the only readers of
+its own gateway (OpenClaw, Hermes). Two seams, the only readers of
 `AGENT_NAME`, `DEFAULT_AGENT` and the Space's preferred runtime, resolve on every
 call (no module may freeze them at import; `tests/test_agent_seams.py` checks):
 
@@ -108,10 +109,13 @@ call (no module may freeze them at import; `tests/test_agent_seams.py` checks):
   and `DEFAULT_AGENT`; else **`opencode`** (the deliberate safe-boot default),
   whatever else is signed in. Boot then installs it when it is missing, unless
   `QUIRQ_SKIP_BOOT_INSTALL` is set.
-- `space_agent()`: the agent that owns the Space's chat, default capabilities
-  and own routes: the exception `AGENT_NAME` names (or `DEFAULT_AGENT`, when
-  `AGENT_NAME` is unset), else `default_runtime()`. A name matching no manifest
-  raises.
+- `space_agent()`: the agent that owns the Space's default capabilities and own
+  routes: the exception `AGENT_NAME` names (or `DEFAULT_AGENT`, when
+  `AGENT_NAME` is unset), else `default_runtime()`.
+
+A name in either variable that matches no manifest (a typo, or an agent this
+version no longer has) is logged as a warning and ignored: the rest of that
+order decides, which ends at `opencode`.
 
 `get_active_agent()` returns `space_agent()`'s `AgentManifest`; `runtimes()`
 lists the runtimes by `boot_rank`; `all_agents()` returns every manifest.
@@ -124,7 +128,7 @@ Everything agent-specific is reached through **one** function:
 from services.cowork_agent.adapters.loader import load_capability, try_load_capability
 
 mod = load_capability("usage")            # imports adapters/<active>/usage.py (raises if missing)
-mod = try_load_capability("chat")         # same, but returns None if the agent lacks it
+mod = try_load_capability("routes")       # same, but returns None if the agent lacks it
 mod = load_capability("usage", agent="hermes")   # target a specific agent
 ```
 
@@ -136,50 +140,37 @@ and is raised rather than being misreported as unsupported.
 
 Capabilities in use today:
 
-| capability | what it provides | openclaw | claude_code | codex | hermes | antigravity | grokbot |
-|---|---|:--:|:--:|:--:|:--:|:--:|:--:|
-| `adapter` | the `Adapter` class (`run`/`stream`: today's chat path, for agents without a `runtime`) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `runtime` | storm's runtime: plain chat and every storm session (§3.5) | no | ✓ | no | no | no | no |
-| `usage` | `/api/usage` | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `models` | `/api/models` listing | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `models_status` | `/models/status` | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `channels_status` | `/channels/status` | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `providers_status` | `/providers/status` | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `sessions` | session read/convert | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `chat` | `resolve_agent_id` / `handle_prompt` (optional) | ✓ | no | no | ✓ | no | no |
-| `streaming` | SSE shaping | ✓ | no | no | ✓ | no | no |
-| `visualizer_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `routes` | agent-owned `APIRouter` (active-only) | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `agents` | `/api/agents` CRUD | ✓ | no | no | ✓ | no | no |
-| `session_prompts` | one session's user prompts, for the Space detail view | no | ✓ | ✓ | no | no | no |
-| `skill_roots` | where the runtime loads skills (`LABEL`, `roots(project)`), for `GET /api/xo-projects/{id}/skills` and project installs; without it, `<home_dir>/skills` only (grok_build has one too) | no | ✓ | ✓ | no | ✓ | no |
-| `model_servers` | local OpenAI-compatible model servers a runtime can use (`saved`, `detect`, `check`, `try_model`, `save`, `remove`), for `/api/chat/runtimes/{name}/model-servers`; without it, 404 (opencode has one) | no | no | no | no | no | no |
+| capability | what it provides | openclaw | claude_code | codex | hermes | antigravity | opencode | grok_build |
+|---|---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
+| `runtime` | storm's runtime: plain chat and every storm session (§3.5) | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
+| `lifecycle` | install, update, uninstall and sign-in (`SPEC`, for `services/runtime_lifecycle/`) | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
+| `usage` | `/api/usage` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `models_status` | `/models/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
+| `channels_status` | `/channels/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
+| `providers_status` | `/providers/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
+| `sessions` | session read/convert | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `visualizer_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `routes` | agent-owned `APIRouter` (active-only) | ✓ | no | no | ✓ | no | no | no |
+| `agents` | `/api/agents` CRUD | ✓ | no | no | ✓ | no | no | no |
+| `session_prompts` | one session's user prompts, for the Space detail view | no | ✓ | ✓ | no | no | ✓ | ✓ |
+| `skill_roots` | where the runtime loads skills (`LABEL`, `roots(project)`), for `GET /api/xo-projects/{id}/skills` and project installs; without it, `<home_dir>/skills` only | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
+| `model_servers` | local OpenAI-compatible model servers a runtime can use (`saved`, `detect`, `check`, `try_model`, `save`, `remove`), for `/api/chat/runtimes/{name}/model-servers`; without it, 404 | no | no | no | no | no | ✓ | no |
 
 `POST /api/chat/prompt` (`routers/cowork_agent/chat.py`, routed by
 `services/cowork_agent/storm/plain.py`) runs an agent that has a `runtime` on
 storm: a plain session, `{session_id, turn_id}`, its events on storm's streams.
-An agent without one keeps today's path exactly: its `chat` capability's
-`handle_prompt` when it has one, else the shared `AgentDispatcher` over its
-adapter's `stream`, read back through `GET /api/chat/stream/{stream_id}`. An
-agent with neither (codex and antigravity until their runtimes, C1 and C2)
-is refused up front with `501 unsupported`, feature `chat`. "Capability
-absent ⇒ graceful default" is the whole design.
+An agent without one (OpenClaw, Hermes) is refused up front with
+`501 unsupported`, feature `chat`: Space installs, sets up and restarts it and
+shows its status and past conversations, and people chat with it through its own
+gateway. "Capability absent ⇒ graceful default" is the whole design.
 
-### 3.3 The dispatch adapter (`adapter` capability)
+### 3.3 Which agents exist
 
-`adapters/<name>/adapter.py` exposes `Adapter`, a subclass of
-[`BaseAgentAdapter`](services/cowork_agent/adapters/base.py):
-
-- **abstract:** the `adapter_name` property.
-- **chat (override to chat through `AgentDispatcher`):** `run(question,
-  session_id, **kw)` and `stream(...)`; the defaults refuse, and the class
-  method `chats()` says whether an adapter overrides `stream`.
-- **concrete (override as needed):** `setup()`, `health()`, `load_commands()`.
-
-`services/cowork_agent/registry/adapter_registry.py` instantiates it via
-`get_adapter(name, config)` and **auto-discovers** adapters by scanning for
-`adapters/<name>/adapter.py` (`list_adapters()`). There is **no** hand-maintained
-registry dict.
+There is **no** hand-maintained registry. An agent exists when
+`config/agents/<name>/manifest.json` does (`all_agents()` and `get_agent(name)`
+in `services/cowork_agent/registry/agent_registry.py`). Host-level views that
+read several agents at once ask `list_capability_providers(capability)` in
+`adapters/loader.py`, which scans `adapters/*/` for that module or package.
 
 ### 3.4 Agent-owned routes
 
@@ -217,8 +208,6 @@ plus the rest of the frozen list read through the app by `tests/frozen_probe.py`
 the frozen routes, `/health`, usage and the daily report's payload, provider
 keys, secrets, remote control and observation; against
 `tests/fixtures/golden/frozen-surfaces.json`, probed in a sealed sandbox).
-`tests/test_chat_without_runtime.py` holds today's `/api/chat` for the agents
-without a runtime to its golden (H4).
 
 Storm decides what a CLI asks about in `services/cowork_agent/storm/review/`:
 a shell parser on `shlex` that refuses what it can't see through (refused
@@ -273,18 +262,27 @@ coordinator that is due.
 No core file changes. To add agent `foo`:
 
 1. **`config/agents/foo/manifest.json`**: `name`, `binary`, `home_dir`,
-   `env_file`, `config_file`, `agents_dir`, `api` block, `commands` templates,
-   `providers`/`channels` recipes. (Copy an existing manifest and adjust.)
-   A CLI that keeps its files beside the person's (XDG folders such as
-   `~/.config/<cli>`) lists them in `own_dirs`; otherwise the top folder of
-   `home_dir` is protected as the CLI's own.
+   `env_file`, `config_file` and `agents_dir` are required. A runtime also has a
+   `boot_rank` (its place in the runtimes' order) and a `lifecycle` block (its
+   install, update and uninstall commands). (Copy an existing manifest and
+   adjust; `grok_build`'s is the smallest.) A CLI that keeps its files beside
+   the person's (XDG folders such as `~/.config/<cli>`) lists them in `own_dirs`;
+   otherwise the top folder of `home_dir` is protected as the CLI's own.
 2. **`config/agents/foo/capabilities.json`**: the Models/Data/Channels/Secrets
    UI flags that drive `xo.json`.
-3. **`services/cowork_agent/adapters/foo/adapter.py`**: `class FooAdapter(BaseAgentAdapter)`
-   implementing `run`/`stream`/`adapter_name`, then `Adapter = FooAdapter`.
-4. Add only the capabilities you need (`usage.py`, `models.py`, `sessions.py`,
-   `routes.py`, …). Skip the rest: their endpoints degrade to empty/501.
-5. (Optional) `settings.sh`/`agent.sh`/`troubleshoot.py` for setup + lifecycle.
+3. **`services/cowork_agent/adapters/foo/`**: an `__init__.py`, and for an agent
+   people chat with in Space:
+   - `runtime/`, whose `runtime()` returns the `Runtime` (§3.5);
+   - `lifecycle/`, whose `SPEC` is a `LifecycleSpec`
+     (`services/runtime_lifecycle/contract.py`): where the CLI is, how to check
+     its login and how to sign in.
+4. Add only the other capabilities you need (`usage`, `sessions`,
+   `models_status`, …; the table in §3.2). Skip the rest: their endpoints
+   degrade to empty/501. `routes.py` is only for an agent with its own gateway
+   (§3.4).
+5. (Optional) `config/agents/foo/settings.json` for its settings, and `setup.sh`,
+   which runs at boot. An agent with its own gateway restarts it through
+   `agent.sh`.
 
 Run with `AGENT_NAME=foo python server.py` and validate (§5), then confirm you
 didn't leak the agent name into core (the modularity invariant, §6).
@@ -412,13 +410,14 @@ the inbox.
 ### The canonical `.xo/`: one definition, every project
 
 Every xo-project carries the same `.xo/`, defined once in
-`services/xo_structure.py` (`CANONICAL_FILES`): `project.json`, `todos.json`,
-`workitems.json` and `peers.json`. `.xo/` is committed with the project and
+`services/xo_structure.py` (`CANONICAL_FILES`): `project.json`, `todos.json` and
+`peers.json`. A `workitems.json` from an earlier release is left alone. `.xo/`
+is committed with the project and
 travels through git as well as backups; nothing ignores it, because git treats
 an ignored file as disposable and a merge would overwrite it silently. The one
 exception is `.xo/worktrees/` (`WORKTREES_DIRNAME`): storm's thread checkouts,
 kept out of git by an XO-owned `.xo/.gitignore` (`XO_GITIGNORE`) and skipped by
-backups, the doctor and `ensure_xo_structure`. The three
+backups, the doctor and `ensure_xo_structure`. The two
 store documents start empty, exactly as their owning store first writes them
 (built from the store's own `$schema`/`schema` constants), and identity comes
 from the identity sink. `ensure_xo_structure(project_id)` is additive only: it

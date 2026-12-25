@@ -1,34 +1,18 @@
 """
-Plain chat: ``POST /api/chat/prompt``, ``POST /api/chat/abort``,
-``GET /api/chat/active`` and ``GET /api/chat/stream/{stream_id}``
-(storm ch 17 §2.1, §3; sedc 09 #6, #7).
+Plain chat: ``POST /api/chat/prompt``, ``POST /api/chat/abort`` and
+``GET /api/chat/active`` (storm ch 17 §2.1, §3; sedc 09 #6, #7).
 
-  POST /api/chat/prompt   storm: {text, session_id?, agent?, model?, effort?, permission_mode?, comms?, cwd?,
+  POST /api/chat/prompt   {text, session_id?, agent?, model?, effort?, permission_mode?, comms?, cwd?,
                           delivery?: "add"|"now", confirm_stop_runs?, client_id} → {session_id, turn_id}
-  POST /api/chat/abort    storm: {session_id} → {session_id, stopped, turn_id}; today's path: {stream_id}
-  GET  /api/chat/active   storm's turns running now, one per session
-  GET  /api/chat/stream/{stream_id}   today's path only
+  POST /api/chat/abort    {session_id} → {session_id, stopped, turn_id}
+  GET  /api/chat/active   the turns running now, one per session
 
-A prompt is routed from its raw body (``storm/plain.py``): an agent with a
-storm runtime chats on storm, whose events reach the UI on storm's own
-streams; any other agent keeps today's chat path exactly, with its body, its
-answer and its stream. An agent with neither a runtime nor a chat of its own
-is refused (``501 unsupported``, feature ``chat``). Storm's errors are
-``{"detail": {"code", "message"}}``; a storm body is ``ForbidExtra``.
-
-Today's path is backend-agnostic. An agent may contribute a ``chat``
-capability (``services/cowork_agent/adapters/<name>/chat.py``):
-  - ``handle_prompt(...)`` — fully owns the prompt (e.g. openclaw's direct
-    prefetch path). When absent, the prompt goes through AgentDispatcher.
-  - ``get_sse_generator(stream_id, stream_info)`` — the SSE generator for a
-    stream that handler registered.
-  - ``resolve_agent_id(body)`` — resolve an agent_id/profile from the prompt
-    body (e.g. hermes ``model: "hermes/<profile>"``).
-All agents without a custom handler stream through AgentDispatcher via
-_dispatcher_sse. No backend is named in this file.
+A prompt is routed from its raw body (``storm/plain.py``) to an agent with a
+storm runtime, whose events reach the UI on storm's own streams. An agent
+without one is refused (``501 unsupported``, feature ``chat``): it chats
+through its own gateway. Errors are ``{"detail": {"code", "message"}}``; a
+body is ``ForbidExtra``.
 """
-
-import logging
 
 from typing import Any, Literal, Optional
 
@@ -42,8 +26,6 @@ from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm import engine as storm_engine
 from services.cowork_agent.storm import plain
 from services.errors import ServiceError
-
-log = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -68,14 +50,11 @@ class AbortSession(ForbidExtra):
 
 class _OneTarget(ServiceError):
     def __init__(self) -> None:
-        super().__init__("one_target", "Send a JSON object naming what to stop: {session_id} for a storm session, or "
-                                       "{stream_id} for an agent without a runtime; not both, not neither.",
-                         status=400)
+        super().__init__("one_target", "Send a JSON object naming the session to stop: {session_id}.", status=400)
 
 
 async def _raw_json(request: Request) -> Any:
-    """The body as JSON, or None when it isn't (today's path then answers
-    it as it always has)."""
+    """The body as JSON, or None when it isn't (then refused as one that is no object)."""
     try:
         return await request.json()
     except ValueError:
