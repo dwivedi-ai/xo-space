@@ -11,6 +11,7 @@ call's process group, which the timeout cleanup kills.
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import os
 import select
 import shutil
@@ -89,7 +90,11 @@ def _real_gateway_present() -> bool:
 class GatewayLauncherDetachTests(unittest.TestCase):
     def setUp(self) -> None:
         # agent.sh keeps its PID/log/lock at fixed /tmp paths and stops stray
-        # gateways: never run next to a real one.
+        # gateways: one test at a time on this machine, whichever checkout or
+        # pytest run it belongs to, and never next to a real gateway.
+        turn = open("/tmp/openclaw-gateway-tests.lock", "a")
+        self.addCleanup(turn.close)         # runs last, after _cleanup
+        fcntl.flock(turn, fcntl.LOCK_EX)
         if _real_gateway_present():
             self.skipTest("a real gateway is running on this machine")
         self.tmp = Path(tempfile.mkdtemp(prefix="gw-launcher-"))
@@ -119,8 +124,9 @@ class GatewayLauncherDetachTests(unittest.TestCase):
     def test_start_returns_and_the_gateway_holds_none_of_the_callers_descriptors(self) -> None:
         read_end, write_end = os.pipe()
         # The leak, as uvloop does it: a second inheritable copy of the
-        # child's stdout at a high descriptor.
-        leaked = os.dup2(write_end, 23)
+        # child's stdout at a high descriptor. The first free one: a fixed
+        # number may be in use here, and taking it breaks whoever holds it.
+        leaked = fcntl.fcntl(write_end, fcntl.F_DUPFD, 23)
         proc = subprocess.Popen([str(self.agent), "start"], env=self.env, stdin=subprocess.DEVNULL,
                                 stdout=write_end, stderr=write_end, pass_fds=(leaked,))
         os.close(write_end)
