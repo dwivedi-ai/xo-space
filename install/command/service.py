@@ -16,6 +16,8 @@ from command import health, processes, settings
 from command.places import Places, Problem, read_json, write_text
 
 STOP_SECONDS = 45.0
+#: Where the program keeps what it knows of each agent.
+AGENTS = "config/agents"
 
 
 def _run(*argv: str) -> subprocess.CompletedProcess:
@@ -236,7 +238,7 @@ def gateway(places: Places) -> str | None:
     Restarting a service would end that gateway, and a bot with it, so Space then stays a plain process. This goes
     when the gateways have services of their own."""
     own_gateway = {}
-    for file in sorted((places.root() / "app" / "config" / "agents").glob("*/manifest.json")):
+    for file in sorted((places.root() / "app" / AGENTS).glob("*/manifest.json")):
         with contextlib.suppress(OSError, ValueError):
             manifest = json.loads(file.read_text(encoding="utf-8"))
             if manifest.get("binary") and manifest.get("boot_rank") is None:
