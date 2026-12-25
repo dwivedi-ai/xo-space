@@ -41,6 +41,7 @@ from app.services.projects.files.address import (
 )
 from app.core.storage.atomic_write import create_file_exclusive, write_text_durable
 from app.core.storage.layout import projects_dir
+from app.services.projects.files.read import is_utf8_text
 from app.utils.timestamps import parse_ts
 
 log = logging.getLogger(__name__)
@@ -220,16 +221,6 @@ def stamped_content_at(path: Path) -> tuple[Content | None, tuple | None]:
     return found, file_stamp(after) if file_stamp(before) == file_stamp(after) else None
 
 
-def _is_text(data: bytes) -> bool:
-    if b"\x00" in data:
-        return False
-    try:
-        data.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
-
-
 #: Credential-looking files (owner's choice, 5 Nov 2026): the versions a
 #: record replaced or wrote are never kept on disk, only in this process's
 #: memory for ``VOLATILE_S``, so an undo right after a save still works and
@@ -275,7 +266,7 @@ def _keep(folder: Path, data: bytes) -> None:
 
 def _store(folder: Path, content: Content | None, secret: bool) -> bool:
     """Keep one version's bytes as the rules say; whether they were kept."""
-    if content is None or content.data is None or len(content.data) > EDIT_MAX_BYTES or not _is_text(content.data):
+    if content is None or content.data is None or len(content.data) > EDIT_MAX_BYTES or not is_utf8_text(content.data):
         return False
     if secret:
         hold(content.data)

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import shutil
 import tempfile
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -34,7 +33,7 @@ from app.agents.codex.runtime.account import (
 from app.agents.codex.runtime.env import codex_home, credential_vars, session_env
 from app.agents.codex.runtime.rpc import Rpc, classify, initialize_params
 from app.agents.codex.runtime.session import CodexSession
-from app.agents.shared.kept_check import KeptProbe, saved_models
+from app.agents.shared.kept_check import KeptProbe, binary_mtime_ns, saved_models
 from app.agents.shared.contract import (
     CONTRACT_VERSION,
     EffortOption,
@@ -103,7 +102,7 @@ class CodexRuntime:
 
     async def describe(self) -> RuntimeInfo:
         binary = self.binary()
-        key = (binary, await asyncio.to_thread(_mtime_ns, binary))
+        key = (binary, await asyncio.to_thread(binary_mtime_ns, binary))
         self._cli_version = await self._versions.get(key, lambda: self._version(binary))
         home = self.codex_home
         signed_in = await asyncio.to_thread(logged_in, home)
@@ -136,7 +135,7 @@ class CodexRuntime:
         answer; a failed probe is kept for ``MODELS_FAILURE_TTL_S``. The same
         probe reads the account's rate limits, so ``usage()`` has them."""
         binary = self.binary()
-        key = (binary, await asyncio.to_thread(_mtime_ns, binary),
+        key = (binary, await asyncio.to_thread(binary_mtime_ns, binary),
                await asyncio.to_thread(login_fingerprint, self.codex_home))
 
         async def read() -> list[ModelInfo]:
@@ -306,14 +305,6 @@ async def _spawn(launcher: Launcher, argv: Sequence[str], *, cwd: str, env: Mapp
 async def _collect(handle: Any) -> tuple[int, list[bytes]]:
     lines = [line async for line in handle.lines()]
     return await handle.wait(), lines
-
-
-def _mtime_ns(binary: str) -> int:
-    path = shutil.which(binary) or binary
-    try:
-        return Path(path).stat().st_mtime_ns
-    except OSError:
-        return 0
 
 
 _RUNTIME: CodexRuntime | None = None

@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -197,6 +198,34 @@ def iter_project_session_indexes() -> Iterator[tuple[str, Path, dict]]:
         index = read_session_index(entry.name)
         if index:
             yield entry.name, entry, index
+
+
+def set_session_directory(session_id: str, directory: str, *, backend: str) -> dict | None:
+    """Set the workspace directory on ``backend``'s row for the session, in
+    the project indexes; None when no row there is ``backend``'s."""
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+
+    for project_id, _project_dir, index in iter_project_session_indexes():
+        for key, meta in index.items():
+            if meta.get("sessionId") != session_id:
+                continue
+            # Same-index rows from the other project-tied backends are not
+            # ours: the PATCH route loops adapters and takes the first non-
+            # None, so without this we would service (and rewrite) another
+            # backend's row.
+            tagged = meta.get("backend")
+            if isinstance(tagged, str) and tagged and tagged != backend:
+                continue
+            # One row, one shard file, one atomic replace.
+            row = dict(meta)
+            history = list(row.get("directoryHistory") or [])
+            history.append({"directory": directory, "selectedAt": now_ms})
+            row["directoryHistory"] = history[-200:]
+            row["directory"] = directory
+            row["updatedAt"] = now_ms
+            if write_session_row(project_id, key, row):
+                return {"ok": True, "session_id": session_id, "directory": directory}
+    return None
 
 
 # ── Adapter sessions-capability resolution ────────────────────────────────────

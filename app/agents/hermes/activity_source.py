@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
-from app.agents.hermes.paths import HERMES_DIR, HERMES_PROFILES_DIR
+from app.agents.hermes.state_db import _profile_state_dbs
 from app.agents.shared.sessions.discovery import iter_sessionslist_rows
 from app.agents.shared.sessions import jsonl_tail
 from app.agents.shared.sessions.events import Event, MessageObserved, SessionFirstSeen, ToolUseObserved
@@ -44,7 +44,6 @@ logger = logging.getLogger(__name__)
 
 _OFFSETS_FILE = watcher_state_dir() / "hermes-offsets.json"
 _LEGACY_OFFSETS_FILE = legacy_watcher_state_dir() / "hermes-offsets.json"
-_DEFAULT_PROFILE = "default"
 _BATCH = 500  # messages per session per tick — safety cap on a single query
 
 
@@ -224,22 +223,6 @@ class Source:
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────
-
-
-def _profile_state_dbs() -> list[tuple[str, Path]]:
-    """Mirror of :func:`state_db._profile_state_dbs` — kept local
-    to avoid making the visualizer source depend on the chat-side
-    module's surface."""
-    out: list[tuple[str, Path]] = []
-    default_db = HERMES_DIR / "state.db"
-    if default_db.is_file():
-        out.append((_DEFAULT_PROFILE, default_db))
-    if HERMES_PROFILES_DIR.is_dir():
-        for entry in sorted(p for p in HERMES_PROFILES_DIR.iterdir() if p.is_dir()):
-            db = entry / "state.db"
-            if db.is_file():
-                out.append((entry.name, db))
-    return out
 
 
 def _fetch_session_models(

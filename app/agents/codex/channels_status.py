@@ -10,15 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.shared.cli_status import CliStatusError
+from app.agents.shared.cli_status import CliStatusError, no_channels_view
 
-_EMPTY_VIEW: dict[str, Any] = {"channels": []}
-
-
-def build_status_view(_: Any = None) -> dict[str, Any]:
-    """Return the empty channels envelope (argument ignored; kept for signature
-    parity with the other adapters)."""
-    return dict(_EMPTY_VIEW)
+build_status_view = no_channels_view
 
 
 async def get_channels_status(timeout: float | None = None) -> dict[str, Any]:

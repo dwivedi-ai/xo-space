@@ -17,6 +17,7 @@ No other module reads ``QUIRQ_WATCHER_INTERVAL_SECONDS``.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
@@ -56,3 +57,23 @@ def watcher_tick_interval_seconds() -> float:
     except ValueError:
         interval = 1.0
     return min(60.0, max(0.25, interval))
+
+
+def env_flag(name: str, default: bool) -> bool:
+    """An on/off setting: ``1``, ``true``, ``yes`` or ``on`` is on, unset the default."""
+    raw = (os.getenv(name, "") or "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
+def env_number(name: str, default: float, *, minimum: float, log: logging.Logger) -> float:
+    """A number setting, at least ``minimum``; one that isn't a number is said in ``log``."""
+    raw = (os.getenv(name, "") or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(minimum, float(raw))
+    except ValueError:
+        log.warning("%s=%r is not a number; using %s", name, raw, default)
+        return default

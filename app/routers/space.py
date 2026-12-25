@@ -19,6 +19,12 @@ router = APIRouter(prefix="/space", tags=["space"])
 _SERVER_INSTANCE = str(time.time_ns())
 
 
+async def _terminate_soon():
+    """End this server once its answer is on its way."""
+    await asyncio.sleep(0.4)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
 @router.get("/server/status")
 async def space_server_status():
     """Lightweight status for the UI (also see /health)."""
@@ -49,10 +55,6 @@ async def space_server_stop(request: Request):
     """Gracefully stop the server. Local, same-origin only; restart via ./cowork-api.sh start."""
     if not is_local_mutation(request):
         raise HTTPException(status_code=403, detail="stop is allowed from localhost only")
-
-    async def _terminate_soon():
-        await asyncio.sleep(0.4)
-        os.kill(os.getpid(), signal.SIGTERM)
 
     if supervised.on():
         try:
@@ -85,10 +87,6 @@ async def space_server_restart(request: Request):
         if not result.ok:
             raise HTTPException(status_code=503, detail=f"Could not start the restart script: {result.output}")
     else:
-        async def _terminate_soon():
-            await asyncio.sleep(0.4)
-            os.kill(os.getpid(), signal.SIGTERM)
-
         # Starlette starts background work only after sending the response body.
         return JSONResponse(
             {"ok": True, "restarting": True, "mode": mode, "instance_id": _SERVER_INSTANCE},

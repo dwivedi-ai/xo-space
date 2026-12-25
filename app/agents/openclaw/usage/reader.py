@@ -22,10 +22,10 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from app.agents.shared.usage.windows import window_to_ms
+from app.agents.shared.usage.windows import empty_tokens, resolve_tz, window_to_ms
 from app.agents.shared.sessions.messages import content_blocks
 from . import views as _views
 
@@ -114,18 +114,6 @@ def _discover_one_agent(agent_id: str) -> list[str]:
         for n in names
         if _is_usage_counted_session_filename(n)
     )
-
-
-def _resolve_tz(tz: str) -> tzinfo:
-    """tz='local' → host local TZ (matches gateway mode=gateway).
-    tz='utc' → UTC. Anything else falls back to local."""
-    if tz == "utc":
-        return timezone.utc
-    return datetime.now().astimezone().tzinfo or timezone.utc
-
-
-def _empty_tokens() -> dict:
-    return {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0}
 
 
 def _iso_now() -> str:
@@ -270,11 +258,11 @@ def aggregate_for_dashboard(*, days: int = 30, tz: str = "local") -> dict:
     (default ``"local"`` for gateway parity); ``"utc"`` is also accepted.
     """
     days = max(1, min(days, 365))
-    z = _resolve_tz(tz)
+    z = resolve_tz(tz)
     today = datetime.now(z).replace(hour=0, minute=0, second=0, microsecond=0)
     cutoff = today - timedelta(days=days - 1)
 
-    total_tokens = _empty_tokens()
+    total_tokens = empty_tokens()
     total_cost = 0.0
     assistant_messages = 0
     user_messages = 0
@@ -394,7 +382,7 @@ def aggregate_for_dashboard(*, days: int = 30, tz: str = "local") -> dict:
             mk = (model_id, provider_id)
             m = by_model_key.setdefault(mk, {
                 "model_id": model_id, "provider_id": provider_id,
-                "total_cost": 0.0, "total_tokens": _empty_tokens(), "message_count": 0,
+                "total_cost": 0.0, "total_tokens": empty_tokens(), "message_count": 0,
             })
             m["total_cost"] += cost_val
             m["total_tokens"]["input"] += inp

@@ -23,6 +23,16 @@ def empty_tokens() -> dict:
     return {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0}
 
 
+def reset_time(stamp: Optional[str]) -> Optional[datetime]:
+    """When a usage window resets, from its ISO stamp; None without a readable one."""
+    if not stamp:
+        return None
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def window_zone(window: dict | None) -> tzinfo:
     """The zone a window's days are in: a ``days`` window's own (``tz``), else
     UTC, as an explicit ``start``/``end`` window is."""

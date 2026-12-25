@@ -66,10 +66,6 @@ def zone_name(offset: str) -> str:
     return "UTC" if offset == UTC else f"UTC{offset}"
 
 
-def _count(n: int, unit: str) -> str:
-    return unit if n == 1 else f"{n} {unit}s"
-
-
 interval = schedule_rule.interval
 
 
@@ -85,9 +81,9 @@ def describe(every_seconds: int | None, first_run_at: str | None, offset: str = 
         return f"Every {interval(every_seconds)}, from one interval after it was saved"
     when = f"at {at:%H:%M} {zone_name(offset)}, from {at:%a %d %b %Y}"
     if every_seconds % WEEK == 0:
-        return f"Every {_count(every_seconds // WEEK, 'week')} on {at:%A} {when}"
+        return f"Every {schedule_rule.count_of(every_seconds // WEEK, 'week')} on {at:%A} {when}"
     if every_seconds % DAY == 0:
-        return f"Every {_count(every_seconds // DAY, 'day')} {when}"
+        return f"Every {schedule_rule.count_of(every_seconds // DAY, 'day')} {when}"
     return f"Every {interval(every_seconds)}, from {at:%a %d %b %Y} at {at:%H:%M} {zone_name(offset)}"
 
 

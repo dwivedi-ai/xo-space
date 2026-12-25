@@ -17,6 +17,7 @@ from app.agents.antigravity.runtime.session_values import (
 )
 from app.agents.antigravity.runtime.transcript import Tail, transcript_file
 from app.agents.antigravity.runtime.wire import DENIED, Out
+from app.agents.shared.cli_process import cancel_and_wait
 from app.agents.shared.contract import (
     Error,
     ProcessHandle,
@@ -163,7 +164,7 @@ class SessionReader:
         if self._stderr_task is not None:
             done, _ = await asyncio.wait({self._stderr_task}, timeout=KILL_GRACE_S)
             if not done:
-                await _cancel_and_wait(self._stderr_task, KILL_GRACE_S)
+                await cancel_and_wait(self._stderr_task, KILL_GRACE_S)
         if self._init is not None and not self._init.done():
             self._init.set_exception(RuntimeFailure("process_died", f"agy exited (code {code}) before it started"
                                                     + self._stderr_tail(), retryable=True))
@@ -318,9 +319,3 @@ class SessionReader:
                 await asyncio.sleep(FOLLOW_EVERY_S)
         finally:
             self._followers.pop(run, None)
-
-
-async def _cancel_and_wait(task: asyncio.Task, timeout: float) -> None:
-    if not task.done():
-        task.cancel()
-        await asyncio.wait({task}, timeout=timeout)

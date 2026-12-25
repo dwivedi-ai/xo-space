@@ -48,7 +48,7 @@ from collections import deque
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Mapping
+from typing import Any, Callable, Mapping
 
 import httpx
 
@@ -62,7 +62,7 @@ from app.agents.antigravity.runtime.hooks import HookServer
 from app.agents.antigravity.runtime.install import agy_server_name
 from app.agents.antigravity.runtime.mcp_relay import Upstream
 from app.agents.antigravity.runtime.session_hooks import HookAnswers
-from app.agents.antigravity.runtime.session_reader import SessionReader, _cancel_and_wait
+from app.agents.antigravity.runtime.session_reader import SessionReader
 from app.agents.antigravity.runtime.session_values import (
     COMMS_START_TIMEOUT_S,
     CONTEXTS_KEPT,
@@ -79,6 +79,7 @@ from app.agents.antigravity.runtime.session_values import (
 )
 from app.agents.antigravity.runtime.transcript import Tail, transcript_file
 from app.agents.antigravity.runtime.wire import Out, Wire
+from app.agents.shared.cli_process import QueuedEvents, cancel_and_wait
 from app.agents.shared.contract import (
     Effort,
     Error,
@@ -140,7 +141,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-class AgySession(SessionReader, HookAnswers):
+class AgySession(SessionReader, HookAnswers, QueuedEvents):
     """``contract.Session`` on agy."""
 
     def __init__(self, *, session_id: str, spec: SessionSpec, report: SupportReport, host: Host, binary: str,
@@ -360,7 +361,7 @@ class AgySession(SessionReader, HookAnswers):
             await self._handle.terminate(KILL_GRACE_S)
         for task in (self._reader, self._stderr_task):
             if task is not None:
-                await _cancel_and_wait(task, READER_DRAIN_S)
+                await cancel_and_wait(task, READER_DRAIN_S)
         await self._release()
         self.state = "failed"
 
@@ -385,28 +386,6 @@ class AgySession(SessionReader, HookAnswers):
         await asyncio.to_thread(shutil.rmtree, self._folder, True)
 
     # ── events ───────────────────────────────────────────────────────────
-
-    async def events(self) -> AsyncIterator[Event]:
-        if self._consumer:
-            raise RuntimeError(f"session {self.id}: events() already has a consumer")
-        self._consumer = True
-        while self._bootstrap:
-            yield self._bootstrap.popleft()
-        while True:
-            if self._finished.is_set() and self._queue.empty():
-                for ev in self._tail:
-                    yield ev
-                return
-            get = asyncio.ensure_future(self._queue.get())
-            done = asyncio.ensure_future(self._finished.wait())
-            try:
-                await asyncio.wait({get, done}, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                done.cancel()
-                if not get.done():
-                    get.cancel()
-            if get.done() and not get.cancelled():
-                yield get.result()
 
     def _stamp(self, out: Out, raw: dict[str, Any] | None = None) -> Event:
         self._seq += 1
@@ -552,7 +531,7 @@ class AgySession(SessionReader, HookAnswers):
         if reader is not None and not reader.done():
             done, _ = await asyncio.wait({reader}, timeout=READER_DRAIN_S)
             if not done:
-                await _cancel_and_wait(reader, READER_DRAIN_S)
+                await cancel_and_wait(reader, READER_DRAIN_S)
         if handle is not None and self._handle is handle:
             # the reader was cut off before it could say so: the process is gone all the same
             self._handle = None

@@ -372,8 +372,11 @@ Shared pieces, so nobody writes them twice: `app/core/storage/`
 `app/utils/timestamps.py` (`parse_ts`, `now_iso`, `iso`), `app/core/errors.py`
 (`ServiceError`, the base every typed service failure subclasses),
 `app/core/periodic.py` (`run_forever`, the loop under both background
-pollers) and `app/core/git_safe.py` (every XO git command: hooks, fsmonitor
-and transports off). The HTTP side has
+pollers), `app/core/environment.py` (`env_flag`, `env_number`, a setting read
+from the environment) and `app/core/git_safe.py` (every XO git command: hooks,
+fsmonitor and transports off). What agents' runtimes share is in
+`app/agents/shared/`: `cli_process.py` (a session's CLI process and its events),
+`own_edits.py` (which edits a runtime accepts itself) and `kept_check.py`. The HTTP side has
 `app/routers/shared/errors.py` (`http_error`); `ForbidExtra`, the form
 base that refuses unknown keys, is in `app/schemas/common.py`. Between
 the inbox and connections the dependency points one way: `app/services/inbox` imports

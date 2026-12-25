@@ -1826,7 +1826,7 @@ class ImportBoundaryTests(unittest.TestCase):
             "import sys\n"
             "import app.agents.claude_code.runtime\n"
             "import app.agents.claude_code.oneshot_prompt\n"
-            "ours = ('claude_code', 'contract', 'loader', 'env_whitelist', 'cli_status', 'base', 'questions', 'describe_once', 'kept_check')\n"
+            "ours = ('claude_code', 'contract', 'loader', 'env_whitelist', 'cli_status', 'base', 'questions', 'describe_once', 'kept_check', 'cli_process', 'usage')\n"
             "bad = [m for m in sys.modules if m.split('.')[0] in ('fastapi', 'starlette')\n"
             "       or m.startswith('app.services')\n"
             "       or (m.startswith('app.agents.') and m.split('.')[3 if m.startswith('app.agents.shared.') else 2] not in ours + ('shared', 'registry', 'lifecycle'))]\n"

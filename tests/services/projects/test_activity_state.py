@@ -39,7 +39,7 @@ class ActivityStateTests(unittest.TestCase):
                 "updated_at_ms": 1_700_000_001_000,
             }]
 
-            with patch.object(activity, "_resolve_user_id", return_value="local-user"):
+            with patch.object(activity.coder_identity, "resolve_user_id", return_value="local-user"):
                 activity.apply(
                     target,
                     rows,

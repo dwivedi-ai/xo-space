@@ -18,10 +18,8 @@ import json
 import logging
 import os
 import re
-import shutil
 import tempfile
 from dataclasses import replace
-from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from app.agents.antigravity.runtime import install, support, transcript
@@ -33,7 +31,7 @@ from app.agents.antigravity.lifecycle.login import AUTH_VARS, account_fingerprin
 from app.agents.antigravity.runtime.env import probe_env
 from app.agents.antigravity.runtime.hooks import socket_folder
 from app.agents.antigravity.runtime.session import AgySession
-from app.agents.shared.kept_check import KeptProbe, saved_models
+from app.agents.shared.kept_check import KeptProbe, binary_mtime_ns, saved_models
 from app.agents.shared.contract import (
     CONTRACT_VERSION,
     merged_efforts,
@@ -233,7 +231,7 @@ class AgyRuntime:
                 await handle.terminate(KILL_GRACE_S)
 
     async def _version(self, binary: str) -> str:
-        key = (binary, await asyncio.to_thread(_mtime_ns, binary))
+        key = (binary, await asyncio.to_thread(binary_mtime_ns, binary))
 
         async def read() -> str:
             code, out = await self._run([binary, "--version"], label="agy probe")
@@ -247,7 +245,7 @@ class AgyRuntime:
         """agy's own model list (``agy --output-format json models``, model-free), kept per
         installed binary and account."""
         binary = self.binary()
-        key = (binary, await asyncio.to_thread(_mtime_ns, binary), await asyncio.to_thread(account_fingerprint))
+        key = (binary, await asyncio.to_thread(binary_mtime_ns, binary), await asyncio.to_thread(account_fingerprint))
 
         async def probe() -> list[ModelInfo]:
             code, out = await self._run([binary, *MODELS_ARGV], label="agy models probe")
@@ -322,7 +320,7 @@ class AgyRuntime:
         --json``, once per binary and plugin version). A plugin the person
         turned off is theirs to turn on again: XO doesn't."""
         binary = self.binary()
-        key = (binary, await asyncio.to_thread(_mtime_ns, binary), digest, await asyncio.to_thread(_plugin_state))
+        key = (binary, await asyncio.to_thread(binary_mtime_ns, binary), digest, await asyncio.to_thread(_plugin_state))
         if key in self._plugin_ok:
             return
         try:
@@ -403,14 +401,6 @@ def _plugin_state() -> tuple[int, ...]:
         except OSError:
             out.append(0)
     return tuple(out)
-
-
-def _mtime_ns(binary: str) -> int:
-    path = shutil.which(binary) or binary
-    try:
-        return Path(path).stat().st_mtime_ns
-    except OSError:
-        return 0
 
 
 _RUNTIME: AgyRuntime | None = None

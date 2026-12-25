@@ -22,22 +22,21 @@ It also decides what the runtime answers itself:
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
+from app.agents.shared import own_edits
 from app.agents.shared.contract import ToolKind
-from app.agents.shared.registry.manifests import all_agents
+from app.agents.shared.own_edits import CORE_PROTECTED, inside, protected, real
 
 SUMMARY_MAX = 200
 #: The files in a checkout that make agy run code on its own: its workspace
 #: hooks, plugins, rules, agents and MCP servers. The integrity check watches
 #: them (storm ch 16 §2.1) and no edit of them is accepted unasked.
 PROJECT_CONFIG_PATHS = (".agents/**",)
-CORE_PROTECTED = (".xo/**", ".git/**")
 
 WRITES = frozenset({"write_file", "write_to_file"})
 EDITS = frozenset({"edit_file", "replace_file_content", "multi_replace_file_content", "sed_file", "notebook_edit"})
@@ -200,47 +199,13 @@ def describe(tool: str, args: Mapping[str, Any] | None, cwd: str, *, exists=os.p
 # ── what the runtime answers itself ──────────────────────────────────────
 
 
-def _real(path: str, cwd: str) -> str:
-    return os.path.realpath(path if os.path.isabs(path) else os.path.join(cwd, path))
-
-
-def protected_paths() -> tuple[str, ...]:
-    """XO's and git's, and every installed agent's project config as its
-    manifest declares it (``project_config_paths``), agy's own included."""
-    declared = {glob for manifest in all_agents() for glob in manifest.project_config_paths}
-    return tuple(sorted({*CORE_PROTECTED, *PROJECT_CONFIG_PATHS, *declared}))
-
-
-def protected(path: str, cwd: str) -> str | None:
-    """The protected pattern ``path`` falls under, inside ``cwd``; None for
-    an ordinary file. Matched on the path as given and as it resolves, so a
-    link can't hide one. Blocking (resolves links)."""
-    root = os.path.realpath(cwd)
-    patterns = protected_paths()
-    for form in (os.path.normpath(path if os.path.isabs(path) else os.path.join(cwd, path)), _real(path, cwd)):
-        for base in {os.path.normpath(cwd), root}:
-            try:
-                rel = os.path.relpath(form, base)
-            except ValueError:
-                continue
-            if rel == os.curdir or rel.startswith(os.pardir):
-                continue
-            if os.path.basename(rel) == "config.worktree":
-                return "config.worktree"
-            for pattern in patterns:
-                folder = pattern[:-3] if pattern.endswith("/**") else pattern
-                if rel == folder or rel.startswith(folder + os.sep) or fnmatch.fnmatchcase(rel, pattern):
-                    return pattern
-    return None
-
-
 def protected_any(paths: Iterable[str], cwd: str) -> str | None:
     """The first protected pattern among ``paths``, wherever they are: a
     write to another checkout's ``.agents/`` is as protected as one here."""
     for path in paths:
-        found = protected(path, cwd)
+        found = protected(path, cwd, PROJECT_CONFIG_PATHS)
         if found is None:
-            parts = os.path.normpath(_real(path, cwd)).split(os.sep)
+            parts = os.path.normpath(real(path, cwd)).split(os.sep)
             for pattern in (*CORE_PROTECTED, *PROJECT_CONFIG_PATHS):
                 if pattern.endswith("/**") and pattern[:-3] in parts:
                     found = pattern
@@ -250,18 +215,9 @@ def protected_any(paths: Iterable[str], cwd: str) -> str | None:
     return None
 
 
-def inside(path: str, cwd: str) -> bool:
-    """Whether ``path`` resolves into ``cwd`` (links followed). Blocking."""
-    root = os.path.realpath(cwd)
-    real = _real(path, cwd)
-    return real == root or real.startswith(root.rstrip(os.sep) + os.sep)
-
-
 def own_edit(paths: Iterable[str], cwd: str) -> bool:
-    """A write or edit the runtime accepts itself in ``accept_edits``: every
-    path inside the session's folder, none protected. Blocking."""
-    paths = list(paths)
-    return bool(paths) and all(inside(p, cwd) and protected(p, cwd) is None for p in paths)
+    """A file change the runtime accepts itself in ``accept_edits``. Blocking."""
+    return own_edits.own_edit(paths, cwd, PROJECT_CONFIG_PATHS)
 
 
 def artifact_write(paths: Iterable[str], artifact_dir: str | None) -> bool:

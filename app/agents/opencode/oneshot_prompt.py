@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from app.agents.shared.cli_process import run_with_input
 from app.agents.shared.contract import (
     Launcher,
     OneshotRequest,
@@ -67,7 +68,7 @@ class OpencodeOneshot:
             session = None
             try:
                 try:
-                    code, lines = await asyncio.wait_for(_run(handle, prompt), req.timeout_s)
+                    code, lines = await asyncio.wait_for(run_with_input(handle, prompt), req.timeout_s)
                 except asyncio.TimeoutError as exc:
                     raise RuntimeFailure("timeout", f"OpenCode didn't answer within {req.timeout_s:g} s",
                                          retryable=True) from exc
@@ -88,13 +89,6 @@ def _made_in(work: Path, session: str | None) -> set[str]:
     with contextlib.suppress(RuntimeFailure):
         found |= {info.native_id for info in history.sessions(cwd=str(work), limit=10)}
     return found
-
-
-async def _run(handle: Any, prompt: str) -> tuple[int, list[bytes]]:
-    await handle.write(prompt.encode("utf-8"))
-    await handle.close_stdin()
-    lines = [line async for line in handle.lines()]
-    return await handle.wait(), lines
 
 
 async def _delete(launcher: Launcher, binary: str, session: str, cwd: str, env: dict[str, str]) -> None:

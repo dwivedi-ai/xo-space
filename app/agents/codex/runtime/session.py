@@ -40,7 +40,7 @@ from collections import deque
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, AsyncIterator, Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from app.agents.codex.runtime import params as p
 from app.agents.codex.runtime.account import UsageGuard, login_fingerprint
@@ -61,6 +61,7 @@ from app.agents.codex.runtime.session_values import (
     STOPPED_NOTE,
 )
 from app.agents.codex.runtime.wire import Out, Wire
+from app.agents.shared.cli_process import QueuedEvents, ReaderEnd, cancel_and_wait
 from app.agents.shared.contract import (
     Effort,
     Error,
@@ -96,7 +97,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-class CodexSession(RequestAnswers):
+class CodexSession(RequestAnswers, QueuedEvents, ReaderEnd):
     """``contract.Session`` on one codex app-server."""
 
     def __init__(self, *, session_id: str, spec: SessionSpec, report: SupportReport, host: Host, binary: str,
@@ -284,36 +285,14 @@ class CodexSession(RequestAnswers):
         if self._handle is not None:
             await self._handle.terminate(KILL_GRACE_S)
         for task in [*self._handlers.values(), *([self._plan_task] if self._plan_task else [])]:
-            await _cancel_and_wait(task, READER_DRAIN_S)
+            await cancel_and_wait(task, READER_DRAIN_S)
         for task in (self._reader, self._stderr_task):
             if task is not None:
-                await _cancel_and_wait(task, READER_DRAIN_S)
+                await cancel_and_wait(task, READER_DRAIN_S)
         self._rpc.fail_all(RuntimeFailure("process_died", "codex's session failed to start"))
         self.state = "failed"
 
     # ── events ───────────────────────────────────────────────────────────
-
-    async def events(self) -> AsyncIterator[Event]:
-        if self._consumer:
-            raise RuntimeError(f"session {self.id}: events() already has a consumer")
-        self._consumer = True
-        while self._bootstrap:
-            yield self._bootstrap.popleft()
-        while True:
-            if self._finished.is_set() and self._queue.empty():
-                for ev in self._tail:
-                    yield ev
-                return
-            get = asyncio.ensure_future(self._queue.get())
-            done = asyncio.ensure_future(self._finished.wait())
-            try:
-                await asyncio.wait({get, done}, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                done.cancel()
-                if not get.done():
-                    get.cancel()
-            if get.done() and not get.cancelled():
-                yield get.result()
 
     def _stamp(self, out: Out, raw: dict[str, Any] | None) -> Event:
         self._seq += 1
@@ -409,7 +388,7 @@ class CodexSession(RequestAnswers):
         if self._stderr_task is not None:
             done, _ = await asyncio.wait({self._stderr_task}, timeout=KILL_GRACE_S)
             if not done:
-                await _cancel_and_wait(self._stderr_task, KILL_GRACE_S)
+                await cancel_and_wait(self._stderr_task, KILL_GRACE_S)
         tail = " | ".join(list(self._stderr)[-5:])[:500]
         self._rpc.fail_all(RuntimeFailure("process_died", f"codex exited (code {code}) before answering"
                                                           + (f": {tail}" if tail else "")))
@@ -553,7 +532,7 @@ class CodexSession(RequestAnswers):
         handle = self._handle
         if handle is not None:
             await handle.terminate(KILL_GRACE_S)
-            await self._await_end(handle)
+            await self._await_end(handle, READER_DRAIN_S)
 
     def running(self) -> tuple[str | None, str | None]:
         return self.model, self._spec.effort or self._effort     # each turn/start sends the spec's effort
@@ -611,20 +590,9 @@ class CodexSession(RequestAnswers):
             with contextlib.suppress(Exception):
                 await handle.close_stdin()
             await handle.terminate(grace_s)
-            await self._await_end(handle)
+            await self._await_end(handle, READER_DRAIN_S)
         if not self._finished.is_set():
             await self._ended(None, None)
-
-    async def _await_end(self, handle: ProcessHandle) -> None:
-        reader = self._reader
-        if reader is None or self._finished.is_set():
-            return
-        done, _ = await asyncio.wait({reader}, timeout=READER_DRAIN_S)
-        if done:
-            return
-        await _cancel_and_wait(reader, READER_DRAIN_S)
-        if not self._finished.is_set():
-            await self._ended(await handle.wait(), None)
 
     async def _withdraw_plan(self, *, end_input: bool) -> None:
         """Withdraw a plan's question still waiting for the host; with
@@ -687,9 +655,3 @@ class CodexSession(RequestAnswers):
                                           "message": "the codex login changed since this process started; "
                                                      "recycle the session to use it"})])
         return True
-
-
-async def _cancel_and_wait(task: asyncio.Task, timeout: float) -> None:
-    if not task.done():
-        task.cancel()
-        await asyncio.wait({task}, timeout=timeout)

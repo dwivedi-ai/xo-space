@@ -110,7 +110,7 @@ class EffortOrderTests(unittest.IsolatedAsyncioTestCase):
 
     async def _models(self, runtime: AgyRuntime, run) -> list[c.ModelInfo]:
         with mock.patch.object(runtime, "_run", side_effect=run), mock.patch.object(runtime, "binary", return_value="agy"), \
-                mock.patch.object(agy_core, "_mtime_ns", return_value=1), \
+                mock.patch.object(agy_core, "binary_mtime_ns", return_value=1), \
                 mock.patch.object(agy_core, "account_fingerprint", return_value=f"acct-{id(runtime)}"):
             return await runtime.models()
 
@@ -905,7 +905,7 @@ class ImportBoundaryTests(unittest.TestCase):
             "import sys\n"
             "import app.agents.antigravity.runtime\n"
             "import app.agents.antigravity.oneshot_prompt\n"
-            "ours = ('antigravity', 'contract', 'loader', 'env_whitelist', 'cli_status', 'base', 'questions', 'describe_once', 'kept_check')\n"
+            "ours = ('antigravity', 'contract', 'loader', 'env_whitelist', 'cli_status', 'base', 'questions', 'describe_once', 'kept_check', 'cli_process', 'own_edits')\n"
             "bad = [m for m in sys.modules if m.split('.')[0] in ('fastapi', 'starlette')\n"
             "       or m.startswith('app.services')\n"
             "       or (m.startswith('app.agents.') and m.split('.')[3 if m.startswith('app.agents.shared.') else 2] not in ours + ('shared', 'registry', 'lifecycle'))]\n"

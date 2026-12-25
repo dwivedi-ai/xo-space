@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.shared.cli_status import CliStatusError as CodexStatusError, run_cli
+from app.agents.shared.cli_status import CliStatusError as CodexStatusError, login_view, run_cli
 from app.agents.codex.lifecycle import find_binary
 
 DEFAULT_TIMEOUT_SECONDS = 15.0
@@ -39,15 +39,8 @@ _MODEL_ID = "codex/codex"
 
 
 def build_status_view(logged_in: bool) -> dict[str, Any]:
-    """Translate login state into the common ``{default, models}`` envelope.
-
-    Only ``logged_in`` is consumed, keeping the shape identical to the other
-    agents' status adapters."""
-    status = "ok" if logged_in else "error"
-    return {
-        "default": _MODEL_ID,
-        "models": [{"id": _MODEL_ID, "status": status}],
-    }
+    """The common ``{default, models}`` envelope for this login state."""
+    return login_view(_MODEL_ID, logged_in)
 
 
 async def get_models_status(timeout: float | None = None) -> dict[str, Any]:

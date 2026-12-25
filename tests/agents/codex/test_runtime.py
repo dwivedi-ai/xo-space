@@ -37,14 +37,15 @@ from app.agents.codex.runtime.env import credential_vars, session_env
 from app.agents.codex.runtime.rpc import classify, version_of
 from app.agents.codex.runtime.core import CodexRuntime, find_binary, models_from
 from app.agents.codex.runtime.tools import (
+    PROJECT_CONFIG_PATHS,
     describe_change,
     describe_command,
     own_edit,
-    protected,
     skill_read,
     unwrap,
 )
 from app.agents.codex.runtime import transcript
+from app.agents.shared import own_edits
 from app.agents.codex.runtime.wire import Wire, thinking_steps
 from tests.fakes import codex as cx
 from tests.fakes import expect, install, scenario
@@ -287,7 +288,8 @@ class ToolsTests(unittest.TestCase):
                          work / ".xo" / "state.json", work / ".codex" / "config.toml", work / ".codex"):
                 with self.subTest(str(path)):
                     self.assertFalse(own_edit([str(path)], str(work)))
-            self.assertEqual(protected(str(work / ".codex" / "hooks.json"), str(work)), ".codex/**")
+            self.assertEqual(own_edits.protected(str(work / ".codex" / "hooks.json"), str(work), PROJECT_CONFIG_PATHS),
+                             ".codex/**")
             # Every agent's project config, not only codex's: a codex thread must not arm claude or agy.
             for other in (work / ".claude" / "settings.json", work / ".mcp.json", work / ".agents" / "hooks.json",
                           work / "sub" / ".git" / "config.worktree"):

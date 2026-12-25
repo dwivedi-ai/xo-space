@@ -28,7 +28,7 @@ import asyncio
 import os
 import shutil
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Any, Optional, Sequence
 
 
 class CliStatusError(Exception):
@@ -121,3 +121,19 @@ async def run_cli(
         stdout=(stdout or b"").decode("utf-8", errors="replace").strip(),
         stderr=(stderr or b"").decode("utf-8", errors="replace").strip(),
     )
+
+
+def login_view(model_id: str, logged_in: bool) -> dict[str, Any]:
+    """The ``{default, models}`` answer of an agent with one model row, whose
+    status is whether its CLI is signed in."""
+    status = "ok" if logged_in else "error"
+    return {
+        "default": model_id,
+        "models": [{"id": model_id, "status": status}],
+    }
+
+
+def no_channels_view(_: Any = None) -> dict[str, Any]:
+    """The channels answer of an agent with no messaging channels (argument
+    ignored; kept for signature parity with the adapters that have some)."""
+    return {"channels": []}
