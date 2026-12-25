@@ -147,14 +147,14 @@ def main() -> int:
             # owned route.
             failures.append(
                 f"{a}: {len(extra)} path(s) present but not in core and not "
-                f"declared by adapters/{a}/routes.py:\n    "
+                f"declared by app/agents/{a}/routes.py:\n    "
                 + "\n    ".join(sorted(extra))
             )
 
     # Runtimes' surfaces are dispatched per call; only an exception mounts a routes.py at boot.
     for a in agents:
         if own[a] and is_runtime(a):
-            failures.append(f"{a}: a runtime ships adapters/{a}/routes.py; serve it per call from a core router")
+            failures.append(f"{a}: a runtime ships app/agents/{a}/routes.py; serve it per call from a core router")
 
     # An agent-owned route must not appear under any other agent.
     for a in agents:

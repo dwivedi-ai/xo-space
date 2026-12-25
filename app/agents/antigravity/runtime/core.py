@@ -1,4 +1,4 @@
-"""The agy runtime: storm's contract (``adapters/contract.py``) on agy's
+"""The agy runtime: storm's contract (``app/agents/shared/contract.py``) on agy's
 headless stream-json (storm ch 04), or on ``agy acp`` (the Agent Client
 Protocol, agy 1.5.15+), chosen per session by ``transport_for``.
 

@@ -3,7 +3,7 @@
 A coordinator, a thread, a plain chat, a oneshot and a scheduled job are the
 same thing: one agent-CLI session with its own configuration. Core describes
 what a session needs as a ``SessionSpec``; each agent's runtime
-(``adapters/<agent>/runtime/``) runs it on its CLI, reports events, and calls
+(``app/agents/<name>/runtime/``) runs it on its CLI, reports events, and calls
 back into core through ``Host``. A new surface is a new spec, never an adapter
 change; a new CLI capability is a new field here. Core never learns a CLI's
 flags, wire format or tool names. Design: storm ch 01 (with its §9A
@@ -795,7 +795,7 @@ EVENT_TYPES: Mapping[str, type[Event]] = {cls.__name__: cls for cls in (
 )}
 
 
-# ── Oneshot (ch 01 §4.7): capability ``adapters/<agent>/oneshot_prompt.py`` ──
+# ── Oneshot (ch 01 §4.7): capability ``app/agents/<name>/oneshot_prompt.py`` ──
 
 
 @dataclass(frozen=True, kw_only=True)

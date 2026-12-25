@@ -97,7 +97,7 @@ def run() -> None:
         os.environ["PORT"] = str(port)
 
     # proxy_headers=False: the app applies X-Forwarded-* itself, after
-    # recording the TCP peer (routers/browser_guard.add_forwarding_middleware).
+    # recording the TCP peer (app/middleware/browser_guard.add_forwarding_middleware).
     if reload_on_change():
         uvicorn.run(
             "server:app",

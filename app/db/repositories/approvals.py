@@ -59,7 +59,7 @@ def delete_loop_breakers(conn: Writes, thread_scope: str, session_scopes: Sequen
                  (thread_scope, *session_scopes))
 
 
-#: An item's columns, in the order ``storm/review/items.py`` (``view``) reads them.
+#: An item's columns, in the order ``app/services/approvals/items.py`` (``view``) reads them.
 ITEM_COLUMNS = ("id, seq, kind, state, risk, risk_reasons, blocking, title, why, detail, options, chat_id, thread_ts, "
                 "session_id, run_id, turn_id, epoch, origin, parked, created_at, expires_at, decision, decided_by, "
                 "decided_at, delivery, annotations, subject, native")

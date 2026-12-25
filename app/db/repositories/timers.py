@@ -14,10 +14,10 @@ One table holds three kinds:
   with what it names: ``on(event, about)``).
 
 A timer wakes a role in a chat (a coordinator, or a thread by its ts); the
-timer loop (``storm/timers.py``) finds that role's live session when it
+timer loop (``app/services/schedules/timers.py``) finds that role's live session when it
 fires, so a replaced coordinator's timer reaches its successor. With
 ``job`` it is an agent job instead: each fire opens a new thread whose first
-input is ``note``, the job's prompt (``storm/jobs``). Agents arm their own
+input is ``note``, the job's prompt (``app/services/schedules``). Agents arm their own
 one-off and event timers (``wake_me``); a job exists only once the founder
 made it or allowed it (``approved_by``: the founder, or the review item).
 

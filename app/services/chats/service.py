@@ -3,7 +3,7 @@
 that speak for them (one live coordinator per chat), threads and their
 sessions, hops, chat memory.
 
-The comms tools (``storm/comms/``) are how agents act on it; the routes
+The comms tools (``app/services/agent_tools/``) are how agents act on it; the routes
 (``app/routers/chat/``) are how the person does. Every change is one
 engine transaction (``engine.write``, or ``create_session``'s ``also`` when it
 starts a session), with its events. A session's agent is chosen once, at

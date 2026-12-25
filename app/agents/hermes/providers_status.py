@@ -2,7 +2,7 @@
 Hermes providers-status adapter.
 
 Resolves API-key presence from ``~/.hermes/.env`` — the base env hermes
-gateways inherit (see ``adapters/hermes/gateway_pool.py`` for the broader
+gateways inherit (see ``app/agents/hermes/gateway_pool.py`` for the broader
 layering). Per-profile envs aren't consulted here; they're for channel
 tokens, not provider keys.
 """

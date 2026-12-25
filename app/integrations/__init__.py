@@ -1,5 +1,5 @@
 """
-External-service connectors for the cowork_agent subsystem.
+The outside services Space works with, one folder each.
 
 One package per connector — each owns its whole surface and re-exports it from
 its ``__init__``, so callers import the connector, not its internals::

@@ -6,7 +6,7 @@ not a transcript file. We open each profile's state.db read-only
 per tick, query messages we haven't seen, emit events.
 
 A session is enriched only if some project's ``sessionslist.json``
-row references it (written by ``adapters/hermes/sessionslist.py``
+row references it (written by ``app/agents/hermes/sessionslist.py``
 at chat-done time). Sessions hermes owns but no project references
 are skipped — same rule the other sources follow.
 

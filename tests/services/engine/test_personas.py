@@ -1,4 +1,4 @@
-"""Agents a person defines (storm/personas.py), and their two folders in the
+"""Agents a person defines (app/services/presets/personas.py), and their two folders in the
 project-files code: a project's ``.xo/agents/`` and the Space's
 ``~/.quirq/agents/`` under ``SPACE_ID``. Real files in a temp projects root
 and a temp state root."""

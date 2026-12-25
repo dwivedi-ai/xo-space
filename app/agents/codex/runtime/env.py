@@ -1,7 +1,7 @@
 """The env one codex app-server runs with, built from scratch at spawn time
 (storm ch 03 §3.3, ch 16 §1).
 
-Base: the agent-neutral whitelist (``adapters/env_whitelist.py``), plus
+Base: the agent-neutral whitelist (``app/agents/shared/env_whitelist.py``), plus
 ``CODEX_HOME`` (the person's own codex home, so the login and their settings
 are codex's as always), the OpenAI key and gateway variables, every
 ``model_providers.*.env_key`` the person's ``config.toml`` names and every

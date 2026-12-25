@@ -39,7 +39,7 @@ Welcome, in rough order of how much they help:
 
 - **Bug reports with a reproduction.** Even without a fix. See
   [Reporting a bug](#reporting-a-bug).
-- **New runtimes.** Adding a coding agent is designed to be "drop two folders"
+- **New runtimes.** Adding a coding agent is designed to be "drop one folder"
   with zero core edits (below, and DEVELOPING.md §4).
 - **Fixes and small improvements** to the server, the watcher, the installer, and the docs. Anything labelled
   [`good first issue`](https://github.com/quirq-ai/xo-space/labels/good%20first%20issue)
@@ -154,14 +154,11 @@ review, and some by tests.
 1. **The modularity invariant.** Core code never names a specific agent
    (`claude_code`, `codex`, `opencode`, `grok_build`, `openclaw`, `hermes`,
    `antigravity`). Agent-specific
-   code lives in exactly two trees: `app/agents/<name>/`
-   and `app/agents/<name>/`. Everything else
+   code lives in one folder per agent, `app/agents/<name>/`. Everything else
    resolves the active agent from `AGENT_NAME` through one seam,
-   `app/agents/shared/loader.py`. The only sanctioned core
-   literal is the `opencode` safe-boot default in `registry/agent_registry.py`
-   (plus the short frozen allowlist in DEVELOPING.md §6).
+   `app/agents/shared/loader.py`. The two exceptions are named in DEVELOPING.md §6.
 2. **Thin routers, logic in services.** Endpoints in `app/routers/` are HTTP
-   handlers; behaviour lives in `services/`. Routers import services, never
+   handlers; behaviour lives in `app/services/`. Routers import services, never
    the reverse. BFF route modules do no path work at all.
 3. **The project folder is sacred.** Nothing goes into `<XO root>/<project>/`
    that would not survive a `git push`: no transcripts, prompts, credentials.
@@ -184,10 +181,11 @@ review, and some by tests.
 
 ```
 server.py                      what is started; it only runs app/
-app/                           app wiring (main.py), start and stop order (lifespan.py), core/, middleware/, workers/
-app/routers/                       HTTP only — cowork_agent/ (/api/*), auth/, status/, space.py, xo_data.py
-services/cowork_agent/         the broker: engine, adapters/, registry/, connectors/, visualizer/, xo_projects_sync/
-app/agents/<name>/          per-runtime manifest, capabilities, settings, setup.sh
+app/routers/                   HTTP only, one file per subject
+app/services/                  what Space does, one folder per subject; app/workers/ runs some of it in the background
+app/db/ · app/integrations/    the database · other companies' services and XO's server
+app/agents/<name>/             everything about one coding agent; app/agents/shared/ is what agents share
+app/core/ · app/utils/         settings, paths, commands, file primitives · small helpers
 install/ui-build.json          names the xo-coworker build Space serves at / (the UI's source is in that repo)
 install.sh · cowork-api.sh        the two ways to run it from a checkout
 tests/                         xo-space's own unittest suite
@@ -197,11 +195,10 @@ plugins/claude_code/ · plugins/codex/       Claude Code / Codex bundles (shared
 
 DEVELOPING.md §2 has the full, annotated map.
 
-### Adding a runtime ("drop two folders")
+### Adding a runtime ("drop one folder")
 
-No core edits. `app/agents/<name>/manifest.json` + `capabilities.json`, and
-`app/agents/<name>/` with a `runtime/` package that
-implements the runtime contract (`adapters/contract.py`) and a `lifecycle/`
+No core edits: one folder, `app/agents/<name>/`, with `manifest.json`, `capabilities.json`, a `runtime/` package that
+implements the runtime contract (`app/agents/shared/contract.py`) and a `lifecycle/`
 package for install and sign-in. Add only the optional capabilities you need
 (`usage`, `sessions`, `models_status`, …); the rest degrade to empty/501. Boot it with
 `AGENT_NAME=<name>` and run the validation below. Walkthrough: DEVELOPING.md §4.

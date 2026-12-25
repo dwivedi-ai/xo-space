@@ -64,7 +64,7 @@ def inbox_dir() -> Path:
 
 def agents_dir() -> Path:
     """``~/.quirq/agents/``: the Space's agents, ``<name>.md`` in the
-    shape ``storm/personas.py`` reads. A project's ``.xo/agents/<name>.md`` replaces the
+    shape ``app/services/presets/personas.py`` reads. A project's ``.xo/agents/<name>.md`` replaces the
     one here with the same name. Edited through the project-files code under
     its reserved id (``app.services.projects.files.address.SPACE_ID``)."""
     return quirq_state_dir() / "agents"

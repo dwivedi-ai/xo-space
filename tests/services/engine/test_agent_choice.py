@@ -1,5 +1,5 @@
 """The runtime policy and the choice of a new thread's runtime
-(``storm/runtime_policy.py``, mixed-runtime plan step 5)."""
+(``app/services/engine/agent_choice.py``, mixed-runtime plan step 5)."""
 
 from __future__ import annotations
 

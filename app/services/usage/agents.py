@@ -1,6 +1,6 @@
 """The runtimes the usage service reads, found through the adapter loader.
 
-Every runtime's usage lives in its ``adapters/<name>/usage/``; this module is the
+Every runtime's usage lives in its ``app/agents/<name>/usage/``; this module is the
 only place the service looks at one, and it names none. The contract:
 
 ``READ``     how the service reads the runtime's files:

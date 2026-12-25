@@ -1,6 +1,6 @@
 """GET /api/xo-projects — BFF list of user projects.
 
-Sits on top of services/cowork_agent/project_layout helpers. Strips the
+Sits on top of app/core/paths/project_layout helpers. Strips the
 ``path`` field so the frontend never sees absolute filesystem
 locations; merges scaffolded and unscaffolded directories into one
 sorted list (newest first) and marks each entry with ``unscaffolded``

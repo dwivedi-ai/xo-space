@@ -8,7 +8,7 @@ machine slept, is caught up) and by every commit that changes what it
 waits for; nothing polls. It runs on the engine: its clock, its store, its
 commits, and ``Writes.wake``, the one gate every wake takes. It sits above
 the engine because a wake's text is an envelope and a job's fire opens a
-thread, both the chats' work; ``storm/jobs`` starts it.
+thread, both the chats' work; ``app/services/schedules`` starts it.
 
 * **A wake** (``wake_me``) goes to its role's session: the thread's, or the
   chat's coordinator (started if the chat has none, as for a message), in
@@ -16,7 +16,7 @@ thread, both the chats' work; ``storm/jobs`` starts it.
   ``timer:<id>:<slot>``, so it goes off once. ``Writes.wake`` takes a
   replaced coordinator's to its successor, refuses one into a scope the
   founder stopped and lets a pause hold it; the timer records which.
-* **A job** opens its run's thread through ``storm/jobs`` (one thread per
+* **A job** opens its run's thread through ``app/services/schedules`` (one thread per
   job and slot, however often it is handed over), off the loop, and then
   records what came of it; the loop doesn't fire it again meanwhile.
 * **An ``every``** moves on to the slot after the latest one due
@@ -64,7 +64,7 @@ RETRY_S = 10.0
 NO_SESSION = "its thread has no session"
 NO_LIVE = "no live session takes it"
 
-#: Opens a job timer's run for a slot and says what came of it (``storm/jobs``).
+#: Opens a job timer's run for a slot and says what came of it (``app/services/schedules``).
 JobRunner = Callable[[Timer, str], Awaitable[Mapping[str, Any]]]
 #: A process by its pid and start ticks.
 Process = tuple[int, int]

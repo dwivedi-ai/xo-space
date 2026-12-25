@@ -17,7 +17,7 @@ Layout (verified from 7 real rollouts, 2026-07-24):
     ├── config.toml                            per-project trust_level registry
     └── auth.json                              OAuth / API-key creds (may be absent)
 
-Mirrors the ``paths.py`` pattern of ``adapters/antigravity/paths.py:1-62``
+Mirrors the ``paths.py`` pattern of ``app/agents/antigravity/paths.py:1-62``
 (manifest-with-fallback root, path helpers, ``__all__``).
 """
 from __future__ import annotations

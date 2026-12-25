@@ -6,7 +6,7 @@ answer is the CLI's own text. Its permission mode is the request's, any mode
 the runtime offers, ``auto`` by default; ``bypass`` is never built here (no
 preset declares it, ch 01 §3.3). It always mounts Composio as today's chat
 does (§0.108): a marker here, its address filled in when the process starts
-(``storm/composio.py``). With ``comms`` asked for, it also gets the ``plain``
+(``app/services/agent_tools/composio.py``). With ``comms`` asked for, it also gets the ``plain``
 comms tools (ch 12 §3). No system prompt.
 """
 

@@ -112,7 +112,7 @@ class Source:
         :mod:`app.agents.shared.sessions.discovery`); the
         OpenClaw-specific part is the composite-key parse
         (``openclaw:<agent>:<surface>:<8hex>`` — see
-        ``adapters/openclaw/transcript.py:128`` for the same parse)
+        ``app/agents/openclaw/transcript.py:128`` for the same parse)
         and the agent → jsonl path translation.
         """
         if not _OPENCLAW_AGENTS_DIR.is_dir():
@@ -122,7 +122,7 @@ class Source:
             if not isinstance(native, str) or not native:
                 continue
             # Fall back to "main" if the parse fails — matches the
-            # default in adapters/openclaw/transcript.py:128.
+            # default in app/agents/openclaw/transcript.py:128.
             agent = "main"
             if ":" in composite:
                 parts = composite.split(":")

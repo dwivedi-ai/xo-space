@@ -1,6 +1,6 @@
 """What a runtime's reader hands the usage service: the same five records for every runtime.
 
-A runtime's ``adapters/<name>/usage/`` turns its own files into these; the service
+A runtime's ``app/agents/<name>/usage/`` turns its own files into these; the service
 stores them and builds every view from them, so no view knows a runtime's format.
 
 ``session`` is the runtime's own session id. A sub-agent's session (a session another

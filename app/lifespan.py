@@ -156,7 +156,7 @@ async def start_link(running: Running) -> None:
 
 # Composio identity is strictly per-request: the UI carries a session id,
 # and each agent config carries that user's opaque MCP proxy token. There is
-# no process-wide "instance user" to prime. See services/cowork_agent/composio/identity.py.
+# no process-wide "instance user" to prime. See app/integrations/composio/identity.py.
 
 
 async def rclone(running: Running) -> None:

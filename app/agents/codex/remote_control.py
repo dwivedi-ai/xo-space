@@ -1,7 +1,7 @@
 """
 Codex Remote Control lifecycle: start / pair / stop / inspect the codex
 app-server daemon so the ChatGPT app can drive this machine. Codex counterpart
-of ``adapters/claude_code/remote_control.py``, with the same response contract
+of ``app/agents/claude_code/remote_control.py``, with the same response contract
 plus ``pair`` (the ChatGPT app pairs by short-lived code, not by link).
 
 The CLI owns the daemon; this module runs the commands in ``_COMMANDS``

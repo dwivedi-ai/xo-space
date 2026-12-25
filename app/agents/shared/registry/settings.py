@@ -2,7 +2,7 @@
 Environment, paths, and constants for the cowork_agent subsystem.
 
 This module holds only **agent-agnostic** config. Each backend's own
-path/API constants live in its adapter (``adapters/<name>/paths.py``),
+path/API constants live in its adapter (``app/agents/<name>/paths.py``),
 anchored to that backend's manifest; core never builds or re-exports them, so
 no core file names a backend. Code that needs the *active* agent's manifest
 calls ``get_active_agent()`` explicitly.
@@ -17,7 +17,7 @@ from app.core.paths import agent_dir
 load_dotenv()
 
 # Agent-specific path/API constants are NOT defined or re-exported here. Each
-# adapter owns its own under adapters/<name>/paths.py; routing them through core
+# adapter owns its own under app/agents/<name>/paths.py; routing them through core
 # would re-introduce the agent coupling this layout removes. settings.py holds
 # only the agent-agnostic config below.
 

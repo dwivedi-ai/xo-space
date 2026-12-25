@@ -1,7 +1,7 @@
 """The env one agy process runs with, built from scratch at spawn time
 (storm ch 04 §10, ch 16 §1), and where agy keeps its files.
 
-Base: the agent-neutral whitelist (``adapters/env_whitelist.py``), plus
+Base: the agent-neutral whitelist (``app/agents/shared/env_whitelist.py``), plus
 agy's own variables (its sign-in switches and gateway settings). Then what
 every XO session sets: ``AGY_CLI_DISABLE_AUTO_UPDATE=true`` (agy 1.4.10
 honours ``true`` and ignores ``1``, which updated the CLI under a running

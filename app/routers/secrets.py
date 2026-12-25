@@ -1,6 +1,6 @@
 """BFF secrets routes — read & edit with curated shape.
 
-Curated wrapper over services/cowork_agent/agent_env via the
+Curated wrapper over app/core/secrets_file.py via the
 SecretsScope handle in app.services.projects.scopes. Five routes:
 
   GET    /api/secrets                  list with masked previews

@@ -12,7 +12,7 @@ Dispatch (no backend is named here — everything resolves through
   hook returns non-None handles the request.
 
 The per-backend logic (changing a config file, calling a CLI, keeping a project
-record) lives in ``adapters/<name>/agents.py``. So do the fields of a PATCH
+record) lives in ``app/agents/<name>/agents.py``. So do the fields of a PATCH
 that only one backend takes: its ``PatchFields``.
 """
 

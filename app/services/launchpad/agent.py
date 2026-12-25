@@ -1,7 +1,7 @@
 """Ask an agent to deploy: a project thread that prepares the project.
 
 ``POST /api/deploy/{project}/agent`` opens one thread in the project's chat
-the way a job's run does (``storm/jobs/runs.py``): one transaction writes its
+the way a job's run does (``app/services/schedules/runs.py``): one transaction writes its
 root message (the owner's request from the Deploy panel), the thread and its
 session, and its first wake. The wake quotes that message and adds XO's
 brief, built from flow.json and the project's check, as a system note.

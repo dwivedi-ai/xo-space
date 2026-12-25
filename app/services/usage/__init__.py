@@ -1,7 +1,7 @@
 """The usage service: every runtime's usage, read once into telemetry.db, for every view.
 
 How it runs is defined here; where a runtime's usage lives and how it counts is
-defined in that runtime's ``adapters/<name>/usage/`` (see :mod:`.runtimes`), so a
+defined in that runtime's ``app/agents/<name>/usage/`` (see :mod:`.runtimes`), so a
 runtime whose format changes is fixed in its adapter alone.
 
     from app.services import usage as telemetry

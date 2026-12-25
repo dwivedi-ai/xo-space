@@ -150,7 +150,7 @@ Pick the active agent with `AGENT_NAME` (or in Settings). Agents that expose ses
 | **Hermes** | `hermes` | its own gateway | ✅ | Gateway on `:8642`, one per profile. Same as OpenClaw, with its own dashboard |
 | **Antigravity** | `antigravity` | ✅ | ✅ | `agy` CLI subprocess + Google OAuth |
 | **Grok Build** | `grok_build` | ✅ | ✅ | `grok` CLI subprocess |
-| **Your own** | `<name>` | ✅ | ✅ | Drop `app/agents/<name>/` + `app/agents/<name>/` — auto-discovered, no core edits. Guide: [DEVELOPING.md §4](DEVELOPING.md) |
+| **Your own** | `<name>` | ✅ | ✅ | Drop `app/agents/<name>/` — auto-discovered, no core edits. Guide: [DEVELOPING.md §4](DEVELOPING.md) |
 
 ---
 
@@ -165,7 +165,7 @@ Pick the active agent with `AGENT_NAME` (or in Settings). Agents that expose ses
                  │   /api/chat  /api/sessions     │
                  │   /api/files /api/usage  …     │
                  │                                │
-                 │   adapters/<agent>/  ← one per │
+                 │   app/agents/<name>/ ← one per │
                  │   agent, loaded by AGENT_NAME  │
                  └───────────────┬───────────────┘
                                  ▼
@@ -279,7 +279,7 @@ We'd love your help. Found a bug 🐛, want a runtime that isn't here 🧩, or h
 
 - **Start with** [`good first issue`](https://github.com/quirq-ai/xo-space/labels/good%20first%20issue) or [`help wanted`](https://github.com/quirq-ai/xo-space/labels/help%20wanted).
 - **Small fix?** Just open the PR. **Bigger change?** Open an issue first so nobody duplicates the work.
-- **Adding an agent** is designed to be two folders and zero core edits — the best-paved path in the repo.
+- **Adding an agent** is designed to be one folder and zero core edits — the best-paved path in the repo.
 - Branch from and target **`main`**; that is what the installer ships. `development` is the maintainers' staging branch, not a PR target.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the dev setup, the ground rules and the PR checklist. No CLA — contributions are MIT like the rest of the code.

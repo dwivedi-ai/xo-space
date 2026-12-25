@@ -32,7 +32,7 @@ transaction that records each.
 The parts of an item that need a thread or a coordinator (the thread's
 ``needs_approval``, the ``ask`` hop and the coordinator's ``next`` wake, the
 relay when the person pauses a thread, the ``review-answered`` envelope)
-belong to the conversation layer (``storm/chats/conversation.py``), which
+belong to the conversation layer (``app/services/chats/conversation.py``), which
 plugs in as ``Conversation``.
 """
 

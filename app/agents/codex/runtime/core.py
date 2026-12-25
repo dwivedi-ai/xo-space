@@ -1,4 +1,4 @@
-"""The codex runtime: storm's contract (``adapters/contract.py``) on codex's
+"""The codex runtime: storm's contract (``app/agents/shared/contract.py``) on codex's
 app-server (storm ch 03).
 
 Loaded as capability ``runtime``: ``load_capability("runtime",

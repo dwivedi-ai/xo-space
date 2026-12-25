@@ -1,7 +1,7 @@
 """The env one ``claude`` session runs with, built from scratch at spawn
 time (storm ch 02 §2.2, ch 16 §1).
 
-Base: the agent-neutral whitelist (``adapters/env_whitelist.py``), plus
+Base: the agent-neutral whitelist (``app/agents/shared/env_whitelist.py``), plus
 ``CLAUDE_CONFIG_DIR``, the provider-gateway variables and the variables the
 person's own MCP servers reference. Auth: today's function
 (``ClaudeCodeAdapter.apply_auth``), reused unchanged, so a session and the

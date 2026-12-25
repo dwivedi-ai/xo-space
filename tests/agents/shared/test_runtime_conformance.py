@@ -2,7 +2,7 @@
 ``check()`` and feature list say (storm ch 01 §7, ch 06 §2).
 
 The suite finds runtimes through the capability loader
-(``adapters/<agent>/runtime/``), so a runtime joins it by existing. It checks
+(``app/agents/<name>/runtime/``), so a runtime joins it by existing. It checks
 that each runtime's feature list names every contract feature (unsupported
 ones too) and that ``check()`` starts nothing, then drives a session of each
 runtime through its fake CLI, speaking only the contract:

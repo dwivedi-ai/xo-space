@@ -24,7 +24,7 @@ new package listed in ``PROVIDERS``.
 
 The keys are the router's (``keys.py``: ``router.env``, §0.81), read per
 call. Nothing here raises for a provider failure: a failed call is an answer
-with ``error`` set. Used by storm's router (``storm/chats/router.py``).
+with ``error`` set. Used by storm's router (``app/services/chats/messages/routing.py``).
 """
 
 from __future__ import annotations

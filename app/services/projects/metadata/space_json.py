@@ -93,7 +93,7 @@ def _resolve_user_id() -> str:
 
 
 def _capabilities(agent: str) -> list[str]:
-    """Which capability modules ``adapters/<agent>/`` provides."""
+    """Which capability modules ``app/agents/<name>/`` provides."""
     try:
         folder = _ADAPTERS_DIR / agent
         if not folder.is_dir():

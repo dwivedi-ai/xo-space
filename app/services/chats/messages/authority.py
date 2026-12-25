@@ -1,6 +1,6 @@
 """Telling the founder when an agent claimed their authority and XO refused
 it (the plan's W8): a citation of a founder message that isn't one, or XO's
-own message tags in an agent's output (``storm/authority``). Each raises one
+own message tags in an agent's output (``app/services/chats/messages/authority.py``). Each raises one
 ``integrity`` item for the founder, once per turn and reason; no authority
 was granted either way.
 """

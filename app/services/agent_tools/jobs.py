@@ -2,12 +2,12 @@
 
 * ``create_job`` only asks: it opens a ``create_job`` review item with the
   exact title, schedule and prompt in plain words, and no job exists until
-  the person allows it (``storm/jobs`` registers it then). Its project,
+  the person allows it (``app/services/schedules`` registers it then). Its project,
   agent, model and effort are checked first, so the agent hears a mistake
   at once, with what it may choose instead. A title or prompt holding a
   secret is refused: the item is stored redacted (ch 16 §3), so what the
   person reads, allows and registers would differ.
-* ``list_jobs`` reads the agent jobs, which are timers (``storm/jobs``);
+* ``list_jobs`` reads the agent jobs, which are timers (``app/services/schedules``);
   ``cancel_job`` turns one off at once, with no approval (it only narrows
   work), recording who and why, in the call's own transaction.
 

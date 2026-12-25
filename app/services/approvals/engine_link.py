@@ -1,5 +1,5 @@
 """Everything the review queue asks of the engine, in one place (design
-ch 07 §6; the seams of ``storm/engine/ports.py``).
+ch 07 §6; the seams of ``app/services/engine/ports.py``).
 
 The queue is the engine's ``ReviewDesk``: the engine calls ``open``,
 ``park`` and ``withdraw`` inside its own transactions. The other way round,

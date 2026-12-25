@@ -1,4 +1,4 @@
-"""The claude_code runtime: storm's contract (``adapters/contract.py``) on
+"""The claude_code runtime: storm's contract (``app/agents/shared/contract.py``) on
 Claude Code's stream-json control protocol (storm ch 02).
 
 Loaded as capability ``runtime``: ``load_capability("runtime",

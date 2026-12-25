@@ -3,7 +3,7 @@
 
 Event types follow the stream's vocabulary (ch 09 §3): ``session``,
 ``turn.started``, ``turn.finished``, ``turn.stopped``, ``pool``; the
-``run.*`` events are ``storm/runs/records.py``'s. A root turn's durable
+``run.*`` events are ``app/services/engine/session_runs.py``'s. A root turn's durable
 contract events are kept as ``step.*`` events (the history the presenter
 rebuilds blocks from, ch 09 §2); a sub-agent's own steps are not stored
 (ch 14 §2.1).

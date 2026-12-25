@@ -4,7 +4,7 @@
 An agent job is a timer (``records/timers``, with ``job``): ``every`` when
 it repeats, ``at`` when it runs once (with no time: only when run by hand)
 or on a calendar rule (its definition's ``schedule``, ``jobs/schedule``).
-The timer loop (``storm/timers.py``), which ``Jobs`` starts, fires it:
+The timer loop (``app/services/schedules/timers.py``), which ``Jobs`` starts, fires it:
 ``run_fire`` opens the run's thread (``runs.open_run``), and the loop
 records what came of it as the timer's last fire. Command jobs stay in the
 scheduler (``app/services/schedules/commands.py``).

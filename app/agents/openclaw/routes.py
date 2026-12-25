@@ -7,7 +7,7 @@ active agent — the router aggregation resolves the active agent's ``routes``
 module via ``try_load_capability('routes')`` — so they don't leak into
 hermes/claude_code deployments.
 
-Moved out of routers/cowork_agent/misc.py so no core router names a backend.
+Moved out of the core's routes so no core router names a backend.
 """
 
 import json

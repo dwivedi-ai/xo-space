@@ -3,7 +3,7 @@ ch 17 §2.6). Beside the secrets store, persisted outside the install, mode
 0600, written atomically under a lock; never ``secrets.env``, never
 ``os.environ``, never ``/api/secrets/env`` or ``/providers/status``. The env
 whitelist reads this file's key names to keep them from every agent
-(``adapters/env_whitelist.py``), so it stays ``KEY=VALUE`` lines.
+(``app/agents/shared/env_whitelist.py``), so it stays ``KEY=VALUE`` lines.
 
 A provider reads its key here per call, so a key connected or removed takes
 effect from the next routing decision. Nothing here returns a key to a

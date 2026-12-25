@@ -4,7 +4,7 @@ an open card, and a finished try's worktree is removed once its session is
 cold. The engine runs on the fake claude CLI with no process starting
 (``CommsTestCase.boot``), so what a try writes is read from the store.
 
-The agent files (``storm/personas.py``) are patched here: what a try does
+The agent files (``app/services/presets/personas.py``) are patched here: what a try does
 with an agent is pass it to ``start_thread``, which builds the session.
 """
 

@@ -21,7 +21,7 @@ sample-project/
 | `todos.json` | `services/xo_structure.py`, empty | the todos API only (`visualizer/todos_store.py`) | `todos.schema.json` |
 | `peers.json` | `services/xo_structure.py`, empty | the peers API only (`visualizer/peers_store.py`) | `peers.schema.json` |
 
-Schemas live in `services/cowork_agent/visualizer/schema/`. Every store document
+Schemas live in `app/core/storage/schema/`. Every store document
 is stamped with `$schema` and `schema` from birth, so a reader can dispatch on
 the version without guessing.
 

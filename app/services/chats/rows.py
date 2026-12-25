@@ -25,7 +25,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from app.db.repositories import (chat_sessions as chat_sessions_db, chats as chats_db, messages as messages_db,
                                  threads as threads_db)
-# Read under these names by the code and the tests that still build their own SELECT (storm/comms, the engine kit).
+# Read under these names by the code and the tests that still build their own SELECT (app/services/agent_tools, the engine kit).
 from app.db.repositories.chats import CHAT_COLUMNS  # noqa: F401
 from app.db.repositories.messages import (HOP_COLUMNS, MESSAGE_COLUMNS, MESSAGE_SHOWN,  # noqa: F401
                                           in_shown_thread)  # noqa: F401

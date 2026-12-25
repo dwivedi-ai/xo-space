@@ -9,7 +9,7 @@ A file is reached only as ``(chat, att_id)``:
 The chat folder is the projects root for the Workspace and the project's own
 folder otherwise (``chat_folder``). ``.xo/`` is XO's: an agent's write
 there is asked about first (``.xo/**`` is protected); agents read a file
-at the path their envelope names (``storm/review/paths.py`` counts their own
+at the path their envelope names (``app/services/policy/paths.py`` counts their own
 project's attachments as inside their folder, for reads only).
 
 What keeps it from becoming a file-system surface:

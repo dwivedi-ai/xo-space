@@ -7,7 +7,7 @@ Plain chat: ``POST /api/chat/prompt``, ``POST /api/chat/abort`` and
   POST /api/chat/abort    {session_id} → {session_id, stopped, turn_id}
   GET  /api/chat/active   the turns running now, one per session
 
-A prompt is routed from its raw body (``storm/plain.py``) to an agent with a
+A prompt is routed from its raw body (``app/services/chats/plain.py``) to an agent with a
 storm runtime, whose events reach the UI on storm's own streams. An agent
 without one is refused (``501 unsupported``, feature ``chat``): it chats
 through its own gateway. Errors are ``{"detail": {"code", "message"}}``; a
