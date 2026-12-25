@@ -610,6 +610,7 @@ class OneExecutorTests(unittest.TestCase):
        the runner's own files (RUNNER) and in the files listed in MIGRATION_BACKLOG. That
        list may only shrink: converting a file to `utils.commands` means
        removing it here. Adding a new direct call anywhere fails this test.
+       INSTALLER is the one lasting exception, with its reason.
     3. The same for `import subprocess` / `from subprocess import ...`: a regex
        over call sites misses `from subprocess import Popen; Popen(...)`, so the
        import itself is the thing that is fenced.
@@ -631,6 +632,15 @@ class OneExecutorTests(unittest.TestCase):
         "services/cowork_agent/connectors/github/cli_auth.py",
         "services/cowork_agent/connectors/rclone/connector.py",
     }
+    # The installer and the `xo-space` command run before Space's own code and its
+    # packages are there, on the machine's own Python, and `xo-space` must still work
+    # when that code is broken. So they can't import utils.commands. Rule 1 holds here too.
+    INSTALLER = {"install/build.py", "install/command/cli.py", "install/command/processes.py",
+                 "install/command/releases.py", "install/command/service.py", "install/command/settings.py",
+                 "install/command/supervisor.py"}
+    # These two hand over to the `xo-space` of another version: `os.execv` with a path and an
+    # argument list, which starts no shell. Any other form in them still fails rule 1.
+    HANDS_OVER = {"install/command/cli.py", "install/command/setup.py"}
     DIRECT = re.compile(r"subprocess\.(run|Popen|check_output|check_call|call)\(|create_subprocess_exec\(")
     IMPORTS = re.compile(r"^\s*(import subprocess\b|from subprocess import\b)", re.MULTILINE)
     SHELL = re.compile(
@@ -645,17 +655,18 @@ class OneExecutorTests(unittest.TestCase):
             yield rel.as_posix(), (ROOT / rel).read_text(encoding="utf-8", errors="replace")
 
     def test_no_shell_anywhere(self) -> None:
-        offenders = [rel for rel, txt in self._files() if rel not in self.RUNNER and self.SHELL.search(txt)]
+        offenders = [rel for rel, txt in self._files() if rel not in self.RUNNER and self.SHELL.search(
+            txt.replace("os.execv(", "") if rel in self.HANDS_OVER else txt)]
         self.assertEqual(offenders, [], "a shell path was added; build an argv and use utils.commands")
 
     def test_direct_subprocess_calls_only_in_the_runner_or_the_backlog(self) -> None:
         offenders = [rel for rel, txt in self._files()
-                     if rel not in self.RUNNER and rel not in self.MIGRATION_BACKLOG and self.DIRECT.search(txt)]
+                     if rel not in self.RUNNER | self.MIGRATION_BACKLOG | self.INSTALLER and self.DIRECT.search(txt)]
         self.assertEqual(offenders, [], "new code must call utils.commands.run / run_spec, not subprocess directly")
 
     def test_subprocess_is_not_imported_outside_the_runner_or_the_backlog(self) -> None:
         offenders = [rel for rel, txt in self._files()
-                     if rel not in self.RUNNER and rel not in self.MIGRATION_BACKLOG and self.IMPORTS.search(txt)]
+                     if rel not in self.RUNNER | self.MIGRATION_BACKLOG | self.INSTALLER and self.IMPORTS.search(txt)]
         self.assertEqual(offenders, [], "import subprocess only in the runner's own files (or a backlog file)")
 
     def test_backlog_entries_still_need_migrating(self) -> None:
@@ -664,3 +675,10 @@ class OneExecutorTests(unittest.TestCase):
         present = {rel: txt for rel, txt in self._files()}
         stale = sorted(rel for rel in self.MIGRATION_BACKLOG if rel in present and not self.DIRECT.search(present[rel]))
         self.assertEqual(stale, [], "these files are migrated; remove them from MIGRATION_BACKLOG")
+
+    def test_installer_exceptions_still_apply(self) -> None:
+        files = dict(self._files())
+        self.assertEqual(sorted(rel for rel in self.INSTALLER if not self.IMPORTS.search(files.get(rel, ""))), [],
+                         "these no longer use subprocess; remove them from INSTALLER")
+        self.assertEqual(sorted(rel for rel in self.HANDS_OVER if "os.execv(" not in files.get(rel, "")), [],
+                         "these no longer hand over with os.execv; remove them from HANDS_OVER")
