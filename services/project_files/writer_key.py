@@ -1,16 +1,12 @@
-"""The UI writer key: proof that a save came through the coworker UI's proxy.
+"""The UI writer key: proof that a save came through xo-coworker's own server.
 
-Space has no login, and its write guard lets a request with no ``Origin``
-through (that is how CLIs and proxies reach it). The coworker UI's proxy
-(``serve.py``) strips ``Origin`` before forwarding, so a save from the UI
-and one from a script an agent runs would look the same, and the edit log
-would credit the agent's write to the person. The two save routes therefore
-need ``X-XO-UI-Writer``: a key only the proxy sends, after its own
-same-origin check, from a file in XO's state root, which agents' tools treat
-as private (reading it is asked about even in auto mode). The key proves the
-save went through the proxy, not that the person made it: a local process
-that sends the page's ``Origin`` and ``Sec-Fetch-Site`` itself gets it added
-too.
+Saving, deleting and deploying are for the person, so those routes ask for
+proof (``routers/cowork_agent/bff/ui_writer.py``): the request comes from a page
+Space served itself, or it carries ``X-XO-UI-Writer``. xo-coworker's server
+(``serve.py``), where one still runs in front of Space, sends that header after
+its own same-origin check, from a file in XO's state root, which agents' tools
+treat as private (reading it is asked about even in auto mode). The key proves
+the save went through that server, not that the person made it.
 
 **The file**: ``${QUIRQ_STATE_ROOT:-$HOME/.quirq}/secrets/ui-writer.key``,
 beside the Space's other credentials; 64 lowercase hex characters and a

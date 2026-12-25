@@ -789,7 +789,7 @@ start_server() {
         mv "${state_root}/quirq.log" "$log_file"
     fi
 
-    printf '\n▶️  Starting Quirq: http://localhost:%s/space/\n\n' "$PORT"
+    printf '\n▶️  Starting Quirq: http://localhost:%s/\n\n' "$PORT"
     printf '    Logs:  %s\n' "$log_file"
     printf '    Press Ctrl-C to stop.\n\n'
     print_restart_hint
@@ -881,6 +881,11 @@ main() {
 
     mkdir -p "$projects_root"
     prepare_state_root "$anchor_dir" "$state_root"
+
+    # The pages Space serves (install/ui-build.json names the build). Space runs
+    # without them and fetches them at its next start, so this never stops it.
+    QUIRQ_STATE_ROOT="$state_root" "$VENV_PYTHON" -m services.ui_build install ||
+        printf "The UI wasn't installed; Space fetches it when it starts.\n"
 
     printf '\nQuirq source: %s (%s)\nXO projects: %s\nQuirq state: %s\n' \
         "$REPO_DIR" "$source_label" "$projects_root" "$state_root"

@@ -17,8 +17,7 @@ import shutil
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 # Reads no environment at import, so it is safe before the dotenv load below.
@@ -451,7 +450,10 @@ async def lifespan(app: FastAPI):
         from services.project_files import writer_key
         writer_key.ensure()
     except Exception as exc:
-        print(f"⚠️ UI writer key not made (saving project files is refused until it is): {exc}")
+        print(f"⚠️ UI writer key not made (a UI served by xo-coworker's own server can't save until it is): {exc}")
+
+    # The pages: say which build is served, and fetch the named one if it's missing.
+    ui.start()
 
     # Bootstrap the agent runtime (OpenClaw, etc.) before serving traffic.
     # Done synchronously so the API doesn't accept requests until the
@@ -908,6 +910,8 @@ _CORS_ORIGINS = [
 # from another site; the CORS allow list names the other sites trusted to write.
 # Added before CORS so it runs inside it and a refusal still carries CORS headers.
 from routers.browser_guard import add_browser_write_guard, add_forwarding_middleware
+from routers.page_guard import add_page_guard
+add_page_guard(app)     # inside the write guard: what else a web page may not ask
 add_browser_write_guard(app, _CORS_ORIGINS)
 
 app.add_middleware(
@@ -942,35 +946,15 @@ app.include_router(telemetry_sources_router)
 from routers.advisory import router as advisory_router
 app.include_router(advisory_router)
 
-# Space: local workspace knowledge graph (static UI + server control widget).
-from routers.space import router as space_router, mount_space
+# Space: server control and set-up status, and the session telemetry file.
+from routers.space import router as space_router
 from routers.xo_data import router as xo_data_router
 app.include_router(space_router)
 app.include_router(xo_data_router)
-mount_space(app)
 
 # =============================================================================
 # Endpoints
 # =============================================================================
-
-@app.get("/")
-async def root(request: Request):
-    """Root endpoint.
-
-    Browsers (``Accept: text/html``) are redirected to the Space UI at
-    ``/space/``; API clients and health checks still receive the JSON status.
-    This lets the workspace root URL land on the UI when the API is proxied at
-    the port root (e.g. a Coder subdomain app whose base is the port itself,
-    not ``/space``); the UI then talks to the API same-origin.
-    """
-    if "text/html" in request.headers.get("accept", ""):
-        # Carry the query string across the redirect (still percent-encoded),
-        # so links like /?project=x land on /space/?project=x.
-        query = request.url.query
-        url = f"/space/?{query}" if query else "/space/"
-        return RedirectResponse(url=url, status_code=307)
-    return {"status": "XO Space API running"}
-
 
 @app.get("/health")
 async def health_check():
@@ -1012,6 +996,11 @@ async def gateway_restart():
         "output": result.output,
         "error": result.stderr if result.returncode != 0 else None
     }
+
+
+# The pages at "/": last, so no file of the UI can hide a route above.
+from routers import ui
+ui.add_ui(app)
 
 
 # =============================================================================
