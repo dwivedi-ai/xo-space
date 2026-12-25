@@ -6,6 +6,7 @@ down in between, the supervisor finds it at the next start and finishes the job 
 from __future__ import annotations
 
 import shutil
+import signal
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -17,7 +18,27 @@ Say = Callable[[str], None]
 
 
 def begin(places: Places, say: Say) -> str:
-    """Start Space in the background and wait until it is healthy; its address. Raises with the reason and the log."""
+    """Start Space in the background and wait until it is healthy; its address. Raises with the reason and the log.
+
+    An update that was cut off earlier is finished by this, or taken back when its version doesn't start."""
+    journal = read_json(places.journal)
+    if not journal:
+        return _start(places, say)
+    supervisor.refuse_older(places)
+    resume(places)
+    try:
+        url = _start(places, say)
+        places.journal.unlink(missing_ok=True)
+        return url
+    except Problem:
+        if not (journal := read_json(places.journal)) or journal["from"] == places.version():
+            raise
+        say(f"The update to {journal['to']} was cut off and doesn't start. Going back to {journal['from']} …")
+        go_back(places, journal)
+        return _start(places, say)
+
+
+def _start(places: Places, say: Say) -> str:
     supervisor.refuse_older(places)
     manager = service.start(places)
     why = health.wait(places, manager.still_there)
@@ -41,11 +62,17 @@ def switch(places: Places, to: str, say: Say, restore: Path | None = None) -> di
 
     Returns {"version", "url"}. Raises ``Problem`` after everything is as it was."""
     before = places.version()
+    if (earlier := read_json(places.journal)) and "restoring" not in earlier \
+            and health.state(places)["state"] == "running":
+        places.journal.unlink()                         # only its last step was cut off: it works
+    elif earlier:
+        raise Problem("An earlier update was cut off. Run xo-space start, which finishes it or goes back, and then "
+                      "try again.")
     now = health.live(places)
     if now.get("foreground"):
         raise Problem("Space runs in a terminal or a container here (xo-space run). Stop it there first, then "
                       "update. In a container, build the image again instead.")
-    was_running = bool(now)
+    was_running = bool(now or health.leftover(places))
     if was_running:
         say("Stopping Space …")
         end(places)
@@ -61,26 +88,29 @@ def switch(places: Places, to: str, say: Say, restore: Path | None = None) -> di
     write_json(places.journal, journal)
     try:
         if restore is not None:
-            database.put_back(places, restore)
+            _restore(places, journal, restore, to)
         releases.use(places, to)
+        write_json(places.journal, journal)
         say(f"Starting {to} …")
-        url = begin(places, say)
+        url = _start(places, say)
         if not was_running:
             end(places)
             url = None
     except BaseException as exc:
+        for kind in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(kind, lambda *_: None)        # from here on it has to finish
         why = str(exc) or type(exc).__name__
         say(f"{to} doesn't work here. Going back to {before} …")
         go_back(places, journal)
-        shutil.rmtree(backup, ignore_errors=True)       # it is the database again
         releases.prune(places)
         write_json(places.own / "last-failed-update.json", {"version": to, "why": why, "at": time.time()})
         if was_running:
             try:
-                begin(places, say)
+                _start(places, say)
             except Problem as second:
                 raise Problem(f"{to} didn't work, and {before} is back in place but doesn't start either.\n{second}\n\n"
                               f"Why {to} didn't work: {why}") from exc
+            shutil.rmtree(backup, ignore_errors=True)   # it is the database again, and that one works
         raise Problem(f"Space is back on {before}, with the database as it was. {to} didn't work: {why}") from exc
     places.journal.unlink(missing_ok=True)
     releases.prune(places)
@@ -93,9 +123,34 @@ def go_back(places: Places, journal: dict[str, Any]) -> None:
     if not service.stop(places):
         raise Problem("The new version doesn't work and couldn't be stopped. Restart the machine: Space then goes "
                       "back by itself.")
-    database.put_back(places, Path(journal["backup"]))
+    _undo(places, journal)
+
+
+def _undo(places: Places, journal: dict[str, Any]) -> None:
+    _restore(places, journal, Path(journal["backup"]), journal["from"])
     releases.use(places, journal["from"])
     places.journal.unlink(missing_ok=True)
+
+
+def _restore(places: Places, journal: dict[str, Any], backup: Path, version: str) -> None:
+    """Put a backup in place, noted down first: cut off in the middle, ``resume`` does it again from the start."""
+    write_json(places.journal, {**journal, "restoring": str(backup), "restoring_for": version})
+    database.put_back(places, backup)
+
+
+def resume(places: Places) -> None:
+    """Before a server starts: finish putting a backup in place if that was cut off. Without this, the wrong
+    version would start on a database that is half there, and take it for its own."""
+    journal = read_json(places.journal)
+    if "restoring" not in journal:
+        return
+    backup, version = Path(journal.pop("restoring")), journal.pop("restoring_for")
+    database.put_back(places, backup, again=True)
+    releases.use(places, version)
+    if version == journal["from"]:
+        places.journal.unlink(missing_ok=True)          # it was on the way back
+    else:
+        write_json(places.journal, journal)
 
 
 # ── called by the supervisor when no command looks after the update any more ──
@@ -112,12 +167,10 @@ def undo_alone(places: Places, say: Say) -> bool:
         return False
     say(f"The update to {journal.get('to')} was cut off and doesn't start. Going back to {journal.get('from')}.")
     try:
-        database.put_back(places, Path(journal["backup"]))
-        releases.use(places, journal["from"])
+        _undo(places, journal)
     except (Problem, OSError, KeyError) as exc:
         say(f"Going back failed: {exc}")
         return False
-    places.journal.unlink(missing_ok=True)
     return True
 
 

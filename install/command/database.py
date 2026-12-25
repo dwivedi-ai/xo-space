@@ -68,8 +68,10 @@ def newest(places: Places, version: str) -> Path | None:
     return found[-1] if found else None
 
 
-def put_back(places: Places, backup: Path) -> None:
-    """Make the backup the database again. The one it replaces is kept beside the backup, not deleted."""
+def put_back(places: Places, backup: Path, again: bool = False) -> None:
+    """Make the backup the database again. The one it replaces is kept beside the backup, not deleted.
+
+    ``again``: an earlier try was cut off somewhere in here, so what it has moved aside already stays there."""
     database, copy = places.database, backup / "xo.db"
     if not about(backup) or (about(backup).get("format") is not None and not copy.exists()):
         raise Problem(f"The backup in {backup} isn't complete.")
@@ -78,14 +80,28 @@ def put_back(places: Places, backup: Path) -> None:
     if copy.exists():
         shutil.copyfile(copy, ready)                    # may fail on a full disk: before anything is moved
         os.chmod(ready, 0o600)
+        _on_disk(ready)
     aside = backup / "replaced"
-    shutil.rmtree(aside, ignore_errors=True)
-    aside.mkdir(mode=0o700)
-    for name in ("xo.db", "xo.db-wal", "xo.db-shm"):
+    if aside.exists() and not again:
+        os.rename(aside, backup / f"replaced-{time.time_ns()}")
+    aside.mkdir(mode=0o700, exist_ok=True)
+    moved = (aside / "xo.db").exists()                  # the database goes last, so then all of it was moved
+    for name in ("xo.db-wal", "xo.db-shm", "xo.db"):
         if (part := database.with_name(name)).exists():
-            shutil.move(part, aside / name)
+            part.unlink() if moved else shutil.move(part, aside / name)
     if copy.exists():
         os.replace(ready, database)
+    _on_disk(aside)
+    _on_disk(database.parent)
+
+
+def _on_disk(path: Path) -> None:
+    """Wait until the file, or a folder's list of files, would survive a power cut."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def prune(places: Places, version: str | None) -> None:

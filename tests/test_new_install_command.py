@@ -22,7 +22,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "install"))
 
-from command import database, processes, releases, service, settings  # noqa: E402
+from command import database, processes, releases, service, settings, uninstall  # noqa: E402
 from command.places import Places, Problem  # noqa: E402
 
 SERVER = '''
@@ -208,7 +208,7 @@ class LifeTests(Case):
         self.assertFalse(os.path.lexists(world.home / ".local/bin/xo-space"))
         self.assertTrue((world.state / "engine" / "xo.db").exists())
         self.assertTrue((world.home / "xo-projects").is_dir())
-        self.assertNotIn("xo-space", (world.home / ".profile").read_text())
+        self.assertFalse((world.home / ".profile").exists())            # setup made it, for its one line
 
         self.fine(world.setup("1.0.0"))
         self.fine(world.xo("uninstall", "--yes", "--delete-data"))
@@ -288,6 +288,51 @@ class LifeTests(Case):
         self.assertEqual((state / "settings" / "space.env").stat().st_mode & 0o777, 0o600)
         self.fine(world.xo("stop"))
 
+    def test_uninstall_leaves_what_is_not_ours(self) -> None:
+        world = self.world
+        self.fine(world.setup("1.0.0", "--no-start"))
+        (world.programs / "mine.txt").write_text("keep")
+        self.fine(world.xo("uninstall", "--yes"))
+        self.assertEqual([p.name for p in world.programs.iterdir()], ["mine.txt"])
+
+    def test_program_and_data_inside_one_another_are_refused(self) -> None:
+        self.world.env["QUIRQ_STATE_ROOT"] = str(self.world.programs / "state")
+        done = self.world.setup()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("can't be inside one another", done.stderr)
+
+    def test_data_that_another_space_uses_is_not_deleted(self) -> None:
+        world = self.world
+        self.fine(world.setup("1.0.0", "--no-start"))
+        lock = processes.Lock(world.state / "run" / "engine.lock")
+        self.assertTrue(lock.take())
+        self.addCleanup(lock.drop)
+        done = world.xo("uninstall", "--yes", "--delete-data")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("Another XO Space", done.stderr)
+        self.assertTrue(world.state.is_dir() and world.programs.is_dir())
+
+    def test_a_restart_goes_on_when_its_terminal_is_closed(self) -> None:
+        world = self.world
+        self.fine(world.setup())
+        before = world.live()
+        typed = subprocess.Popen([str(world.home / ".local/bin/xo-space"), "restart"], env=world.env, cwd=world.root,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
+        gone = processes.wait_for(lambda: processes.started(before["pid"]) is None, 20, 0.01)
+        typed.stdout.close()
+        os.killpg(typed.pid, signal.SIGKILL)
+        typed.wait()
+        self.assertTrue(gone)
+        self.assertTrue(processes.wait_for(lambda: world.status()["state"] == "running", 30))
+        self.assertNotEqual(world.live()["pid"], before["pid"])
+        # The command itself ends a moment later; the temporary folder must not go before that.
+        self.assertTrue(processes.wait_for(lambda: not processes.is_held(world.state / "install/command.lock"), 20))
+
+    def test_a_service_that_finds_space_running_ends_without_an_error(self) -> None:
+        self.fine(self.world.setup())
+        self.fine(self.world.xo("run", "--service"))
+        self.assertEqual(self.world.status()["state"], "running")
+
     def test_a_command_of_someone_else_is_not_replaced(self) -> None:
         script(self.world.home / ".local/bin/xo-space", "#!/bin/sh\necho mine\n")
         done = self.world.setup()
@@ -354,6 +399,60 @@ class UpdateTests(Case):
         self.assertTrue(processes.wait_for(lambda: world.status()["state"] == "running", 30))
         self.assertEqual(world.status()["version"], "1.0.0")
         self.assertFalse(places.journal.exists())
+
+    def test_a_backup_that_was_half_put_back_is_put_back_again(self) -> None:
+        world = self.world
+        self.fine(world.setup())
+        world.say_in_database("mine")
+        self.fine(world.xo("stop"))
+        places = Places(world.programs, world.state)
+        shutil.copytree(world.unpacked("1.1.0"), world.programs / "versions" / "1.1.0")
+        backup = database.back_up(places, "1.0.0")
+        journal = {"from": "1.0.0", "to": "1.1.0", "backup": str(backup), "restoring": str(backup),
+                   "restoring_for": "1.0.0"}
+        for step in ("nothing moved", "database moved away", "backup in place"):
+            for start in (["start"], ["run", "--service"]):
+                with self.subTest(step=step, start=start):
+                    releases.use(places, "1.1.0")
+                    shutil.rmtree(backup / "replaced", ignore_errors=True)
+                    if step != "nothing moved":
+                        (backup / "replaced").mkdir()
+                        shutil.copy(places.database, backup / "replaced" / "xo.db")
+                        places.database.unlink()
+                    if step == "backup in place":
+                        shutil.copy(backup / "xo.db", places.database)
+                    places.journal.write_text(json.dumps(journal))
+                    runs = subprocess.Popen([str(places.launcher()), *start], env=world.env, cwd=world.root,
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+                    self.assertTrue(processes.wait_for(lambda: world.status()["state"] == "running", 30))
+                    self.assertEqual(world.status()["version"], "1.0.0")
+                    self.assertEqual(world.said(), ["mine"])
+                    self.assertFalse(places.journal.exists())
+                    self.assertTrue((backup / "replaced" / "xo.db").exists())
+                    self.fine(world.xo("stop"))
+                    runs.wait(20)
+
+    def test_the_backup_stays_until_the_version_before_runs_again(self) -> None:
+        world = self.world
+        self.fine(world.setup())
+        world.publish("1.1.0", broken=True)
+        old = world.programs / "versions" / "1.0.0" / "app" / "server.py"
+        old.write_text("raise SystemExit(1)\n")
+        done = world.xo("update")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("doesn't start either", done.stderr)
+        self.assertTrue(list((world.state / "install" / "backups").glob("*/xo.db")))
+
+    def test_an_update_after_the_supervisor_was_killed(self) -> None:
+        world = self.world
+        self.fine(world.setup())
+        left = world.live()
+        os.kill(left["pid"], signal.SIGKILL)
+        self.assertTrue(processes.wait_for(lambda: processes.started(left["pid"]) is None, 10))
+        world.publish("1.1.0")
+        self.fine(world.xo("update"))
+        self.assertIsNone(processes.started(left["server_pid"]))
+        self.assertEqual((world.status()["state"], world.status()["version"]), ("running", "1.1.0"))
 
     def test_a_damaged_download_changes_nothing(self) -> None:
         world = self.world
@@ -470,6 +569,24 @@ class PartTests(unittest.TestCase):
             self.assertGreater(settings.pick_port("127.0.0.1", port, exact=False), port)
             with self.assertRaises(Problem):
                 settings.pick_port("127.0.0.1", port, exact=True)
+
+    @unittest.skipUnless(socket.has_ipv6, "needs IPv6")
+    def test_a_port_that_is_busy_on_the_other_localhost(self) -> None:
+        with socket.socket(socket.AF_INET6) as other:
+            try:
+                other.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                other.bind(("::1", 0))
+            except OSError:
+                self.skipTest("this machine has no ::1")
+            other.listen()
+            self.assertFalse(settings.port_free("127.0.0.1", other.getsockname()[1]))
+
+    def test_our_line_leaves_a_profile_as_it_was(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder) / "profile"
+            profile.write_bytes(b"one\r\nexport PATH=x  # added by xo-space\ntw\xff\n")
+            uninstall._clean_profile(str(profile), True)
+            self.assertEqual(profile.read_bytes(), b"one\r\ntw\xff\n")
 
     def test_env_file(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import socket
@@ -90,6 +91,9 @@ def record_shell(places: Places) -> None:
     change(places, path=path, network=network)
 
 
+LOCAL_HOSTS = ("", "0.0.0.0", "::", "127.0.0.1", "::1", "localhost")
+
+
 # ── the server's environment ─────────────────────────────────────────────────
 
 def projects(places: Places) -> str:
@@ -114,6 +118,12 @@ def wanted(places: Places) -> tuple[str, int, bool]:
 
 
 def port_free(host: str, port: int) -> bool:
+    if host in LOCAL_HOSTS:
+        # A program on the other kind of localhost (IPv4 or IPv6) doesn't stop us from having the port, but the
+        # browser may then reach that one.
+        for near in ("127.0.0.1", "::1"):
+            with contextlib.suppress(OSError), socket.create_connection((near, port), timeout=0.5):
+                return False
     try:
         family, kind, proto, _, address = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM,
                                                              flags=socket.AI_PASSIVE)[0]
@@ -140,7 +150,7 @@ def pick_port(host: str, port: int, exact: bool) -> int:
 
 def local_url(host: str, port: int) -> str:
     """The address on this machine."""
-    if host in ("", "0.0.0.0", "::", "127.0.0.1", "::1", "localhost"):
+    if host in LOCAL_HOSTS:
         return f"http://localhost:{port}"
     return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
 

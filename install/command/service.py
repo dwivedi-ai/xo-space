@@ -212,9 +212,11 @@ class Launchd(Service):
         old.unlink(missing_ok=True)
 
     def stop(self) -> None:
-        if (domain := self._loaded()) is not None:
+        # Installed over ssh and signed in at the desktop later, it can be in both.
+        while (domain := self._loaded()) is not None:
             _run("launchctl", "bootout", f"{domain}/{self.label}")
-            processes.wait_for(lambda: self._loaded() is None, STOP_SECONDS)
+            if not processes.wait_for(lambda: self._loaded() != domain, STOP_SECONDS):
+                return
 
     def remove(self) -> None:
         self.stop()

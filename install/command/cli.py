@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -21,8 +23,14 @@ FROM_SERVER = ("HOST", "PORT", "XO_PROJECTS_ROOT", "AI_WORKSPACE_ROOT", "QUIRQ_P
                "XO_SPACE_SUPERVISED")
 
 
-def say(text: str) -> None:
-    print(text, flush=True)
+#: These stop Space and then go on. Typed in a terminal inside Space, that would end them half-way.
+STOP_AND_GO_ON = ("restart", "update", "rollback", "setup", "uninstall")
+
+
+def say(text: str, stream=None) -> None:
+    # Nobody may be there to read it any more: a closed window must not stop an update half-way.
+    with contextlib.suppress(OSError, ValueError):
+        print(text, file=stream or sys.stdout, flush=True)
 
 
 def agree(question: str, default: bool = False, unasked: bool = False) -> bool:
@@ -31,7 +39,7 @@ def agree(question: str, default: bool = False, unasked: bool = False) -> bool:
         return unasked
     try:
         answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
-    except EOFError:
+    except (EOFError, OSError):
         return unasked
     return default if not answer else answer in ("y", "yes")
 
@@ -82,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
     os.umask(os.umask(0o022) | 0o002)           # nothing made here can be written by other users
     try:
         places = find()
+        if args.word in STOP_AND_GO_ON and not os.environ.pop("XO_SPACE_ON_ITS_OWN", None) \
+                and not getattr(args, "check", False) and (health.live(places) or health.leftover(places)):
+            return on_its_own(sys.argv[1:] if argv is None else argv)
         return globals()[f"do_{args.word.replace('-', '_')}"](places, args) or 0
     except Problem as exc:
         print(f"{exc}", file=sys.stderr, flush=True)
@@ -93,9 +104,28 @@ def main(argv: list[str] | None = None) -> int:
         return 130
 
 
+def on_its_own(words: list[str]) -> int:
+    """Do it in a process that goes on when this terminal closes, and wait for it here."""
+    doing = subprocess.Popen([str(OWN_ROOT / "bin" / "xo-space"), *words], start_new_session=True,
+                             env={**os.environ, "XO_SPACE_ON_ITS_OWN": "1"})
+    while True:
+        try:
+            code = doing.wait()
+            return code if code >= 0 else 1
+        except KeyboardInterrupt:
+            with contextlib.suppress(ProcessLookupError):
+                doing.send_signal(signal.SIGINT)        # Ctrl-C reaches only this one
+
+
 def do_run(places: Places, args) -> int:
     one = supervisor.Supervisor(places, foreground=not args.service)
-    code = one.run()
+    try:
+        code = one.run()
+    except supervisor.AlreadyRuns as exc:
+        if not args.service:
+            raise
+        print(f"{exc}", file=sys.stderr, flush=True)
+        return 0                                # a failure would have the service manager try again for ever
     if one.again:                               # it went back to the older version: go on as that one
         launcher = str(places.launcher())
         os.execv(launcher, [launcher, *sys.argv[1:]])
@@ -114,7 +144,14 @@ def do_start(places: Places, args) -> int:
         if now["state"] == "running":
             say(f"XO Space {now['version']} already runs at {now['url']}")
             return 0
-        if now["state"] == "starting":
+        if now["state"] == "starting":          # or too busy to answer: never cut that short
+            say("XO Space is starting already. Waiting for it …")
+            why = health.wait(places)
+            if why is None:
+                say(f"XO Space runs at {health.state(places)['url']}")
+                return 0
+            if now.get("foreground"):
+                raise Problem(f"XO Space runs in a terminal or a container here (xo-space run), but {why}.")
             service.stop(places)
         settings.record_shell(places)
         url = update.begin(places, say)
@@ -216,7 +253,7 @@ def do_open(places: Places, args) -> int:
 
 
 def do_update(places: Places, args) -> int:
-    tell = say if not args.json else lambda text: print(text, file=sys.stderr, flush=True)
+    tell = say if not args.json else lambda text: say(text, sys.stderr)
     if args.check:
         found = update.check(places)
         say(json.dumps(found) if args.json else
