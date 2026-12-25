@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import html
-import json
 import logging
 from typing import Any, Optional
 
@@ -16,6 +15,7 @@ from services.cowork_agent.connectors.composio import client as composio_client
 from services.cowork_agent.connectors.composio import service as composio_service
 from services.cowork_agent.connectors.composio import space_scope
 from services.cowork_agent.connectors.composio.identity import get_composio_user
+from utils.page_script import script_json
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -581,15 +581,14 @@ async def composio_callback(
 
 def _callback_html(payload: dict[str, Any], ok: bool) -> str:
     # Everything interpolated below can originate in a query parameter the
-    # provider redirect controls, so it is untrusted. HTML text is escaped, and
-    # `<` is escaped in the JSON so a payload cannot close the <script> element
-    # it is embedded in (JSON alone does not escape "</script>").
+    # provider redirect controls, so it is untrusted: HTML text is escaped, and
+    # the script's payload goes through script_json.
     title = html.escape("Connected" if ok else "Authorization failed")
     heading = html.escape("You're connected." if ok else "Authorization failed")
     sub = html.escape(
         "You can close this window." if ok else str(payload.get("error", ""))
     )
-    payload_json = json.dumps(payload).replace("<", "\\u003c")
+    payload_json = script_json(payload)
     return f"""<!DOCTYPE html>
 <html><head><title>{title}</title>
 <style>

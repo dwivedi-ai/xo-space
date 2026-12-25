@@ -1,15 +1,16 @@
-"""The Host check on the routes that answer with a project's files.
+"""The Host checks on the routes that answer with a project's files or with
+stored key values.
 
-``routers.browser_guard.read_host_allowed`` decides; this is the FastAPI
-dependency the project-file routes declare, so a route function stays a
-plain function its tests can call directly.
+``routers.browser_guard`` decides (``read_host_allowed``, ``key_read_allowed``);
+these are the FastAPI dependencies the routes declare, so a route function
+stays a plain function its tests can call directly.
 """
 
 from __future__ import annotations
 
 from fastapi import HTTPException, Request
 
-from routers.browser_guard import read_host_allowed
+from routers.browser_guard import key_read_allowed, read_host_allowed
 
 
 def require_read_host(request: Request) -> None:
@@ -20,3 +21,22 @@ def require_read_host(request: Request) -> None:
                        "app URL, or an origin in ALLOWED_ORIGINS. Open Space through one of those, or add your "
                        "hostname's origin to ALLOWED_ORIGINS.",
         })
+
+
+def _refuse_key_read() -> None:
+    raise HTTPException(status_code=403, detail={
+        "code": "host_not_allowed",
+        "message": "Space doesn't give out key values under this address. Open Space as localhost, by its IP address "
+                   "or over https, or add this address to ALLOWED_ORIGINS.",
+    })
+
+
+def require_key_host(request: Request) -> None:
+    if not key_read_allowed(request):
+        _refuse_key_read()
+
+
+def require_key_host_or_coder(request: Request) -> None:
+    """For the one key route XO's own server reads, through Coder's proxy."""
+    if not key_read_allowed(request, behind_coder=True):
+        _refuse_key_read()

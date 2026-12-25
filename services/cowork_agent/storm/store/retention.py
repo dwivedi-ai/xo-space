@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
 import time
@@ -9,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 
+from services.cowork_agent.storm.store import backup
 from services.cowork_agent.storm.store.db import Store, Tx
 from services.cowork_agent.storm.store.lock import EngineLock
 from services.timestamps import iso
@@ -69,6 +71,7 @@ async def prune(store: Store, lock: EngineLock, *, now: float) -> Pruned:
         "done_at < ? LIMIT ?)", (wakes_before, limit)).rowcount)
     # What the batches deleted is overwritten in the store (secure_delete) but still in the write-ahead log.
     await store.empty_wal()
+    await asyncio.to_thread(backup.tidy, store.path, now=now)
     pruned = Pruned(events=events, grants=grants, wakes=wakes)
     log.info("storm retention: pruned %d event(s), %d grant(s) and %d wake(s) in %.1f s", pruned.events,
              pruned.grants, pruned.wakes, time.monotonic() - started)

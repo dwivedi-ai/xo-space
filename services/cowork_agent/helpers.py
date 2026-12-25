@@ -7,6 +7,7 @@ in server dependencies. Anything here is pure-Python and side-effect free
 """
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -202,20 +203,29 @@ def _summarize_auth_profiles(profiles_obj) -> dict[str, dict]:
     return out
 
 
-_SENSITIVE_KEYS = {"botToken", "apiKey", "api_key", "token", "secret", "password"}
+#: Settings whose value is a secret, by the form of the name: ``token`` or
+#: ``authorization`` alone, ``ANTHROPIC_AUTH_TOKEN``, ``api_key``, ``botToken``,
+#: ``signing-secret``, and headers written as one text. ``max_tokens`` is none.
+_SENSITIVE_NAME = re.compile(
+    r"(?i:(?:.*[_.\- ])?(?:token|key|apikey|secret|password|authorization|headers))|.*[a-z0-9](?:Token|Key|Secret|Password)")
 
 
 def _mask_value(v: str) -> str:
-    if len(v) <= 8:
+    """Stars, with the first and last four characters kept once those are at most two fifths of the value."""
+    if len(v) < 20:
         return "****"
     return v[:4] + "*" * (len(v) - 8) + v[-4:]
+
+
+def _is_sensitive(name: object) -> bool:
+    return isinstance(name, str) and _SENSITIVE_NAME.fullmatch(name) is not None
 
 
 def _mask_sensitive(obj: object) -> object:
     """Recursively mask sensitive fields in a JSON-like structure."""
     if isinstance(obj, dict):
         return {
-            k: (_mask_value(v) if isinstance(v, str) and k in _SENSITIVE_KEYS else _mask_sensitive(v))
+            k: (_mask_value(v) if isinstance(v, str) and _is_sensitive(k) else _mask_sensitive(v))
             for k, v in obj.items()
         }
     if isinstance(obj, list):

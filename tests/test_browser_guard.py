@@ -88,7 +88,7 @@ class BrowserWriteGuardTests(unittest.TestCase):
         # CLI, agents and server-side proxies (e.g. another app's backend) send no Origin.
         for method in ("POST", "PUT", "PATCH", "DELETE"):
             with self.subTest(method=method):
-                response = self.client(f"https://{SPACE}", peer="192.0.2.10").request(method, "/api/anything")
+                response = self.client("https://192.0.2.20:5002", peer="192.0.2.10").request(method, "/api/anything")
                 self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.writes, ["POST", "PUT", "PATCH", "DELETE"])
 
@@ -165,6 +165,45 @@ class BrowserWriteGuardTests(unittest.TestCase):
 
 
 REPO = SERVER.parent
+
+
+class HostGuardTests(unittest.TestCase):
+    """The names Space answers under."""
+
+    def client(self, base_url: str):
+        from fastapi.testclient import TestClient
+        from routers.browser_guard import add_browser_write_guard, add_forwarding_middleware
+
+        app = FastAPI()
+
+        @app.get("/anything")
+        async def anything() -> dict:
+            return {}
+
+        add_browser_write_guard(app, ["http://listed.example.com:5002"])
+        add_forwarding_middleware(app)
+
+        async def served(scope, receive, send):         # the port Space itself has, which a test client doesn't say
+            if scope["type"] == "http":
+                scope["server"] = ("127.0.0.1", 5002)
+            await app(scope, receive, send)
+        return TestClient(served, base_url=base_url)
+
+    def test_space_answers_under_its_own_and_its_networks_names(self) -> None:
+        for name in ("localhost:5002", "127.0.0.1:5002", "192.168.1.20:5002", "[::1]:5002", "space.localhost:5002",
+                     "mybox:5002", "mybox.local:5002", "host.docker.internal:5002", "mybox.home.arpa:5002",
+                     "mybox.lan:5002", "mybox.ts.net:5002", "listed.example.com:5002", "space.example.com"):
+            with self.subTest(name=name):
+                self.assertEqual(self.client(f"http://{name}").get("/anything").status_code, 200)
+
+    def test_another_name_is_refused_and_the_answer_says_what_to_do(self) -> None:
+        answer = self.client("http://other.example.com:5002").get("/anything")
+        self.assertEqual(answer.status_code, 403)
+        self.assertIn("ALLOWED_ORIGINS", answer.json()["detail"])
+
+    def test_a_browser_behind_an_https_proxy_gets_in(self) -> None:
+        answer = self.client("https://other.example.com:8443").get("/anything", headers={"Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(answer.status_code, 200)
 
 
 class ListenAddressDefaultTests(unittest.TestCase):

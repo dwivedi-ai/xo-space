@@ -6,15 +6,16 @@ of entries. New frontend code should use the curated ``/api/secrets`` BFF
 routes, which never return plaintext values from list operations.
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+from routers.cowork_agent.bff.read_host import require_key_host_or_coder
 from services.cowork_agent.registry.agent_env import load_env_entries, save_env_entries
 
 router = APIRouter()
 
 
-@router.get("/api/secrets/env")
+@router.get("/api/secrets/env", dependencies=[Depends(require_key_host_or_coder)])
 async def get_env_secrets():
     """Return the active secrets store as a list of key-value entries."""
     try:

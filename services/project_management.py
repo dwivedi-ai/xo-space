@@ -11,8 +11,9 @@ polls and can cancel.
 Removal deletes only this Space's local copy, so it never consults project
 sharing: the swarm membership of the repo is neither checked nor changed, and
 other Spaces keep their own clones. What removal does check is local: the
-folder's safety (worktrees, nested repositories, mounts, symlinks) and the
-local collaborator roster. For a git project it writes the relay's removal
+folder's safety (worktrees, nested repositories, mounts, symlinks). The people
+on the local collaborator roster are listed in the answer and block nothing:
+the roster goes with the folder, and nobody's access anywhere changes. For a git project it writes the relay's removal
 marker first, so the sharing relay does not clone the folder back.
 
 Confirming is enough: XO's own thread worktrees go with the project, whatever
@@ -191,7 +192,7 @@ async def _other_peers(rows: list[dict]) -> list[dict]:
             if result.ok and isinstance(result.data, dict) and isinstance(result.data.get("user_id"), str):
                 own = result.data["user_id"]
         except Exception:
-            pass  # No verified identity means every roster entry remains a blocker.
+            pass  # No verified identity: the person's own entry is listed too.
     return [{"user_id": row["user_id"], "role": row["role"],
              "label": row.get("label") if isinstance(row.get("label"), str) else None}
             for row in rows if not own or row["user_id"] != own]
@@ -208,8 +209,6 @@ async def _inspect(project_id: str, path: Path, project_fd: int, audit: dict | N
         result["peers"] = await _other_peers(rows)
         if has_git:                     # the origin names the removal marker
             result["repo"] = await _origin(path)
-        if result["peers"]:
-            result["blockers"].append({"code": "project_collaborators", "message": "Remove each other collaborator from the local roster before removing this project."})
     except ServiceError as exc:
         result["blockers"].append({"code": exc.code, "message": exc.message})
     result["can_remove"] = not result["blockers"]
