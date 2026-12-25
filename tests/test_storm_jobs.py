@@ -303,6 +303,7 @@ class RunTests(JobsTestCase):
 
     async def test_a_model_the_agent_no_longer_offers_is_dropped_for_the_run_and_said(self) -> None:
         self.kit.scenario(claude.initialize())                             # the model-free models probe
+        await self.kit.engine.runtime(AGENT).describe()                    # another CLI, so asked again
         job = await self.agent_job(model="gpt-9", effort="low")
         record = await self.fire(job["id"])
         ts = record["thread_ts"]
