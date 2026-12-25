@@ -100,6 +100,13 @@ class Places:
     def own(self) -> Path:
         return self.state / "install"
 
+    def keep_private(self) -> None:
+        """Backups and the log hold what the person wrote: other users of this machine can't look in."""
+        for folder in (self.own, self.log.parent):
+            folder.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(OSError):
+                folder.chmod(0o700)
+
     @property
     def settings(self) -> Path:
         return self.own / "settings.json"

@@ -224,11 +224,21 @@ remove_path() {
     fi
 }
 
+# The newer installer (install/) takes over this install's state root where it
+# is. From then on it belongs to the xo-space command, not to this script.
+new_install_uses_state() {
+    [ -f "$STATE_ROOT/install/settings.json" ]
+}
+
 # The state root goes, except secrets/: credentials (secrets.env, token.json)
 # survive an uninstall, so a reinstall finds its connected accounts again.
 remove_state_root() {
     local root="$1"
     local entry
+    if new_install_uses_state; then
+        KEPT+=("settings and data (${root}): the newer install (xo-space) uses them. To remove them: xo-space uninstall --delete-data")
+        return
+    fi
     if [ ! -d "$root/secrets" ]; then
         remove_path "Quirq state root" "$root"
         return
@@ -250,7 +260,9 @@ remove_state_root() {
 stop_server() {
     local port pid cmd
 
-    if [ -n "$REPO_DIR" ] && [ -x "${REPO_DIR}/cowork-api.sh" ] && [ "$DRY_RUN" -eq 0 ]; then
+    # Its stop ends whatever listens on the port, the newer install's server too.
+    if [ -n "$REPO_DIR" ] && [ -x "${REPO_DIR}/cowork-api.sh" ] && [ "$DRY_RUN" -eq 0 ] &&
+        ! new_install_uses_state; then
         (cd "$REPO_DIR" && ./cowork-api.sh stop >/dev/null 2>&1) || true
     fi
 
@@ -260,6 +272,9 @@ stop_server() {
         for pid in $(lsof -ti ":${port}" 2>/dev/null || true); do
             cmd="$(ps -o command= -p "$pid" 2>/dev/null || true)"
             case "$cmd" in
+                *run_space.py*)
+                    KEPT+=("process ${pid} on port ${port}: the newer install's server. To stop it: xo-space stop")
+                    ;;
                 *server.py*|*xo-space*)
                     if [ "$DRY_RUN" -eq 1 ]; then
                         REMOVED+=("server process ${pid} on port ${port} [dry run]")
@@ -416,7 +431,7 @@ main() {
     remove_state_root "$STATE_ROOT"
     remove_path "daemon pid file" "${DAEMON_TMP}/xo-space.pid"
     remove_path "daemon log" "${DAEMON_TMP}/xo-space.log"
-    remove_path "derived telemetry DB (~/.argus)" "${HOME}/.argus"
+    new_install_uses_state || remove_path "derived telemetry DB (~/.argus)" "${HOME}/.argus"
     remove_path "legacy migration state (~/.xo-cowork)" "${HOME}/.xo-cowork"
 
     [ "$PURGE_PROJECTS" -eq 0 ] || purge_projects

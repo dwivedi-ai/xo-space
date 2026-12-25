@@ -28,7 +28,7 @@ def started(pid: int) -> str | None:
             return None
         return None if fields[0] == "Z" else fields[19]
     found = subprocess.run(["ps", "-o", "stat=,lstart=", "-p", str(pid)], capture_output=True, text=True,
-                           env={**os.environ, "LC_ALL": "C"})
+                           env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
     state, _, when = found.stdout.strip().partition(" ")
     return None if found.returncode != 0 or not when or state.startswith("Z") else when.strip()
 
