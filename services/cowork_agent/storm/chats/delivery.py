@@ -35,6 +35,7 @@ import json
 import logging
 from typing import Any, Mapping, Sequence
 
+from app.db.repositories import chat_sessions as chat_sessions_db, chats as chats_db, messages as messages_db
 from services.cowork_agent.storm.chats import ChatRefused, Chats, describe_project, project_folders, router, rows
 from services.cowork_agent.storm.chats import attachments, deletion, envelope, tags
 from services.cowork_agent.storm.comms import calls
@@ -109,10 +110,9 @@ async def _to_thread(chats: Chats, chat: Mapping[str, Any], *, text: str, ts: st
     engine = chats.engine
 
     def known(conn) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None]:
-        row = conn.execute(f"SELECT {rows.MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? AND client_id = ?",
-                           (chat["id"], client_id)).fetchone()
+        row = messages_db.message_of_client(conn, chat["id"], client_id)
         message = rows.message_view(row) if row else None
-        wake = message and conn.execute("SELECT state FROM wakes WHERE id = ?", (_wake_id(message),)).fetchone()
+        wake = message and chat_sessions_db.wake_state(conn, _wake_id(message))
         return rows.get_thread(conn, chat["id"], ts), message, wake[0] if wake else None
     thread, retried, wake_state = await engine.store.read(known)
     if retried is not None:
@@ -168,11 +168,9 @@ async def _to_timeline(chats: Chats, chat: Mapping[str, Any], *, text: str, clie
     engine = chats.engine
 
     def known(conn) -> tuple[dict[str, Any], dict[str, Any] | None, tuple[str, str] | None]:
-        row = conn.execute(f"SELECT {rows.MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? AND client_id = ?",
-                           (chat["id"], client_id)).fetchone()
+        row = messages_db.message_of_client(conn, chat["id"], client_id)
         message = rows.message_view(row) if row else None
-        wake = message and conn.execute("SELECT session_id, state FROM wakes WHERE id = ?",
-                                        (_wake_id(message),)).fetchone()
+        wake = message and chat_sessions_db.wake_session_and_state(conn, _wake_id(message))
         return router.effective(conn, chat["id"]), message, wake
     routing, retried, wake = await engine.store.read(known)
     if retried is not None:
@@ -192,8 +190,7 @@ async def _to_timeline(chats: Chats, chat: Mapping[str, Any], *, text: str, clie
     pending: list[str] = []
 
     def store(w: Writes) -> None:
-        row = w.execute(f"SELECT {rows.MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? AND client_id = ?",
-                        (chat["id"], client_id)).fetchone()
+        row = messages_db.message_of_client(w, chat["id"], client_id)
         if row is not None:                     # an overlapping retry stored it first, and routes it
             stored.update(rows.message_view(row))
             return
@@ -256,10 +253,7 @@ async def recover(chats: Chats) -> None:
     coordinator, with what it had done already (its hops point to it); a
     tagged message's is finished."""
     engine = chats.engine
-    cut = await engine.store.read(lambda conn: conn.execute(
-        "SELECT d.id, d.chat_id, d.decided_by, d.message_id, (SELECT count(*) FROM hops h WHERE h.cause = d.id), "
-        "json_extract(d.route, '$.tagged') FROM router_decisions d WHERE json_extract(d.route, '$.pending') "
-        "ORDER BY d.created_at").fetchall())
+    cut = await engine.store.read(chats_db.pending_router_decisions)
     for decision, chat_id, provider, message_id, hops, tagged in cut:
         try:
             chat = await chats.chat(chat_id)
@@ -286,8 +280,7 @@ async def _forward_tagged(chats: Chats, chat: Mapping[str, Any], message: Mappin
     it from no other. Who has it is read from the hops this ``decision``
     caused, so a restart part-way forwards to the others only."""
     def reached(conn) -> set[str]:
-        return {name for (name,) in conn.execute("SELECT c.project_name FROM hops h JOIN chats c ON c.id = h.chat_id "
-                                                 "WHERE h.cause = ?", (decision,))}
+        return {name for (name,) in messages_db.projects_reached_by(conn, decision)}
     already = await chats.engine.store.read(reached)
     waiting = [name for name in tagged if name not in already]
     results = await asyncio.gather(*(_forward(chats, chat, message, decision, name, tagged) for name in waiting),

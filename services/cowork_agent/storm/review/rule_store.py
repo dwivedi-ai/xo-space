@@ -7,7 +7,8 @@ sentence they saw must be the one the server renders, and the rule keeps the
 tier it may cover. Rules are never written into a CLI's settings. A revoked
 rule stays in the store (every decision is kept) and answers nothing.
 
-Everything here runs inside a store transaction or a store read: plain SQL.
+Everything here runs inside a store transaction or a store read; the SQL is
+in ``app/db/repositories/rules.py``.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import sqlite3
 import uuid
 from typing import Any, Mapping
 
+from app.db.repositories import chats as chats_db, rules as rules_db
 from services.cowork_agent.storm.review.rules import DEFAULT_RULES, Match, Rule, Scope, render_sentence
 from services.cowork_agent.storm.review.tiers import Tier
 from services.errors import ServiceError
@@ -31,8 +33,6 @@ MATCH_KINDS: Mapping[str, frozenset[str]] = {
     "path_glob": frozenset({"read", "search", "list", "edit_file", "create_file", "delete_file"}),
     "host": frozenset({"web_fetch"}), "mcp": frozenset({"mcp"}),
 }
-_COLUMNS = ("id, seq, scope, project_pid, thread_ts, tool, match, effect, sentence, tier, from_item, created_at, "
-            "expires_at, revoked_at, uses")
 
 
 class RuleRefused(ServiceError):
@@ -71,7 +71,7 @@ def project_name(conn: sqlite3.Connection | Any, project_pid: str | None) -> str
     else its pid."""
     if project_pid is None:
         return None
-    row = conn.execute("SELECT project_name FROM chats WHERE project_pid = ?", (project_pid,)).fetchone()
+    row = chats_db.project_name_by_pid(conn, project_pid)
     return (row[0] if row else None) or project_pid
 
 
@@ -96,15 +96,14 @@ def create(w, *, scope: Scope, kind: str, match: Match, effect: str, sentence: s
             "match": match_json(match), "effect": effect, "sentence": sentence, "tier": tier.name.lower(),
             "from_item": from_item, "created_at": w.now, "expires_at": None, "revoked_at": None, "uses": 0}
     seq = w.append("rule.created", {"rule": view}, thread_ts=thread_ts)
-    w.execute("INSERT INTO rules (id, seq, scope, project_pid, thread_ts, tool, match, effect, sentence, tier, "
-              "from_item, client_id, created_at) VALUES (?, ?, ?, ?, ?, ?, json(?), ?, ?, ?, ?, ?, ?)",
-              (rule_id, seq, scope, project_pid, thread_ts, kind, json.dumps(view["match"]), effect, sentence,
-               view["tier"], from_item, client_id, w.now))
+    rules_db.insert_rule(w, rule_id=rule_id, seq=seq, scope=scope, project_pid=project_pid, thread_ts=thread_ts,
+                         tool=kind, match=json.dumps(view["match"]), effect=effect, sentence=sentence,
+                         tier=view["tier"], from_item=from_item, client_id=client_id, created_at=w.now)
     return {**view, "seq": seq}
 
 
 def by_client_id(conn, client_id: str) -> dict[str, Any] | None:
-    row = conn.execute(f"SELECT {_COLUMNS} FROM rules WHERE client_id = ?", (client_id,)).fetchone()
+    row = rules_db.rule_by_client_id(conn, client_id)
     return _view(row) if row else None
 
 
@@ -138,30 +137,28 @@ def revoke(w, rule_id: str) -> dict[str, Any]:
     """Revoke the person's rule, or one of XO's default rules. Revoking
     twice changes nothing."""
     if rule_id in DEFAULT_IDS:
-        if w.execute("INSERT INTO default_rule_revocations (id, revoked_at) VALUES (?, ?) ON CONFLICT (id) "
-                     "DO NOTHING", (rule_id, w.now)).rowcount:
+        if rules_db.revoke_default_rule(w, rule_id, w.now):
             w.append("rule.revoked", {"rule": rule_id, "default": True})
         return default_views(w)[rule_id]
-    row = w.execute(f"SELECT {_COLUMNS} FROM rules WHERE id = ?", (rule_id,)).fetchone()
+    row = rules_db.rule(w, rule_id)
     if row is None:
         raise RuleRefused("rule_not_found", f"There is no rule {rule_id!r}. List them with GET /api/chat/rules.",
                           status=404)
     if row[13] is None:
-        w.execute("UPDATE rules SET revoked_at = ? WHERE id = ?", (w.now, rule_id))
+        rules_db.revoke_rule(w, rule_id, w.now)
         w.append("rule.revoked", {"rule": rule_id, "default": False}, thread_ts=row[4])
-        row = w.execute(f"SELECT {_COLUMNS} FROM rules WHERE id = ?", (rule_id,)).fetchone()
+        row = rules_db.rule(w, rule_id)
     return _view(row)
 
 
 def list_rules(conn, *, after_seq: int, limit: int) -> list[dict[str, Any]]:
     """The person's rules in force, oldest first, paged by seq."""
-    rows = conn.execute(f"SELECT {_COLUMNS} FROM rules WHERE revoked_at IS NULL AND seq > ? ORDER BY seq LIMIT ?",
-                        (after_seq, limit)).fetchall()
+    rows = rules_db.rules_in_force(conn, after_seq=after_seq, limit=limit)
     return [_view(r) for r in rows]
 
 
 def default_views(conn) -> dict[str, dict[str, Any]]:
-    revoked = dict(conn.execute("SELECT id, revoked_at FROM default_rule_revocations").fetchall())
+    revoked = dict(rules_db.default_rule_revocations(conn))
     return {d.id: {"id": d.id, "sentence": d.sentence, "default": True, "revoked_at": revoked.get(d.id)}
             for d in DEFAULT_RULES}
 
@@ -171,10 +168,7 @@ def for_policy(conn, project_pid: str | None, thread_ts: str | None) -> tuple[tu
     that can apply to it (the workspace's, its project's, and its thread's,
     a thread outside any project included), and the default rules the person
     revoked."""
-    rows = conn.execute("SELECT id, scope, effect, tool, match, sentence, tier, project_pid, thread_ts, from_item, "
-                        "expires_at FROM rules WHERE revoked_at IS NULL AND (scope = 'workspace' OR project_pid = ? "
-                        "OR (scope = 'thread' AND project_pid IS NULL AND thread_ts = ?))",
-                        (project_pid, thread_ts)).fetchall()
+    rows = rules_db.rules_that_apply(conn, project_pid, thread_ts)
     rules = []
     for row in rows:
         try:
@@ -185,7 +179,7 @@ def for_policy(conn, project_pid: str | None, thread_ts: str | None) -> tuple[tu
             if row[2] != "allow":
                 raise
             log.error("storm: allow rule %s can't be read (%s); it is ignored", row[0], exc)
-    revoked = frozenset(r[0] for r in conn.execute("SELECT id FROM default_rule_revocations").fetchall())
+    revoked = frozenset(r[0] for r in rules_db.revoked_default_rules(conn))
     return tuple(rules), revoked
 
 

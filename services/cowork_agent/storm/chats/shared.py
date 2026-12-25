@@ -23,6 +23,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
+from app.db.repositories import chat_sessions as chat_sessions_db, messages as messages_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm import made
 from services.cowork_agent.storm.engine import Engine, Writes
@@ -47,17 +48,13 @@ def describe(chat_id: str, folder: str, entry: Mapping[str, Any]) -> dict[str, A
 
 
 def _turn(w: Writes, session_id: str) -> str | None:
-    row = w.execute("SELECT id FROM turns WHERE session_id = ? AND status = 'running' ORDER BY started_at DESC "
-                    "LIMIT 1", (session_id,)).fetchone()
+    row = chat_sessions_db.latest_running_turn(w, session_id)
     return row[0] if row else None
 
 
 def _last_message(w: Writes, session_id: str, turn_id: str) -> tuple[str, int, str] | None:
     """The session's latest message in this turn: ``(id, seq, extra)``."""
-    return w.execute(
-        "SELECT m.id, m.seq, m.extra FROM messages m JOIN turns t ON t.id = ? WHERE m.author_session_id = ? "
-        "AND m.author_kind = 'agent' AND m.created_at >= t.started_at ORDER BY m.seq DESC LIMIT 1",
-        (turn_id, session_id)).fetchone()
+    return messages_db.last_in_turn(w, session_id, turn_id)
 
 
 def _shared_since(w: Writes, session_id: str, turn_id: str,
@@ -65,8 +62,7 @@ def _shared_since(w: Writes, session_id: str, turn_id: str,
     """The files and the links the session shared in the turn after ``after_seq``."""
     files: dict[str, dict[str, Any]] = {}
     links: dict[str, dict[str, Any]] = {}
-    for (data,) in w.execute("SELECT data FROM events WHERE type = 'share' AND session_id = ? AND turn_id = ? "
-                             "AND seq > ? ORDER BY seq", (session_id, turn_id, after_seq)).fetchall():
+    for (data,) in chat_sessions_db.shares_since(w, session_id, turn_id, after_seq):
         data = json.loads(data)
         for f in data.get("files") or []:
             files[f.get("made_id") or f["path"]] = f        # shared twice: the latest description
@@ -105,8 +101,8 @@ def attach_late(w: Writes, session_id: str, turn_id: str) -> str | None:
     if links:
         extra["links"] = list({**{x["url"]: x for x in extra.get("links") or []},
                                **{x["url"]: dict(x) for x in links}}.values())
-    w.execute("UPDATE messages SET extra = json(?) WHERE id = ?", (json.dumps(extra), message_id))
-    chat_id, thread_ts = w.execute("SELECT chat_id, thread_ts FROM messages WHERE id = ?", (message_id,)).fetchone()
+    messages_db.set_extra(w, message_id, json.dumps(extra))
+    chat_id, thread_ts = messages_db.place_of(w, message_id)
     w.append("message.updated", {"id": message_id, "chat_id": chat_id, "thread_ts": thread_ts, "extra": extra},
              chat_id=chat_id, thread_ts=thread_ts, session_id=session_id)
     return message_id
@@ -142,8 +138,7 @@ class LateShares:
 
     async def _attach(self, session_id: str, turn_id: str) -> None:
         def write(w: Writes) -> None:
-            if w.execute("SELECT 1 FROM events WHERE type = 'share' AND turn_id = ? LIMIT 1",
-                         (turn_id,)).fetchone():
+            if chat_sessions_db.turn_shared(w, turn_id):
                 attach_late(w, session_id, turn_id)
         await self.engine.write(write)
 

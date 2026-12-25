@@ -49,6 +49,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
+from app.db.repositories import chats as chats_db
 from services.cowork_agent import project_layout
 from services.cowork_agent.storm.engine.model import IMAGE_INPUT_MAX_BYTES
 from services.errors import ServiceError
@@ -560,7 +561,7 @@ async def sweep_all(chats: Any) -> int:
 
     listed = await chats.engine.store.read(lambda conn: [
         (rows.chat_view(r), rows.attachment_ids(conn, r[0]))
-        for r in conn.execute(f"SELECT {rows.CHAT_COLUMNS} FROM chats WHERE retired_at IS NULL").fetchall()])
+        for r in chats_db.current(conn)])
     removed = 0
     for chat, named in listed:
         try:

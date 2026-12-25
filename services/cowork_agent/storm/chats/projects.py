@@ -19,6 +19,7 @@ import asyncio
 import logging
 from typing import Any, Mapping
 
+from app.db.repositories import chats as chats_db
 from services.cowork_agent import project_layout
 from services.cowork_agent.storm.chats import (Chats, attachments, envelope, pid_keys, project_folders, project_pid,
                                                requests, router, rows)
@@ -45,12 +46,10 @@ async def sync(chats: Chats) -> list[dict[str, Any]]:
 
     def keys(conn) -> dict[str, str | None]:
         """Each folder's chat key: a copied project never takes its original's chat."""
-        return pid_keys(pids, dict(conn.execute(
-            "SELECT project_pid, project_name FROM chats WHERE kind = 'project'").fetchall()))
+        return pid_keys(pids, dict(chats_db.project_names_by_pid(conn)))
 
     def known(conn) -> list[dict[str, Any]] | None:
-        found = {r[3]: rows.chat_view(r) for r in conn.execute(
-            f"SELECT {rows.CHAT_COLUMNS} FROM chats WHERE kind = 'project' AND retired_at IS NULL").fetchall()}
+        found = {r[3]: rows.chat_view(r) for r in chats_db.live_project_chats(conn)}
         key = keys(conn)
         if not router.read_setting(conn, KNOWN_KEY, False) or any(
                 n not in found or found[n]["project_pid"] != (key[n] or n) for n in names):
