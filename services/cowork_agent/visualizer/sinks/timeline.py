@@ -9,13 +9,11 @@ from typing import Iterable, Optional
 
 from services.cowork_agent.visualizer.atomic_write import append_jsonl
 from services.cowork_agent.visualizer.ingest.events import (
-    WORKITEM_ACTIONS,
     Event,
     FileTouched,
     SessionFirstSeen,
     TaskCreated,
     TaskStatusChanged,
-    WorkitemEvent,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,45 +77,7 @@ def _emit_event(ev: Event) -> Optional[dict]:
             "type": "file.created" if ev.created else "file.edited",
             "path": ev.relative_path,
         }
-    if isinstance(ev, WorkitemEvent):
-        return _emit_workitem(ev)
     return None
-
-
-def _emit_workitem(ev: WorkitemEvent) -> Optional[dict]:
-    """Render one ``workitem.*`` line, or ``None`` if it must not exist."""
-    if ev.action not in WORKITEM_ACTIONS or not ev.workitem_id:
-        logger.warning(
-            "dropping an unrenderable workitem event (action=%r id=%r): the "
-            "timeline schema declares no branch for it",
-            ev.action, ev.workitem_id,
-        )
-        return None
-
-    line: dict = {"ts": ev.ts, "type": f"workitem.{ev.action}"}
-    if ev.native_session_id:
-        line["session_id"] = ev.native_session_id
-    if ev.runtime:
-        line["runtime"] = ev.runtime
-    line["workitem_id"] = ev.workitem_id
-
-    if ev.title is not None:
-        line["title"] = ev.title
-    if ev.kind is not None:
-        line["kind"] = ev.kind
-    if ev.repo and isinstance(ev.number, int):
-        # Nested, because the pair only means anything together: a repo with no
-        # number names no issue, and a number with no repo names somebody
-        # else's.
-        line["issue"] = {"repo": ev.repo, "number": ev.number}
-    if ev.action == "assigned":
-        # Always present, ``null`` included: clearing an assignee is half of
-        # what this event exists to record, and an absent key would be
-        # indistinguishable from an event that forgot to say.
-        line["assignee"] = ev.assignee
-    if ev.action == "closed" and ev.state_reason is not None:
-        line["state_reason"] = ev.state_reason
-    return line
 
 
 def _rotate_if_needed(root: Path) -> None:
@@ -155,8 +115,8 @@ def apply(root: Path, events: Iterable[Event], *, project_id: Optional[str] = No
 
     Given ``project_id`` (the project's folder name), the same lines are also
     appended to the Space timeline, tagged with it, so the Space timeline
-    carries every event a project timeline does: the watcher's, and the todo,
-    workitem and claim events their stores write.
+    carries every event a project timeline does: the watcher's, and the todo
+    events their store writes.
     """
     _rotate_if_needed(root)
 

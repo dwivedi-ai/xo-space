@@ -28,7 +28,6 @@ from routers.cowork_agent.bff._visualizer_models import TimelineEvent
 from services.cowork_agent.connectors import token_store
 from services.cowork_agent.engine import sessions_io
 from services.cowork_agent.registry import agent_env
-from services.cowork_agent.visualizer import workitem_claims
 from services.cowork_agent.visualizer.ingest.jsonl_tail import OffsetStore
 from services.cowork_agent.project_sharing import state as sharing_state
 from services.cowork_agent.visualizer import state as watcher_state
@@ -156,7 +155,6 @@ class MigrationTests(_Sandbox):
 EXAMPLE_PROJECT = "sample-project"
 EXAMPLE_PID = "00000000-0000-4000-8000-000000000000"
 EXAMPLE_SESSION = "11111111-1111-4111-8111-111111111111"
-EXAMPLE_WORKITEM = "22222222-2222-4222-8222-222222222222"
 SCHEMAS = ROOT / "services" / "cowork_agent" / "visualizer" / "schema"
 _TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 #: Keyed by name, so a ``schema`` key would read as an entry.
@@ -302,7 +300,6 @@ class ExampleStoreTests(unittest.TestCase):
 
     def test_project_history(self) -> None:
         runtime = self.root / "projects" / EXAMPLE_PID
-        self.assertIn(EXAMPLE_WORKITEM, workitem_claims.read_claims(workitem_claims.claims_path_for(runtime)))
         index = sessions_io.read_session_index_at(runtime)
         self.assertEqual([row["nativeSessionId"] for row in index.values()], [EXAMPLE_SESSION])
         offsets = self.root / "projects" / "offsets.json"

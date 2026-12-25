@@ -98,8 +98,10 @@ class OldChatsTests(unittest.TestCase):
                 with self.subTest(space=space, chat=chat):
                     self.assertEqual(seen["opened"][chat]["total"], 2)
                     self.assertIn(reply, json.dumps(seen["opened"][chat]["messages"]))
-                    self.assertEqual([m["role"] for m in seen["transcripts"][chat]["messages"]], ["user", "assistant"])
-                    self.assertIn(reply, seen["transcripts"][chat]["messages"][1]["content"])
+                    if chat in seen["listed"]:  # the transcript view covers the Space's own agent only
+                        bubbles = seen["transcripts"][chat]["messages"]
+                        self.assertEqual([m["role"] for m in bubbles], ["user", "assistant"])
+                        self.assertIn(reply, bubbles[1]["content"])
 
 
 class UnknownAgentTests(unittest.TestCase):

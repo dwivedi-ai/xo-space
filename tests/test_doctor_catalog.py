@@ -72,9 +72,10 @@ class LevelPolicyTests(unittest.TestCase):
 
 class LabelTests(unittest.TestCase):
     def test_labels_fill_project_and_toolkit(self) -> None:
-        stats = inventory.spec_for(inventory.STATE, "projects/p/workitems/claims.json")
-        labels = catalog.labels(stats, "projects/abc/workitems/claims.json", lambda key: {"abc": "chromium"}[key])
-        self.assertEqual(catalog.fill(catalog.about(stats).name, labels), "Project chromium's claim list")
+        counts = inventory.spec_for(inventory.STATE, "projects/p/sessions/sessions-augment.json")
+        labels = catalog.labels(counts, "projects/abc/sessions/sessions-augment.json",
+                                lambda key: {"abc": "chromium"}[key])
+        self.assertEqual(catalog.fill(catalog.about(counts).name, labels), "Project chromium's session-counter record")
         conn = inventory.spec_for(inventory.STATE, "connections/gmail/config.json")
         labels = catalog.labels(conn, "connections/gmail/config.json", lambda key: key)
         self.assertEqual(catalog.fill(catalog.about(conn).name, labels), "Gmail's connection settings file")
@@ -97,7 +98,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(rows["Problem"], "Expecting ',' delimiter at line 13 column 9")
 
     def test_schema_evidence_names_found_and_accepted(self) -> None:
-        about = catalog.about(inventory.spec_for(inventory.PROJECT, "workitems.json"))
+        about = catalog.about(inventory.spec_for(inventory.PROJECT, "peers.json"))
         result = ReadResult("schema_unsupported", "older", schema=1)
         rows = {row["label"]: row["value"] for row in catalog.read_evidence(about, result, frozenset({2}), 0.0, {})}
         self.assertEqual(rows["Format version"], "1 (this xo-space reads 2)")

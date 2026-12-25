@@ -177,47 +177,6 @@ class TaskStatusChanged(Event):
     status: str
 
 
-# ── Workitems (workitems-plan §8) ────────────────────────────────────────────
-# Unlike everything above, no workitem event ever comes out of a transcript:
-# ``workitems.json`` and ``claims.json`` have no runtime that writes them, so
-# the stores are the only source and the API is the only way in.
-
-
-#: The workitem lifecycle vocabulary (workitems-plan §8), declared **once**.
-WORKITEM_ACTIONS: frozenset[str] = frozenset(
-    {
-        "created",
-        "adopted",
-        "assigned",
-        "claimed",
-        "released",
-        "closed",
-        "reopened",
-        "deleted",
-    }
-)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class WorkitemEvent(Event):
-    """One workitem lifecycle transition, ``action`` ∈ :data:`WORKITEM_ACTIONS`."""
-
-    # Re-declared with defaults rather than forced on every call site: most
-    # workitem transitions genuinely have neither, and a required field whose
-    # honest value is ``""`` invites a placeholder.
-    native_session_id: str = ""
-    runtime: str = ""
-
-    action: str
-    workitem_id: str
-    title: Optional[str] = None
-    kind: Optional[str] = None
-    repo: Optional[str] = None
-    number: Optional[int] = None
-    assignee: Optional[str] = None
-    state_reason: Optional[str] = None
-
-
 # ── Source-emitted helper, not from the jsonl ────────────────────────────────
 
 

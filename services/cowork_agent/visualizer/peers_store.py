@@ -40,8 +40,7 @@ _OWNS: frozenset[str] = frozenset({"$schema", "schema", "updated_at", "peers"})
 VALID_ROLES: frozenset[str] = frozenset({"owner", "collaborator", "viewer"})
 
 # A label is human text (a display name may carry spaces, accents,
-# punctuation), so only control characters are excluded — the same rule
-# ``workitems_store`` applies to a GitHub label.
+# punctuation), so only control characters are excluded.
 _LABEL_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,200}$")
 
 _ENDPOINT_LIMIT = 2000
@@ -63,13 +62,11 @@ class PeersStoreError(StoreError):
 
 
 def _validate_user_id(value: object) -> str:
-    """The identity check, and the one that must agree with ``assignee``."""
+    """The identity check."""
     if not isinstance(value, str) or not _SAFE_KEY_RE.match(value):
         raise PeersStoreError(
             "invalid_user_id",
-            "user_id must match [A-Za-z0-9_:\\-\\.] (1..200 chars) — the same "
-            "charset a workitem assignee must satisfy, so a listed peer can "
-            "always be assigned work.",
+            "user_id must match [A-Za-z0-9_:\\-\\.] (1..200 chars).",
         )
     return value
 

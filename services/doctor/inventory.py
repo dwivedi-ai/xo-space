@@ -130,7 +130,7 @@ SPECS: tuple[Spec, ...] = (
     _s("projects/offsets.json", READ_POSITION, versions=V1, **_IGN),
     _s("projects/*-offsets.json", READ_POSITION),  # an adapter's own shape; exempt
     _s("projects/timeline*.jsonl", HISTORY),
-    _s("projects/*/workitems/claims.json", LIVE_STATE, versions=V1, optional=True),
+    _s("projects/*/workitems/claims.json", OPAQUE),  # retired; older versions wrote it
     _s("projects/*/sessions/sessions-augment.json", OVERWRITTEN_NEXT,
        schema_file="sessions-augment.schema.json", **_IGN),
     _s("projects/*/sessions/sessionslist.d/*.json", IRREPLACEABLE),  # keyed by session; exempt
@@ -169,7 +169,7 @@ SPECS: tuple[Spec, ...] = (
          schema_newer=IGNORED, schema_older=IGNORED, stamp_optional=True),
     Spec(PROJECT, "todos.json", IRREPLACEABLE, "todos.schema.json",
          schema_newer=REFUSED, schema_older=IGNORED, stamp_optional=True),
-    Spec(PROJECT, "workitems.json", IRREPLACEABLE, "workitems.schema.json", stamp_optional=True),
+    Spec(PROJECT, "workitems.json", OPAQUE),  # retired; older versions wrote it
     Spec(PROJECT, "peers.json", IRREPLACEABLE, "peers.schema.json", stamp_optional=True),
     Spec(PROJECT, "agent.json", IRREPLACEABLE, "agent.schema.json",
          schema_newer=IGNORED, schema_older=IGNORED, stamp_optional=True),

@@ -609,25 +609,6 @@ async def run_graphql(argv: list[str], *, timeout_s: float) -> GhResult:
     return GhResult(True, data=data if isinstance(data, dict) else {}, rate=rate)
 
 
-async def run_rest(argv: list[str], *, timeout_s: float, label: str) -> GhResult:
-    """``gh api <endpoint>`` — a bare JSON object, no ``data`` envelope and no
-    budget in the body. Same failure vocabulary as :func:`run_graphql`."""
-    result = await _run_gh(argv, timeout_s)
-    failed = _spawn_failure(result, timeout_s, label)
-    if failed is not None:
-        return failed
-
-    payload = _parse_json(result.stdout)
-    failed = _exit_failure(result, payload, RateLimit())
-    if failed is not None:
-        return failed
-
-    if not isinstance(payload, dict):
-        return GhResult(False, kind="bad_response",
-                        message=f"`{label}` returned no JSON body.")
-    return GhResult(True, data=payload)
-
-
 def _int(value: Any) -> int | None:
     """A GraphQL Int, or ``None``: a bool is never a count."""
     return value if isinstance(value, int) and not isinstance(value, bool) else None

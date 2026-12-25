@@ -82,10 +82,10 @@ class StampRequiredTests(unittest.TestCase):
             "inbox/inbox.json", "scheduler/jobs.json", "scheduler/state.json", "connections/accounts.json",
             "connections/*/config.json", "connections/*/state.json", "sharing/*.json",
             "settings/onboarding.json", "usage/*.json", "projects/offsets.json",
-            "projects/*/workitems/claims.json", "projects/*/sessions/sessions-augment.json",
+            "projects/*/sessions/sessions-augment.json",
             "cache/heartbeat.json", "cache/sessions/sessions-augment.json",
             "cache/activity/workspace.json", "cache/activity/projects/*.json",
-            "project.json", "todos.json", "workitems.json", "peers.json", "agent.json",
+            "project.json", "todos.json", "peers.json", "agent.json",
         })
         for spec in inventory.SPECS:
             if spec.stamp_optional:
@@ -102,6 +102,11 @@ class StampRequiredTests(unittest.TestCase):
             spec = inventory.spec_for(inventory.STATE, pattern.replace("*", "x").replace("/**", "/a"))
             self.assertFalse(spec.parsed, pattern)
             self.assertEqual(spec.klass, inventory.UNPARSED)
+
+    def test_the_retired_work_item_files_are_known_and_never_opened(self) -> None:
+        for base, rel in ((inventory.PROJECT, "workitems.json"),
+                          (inventory.STATE, "projects/p/workitems/claims.json")):
+            self.assertEqual(inventory.spec_for(base, rel).klass, inventory.UNPARSED)
 
     def test_theme_and_branding_are_known(self) -> None:
         for name in ("settings/theme.json", "settings/branding.json"):
