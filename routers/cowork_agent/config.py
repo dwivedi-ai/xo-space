@@ -7,7 +7,7 @@ ollama, local, openai-subscription) and the per-agent model listing
 and the settings screen.
 
 Provider onboarding recipes now come from the active agent's manifest
-(`config/agents/<agent>.json` → `providers.*`) instead of an inline dict,
+(`config/agents/<agent>/manifest.json` → `providers.*`) instead of an inline dict,
 so adding a provider (or swapping agents) is a config change.
 """
 
@@ -22,10 +22,6 @@ from utils.commands import run
 from services.cowork_agent.registry.agent_registry import get_agent, get_active_agent
 from services.cowork_agent.helpers import _mask_sensitive
 from services.cowork_agent.registry.agent_env import upsert_env_entry
-from services.cowork_agent.registry.agent_settings import (
-    clear_settings_env,
-    merge_settings_env,
-)
 from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.storm import engine as storm_engine
@@ -68,23 +64,6 @@ async def _run_provider_provisioning(provider_id: str, argvs: list[list[str]]) -
         log.write("[chain ok]\n")
 
 
-def _render_settings_env(template: dict, api_key: str) -> dict[str, str]:
-    """Substitute the user's key into a ``settings_env`` recipe template.
-
-    Values are treated as plain strings; the only placeholder is ``{api_key}``
-    (replaced literally, so base URLs with no braces pass through untouched and
-    there's no ``str.format`` brace-escaping to worry about). The rendered dict
-    is written to the agent's config file via ``json.dump``, so the key is JSON-
-    escaped at write time — no injection surface.
-    """
-    rendered: dict[str, str] = {}
-    for key, value in template.items():
-        if not isinstance(value, str):
-            raise ValueError(f"settings_env value for '{key}' must be a string")
-        rendered[key] = value.replace("{api_key}", api_key)
-    return rendered
-
-
 @router.post("/api/config/providers/{provider_id}/key")
 async def save_provider_key(provider_id: str, request: Request):
     """Persist a provider API key and kick off the agent's CLI chain.
@@ -116,7 +95,7 @@ async def save_provider_key(provider_id: str, request: Request):
     settings_env = recipe.get("settings_env")
     if settings_env:
         try:
-            merge_settings_env(get_active_agent().config_file, _render_settings_env(settings_env, api_key))
+            try_load_capability("settings_env").connect(get_active_agent().config_file, settings_env, api_key)
         except Exception as e:  # noqa: BLE001 — surface the real reason to the UI
             return JSONResponse(status_code=500, content={"detail": f"Failed to save key: {e}"})
         return {"ok": True, "provider": provider_id}
@@ -144,9 +123,9 @@ async def disconnect_provider_key(provider_id: str):
     """Remove a settings-env provider's keys from the agent's config file.
 
     Only defined for `settings_env` recipes (gateway-style providers), which
-    write into the agent's JSON config and would otherwise stay active — e.g.
-    an OpenRouter `ANTHROPIC_AUTH_TOKEN` outranks a native Claude login, so a
-    user needs a way to fall back. The legacy `.env` + CLI-verb providers have
+    write into the agent's JSON config and would otherwise stay active: a
+    gateway's token can outrank the CLI's own login, so a user needs a way to
+    fall back. The legacy `.env` + CLI-verb providers have
     no defined teardown, so disconnect isn't offered for them.
     """
     recipe = get_active_agent().providers.get(provider_id)
@@ -164,7 +143,7 @@ async def disconnect_provider_key(provider_id: str):
         )
 
     try:
-        clear_settings_env(get_active_agent().config_file, list(settings_env.keys()))
+        try_load_capability("settings_env").disconnect(get_active_agent().config_file, settings_env)
     except Exception as e:  # noqa: BLE001 — surface the real reason to the UI
         return JSONResponse(status_code=500, content={"detail": f"Failed to disconnect: {e}"})
 
@@ -230,12 +209,12 @@ def get_agent_config(name: str):
     """Unified per-agent config loader the FE Settings → Config tab calls.
 
     Returns ``{agent, config_file, config}`` where ``config`` is the parsed
-    config file (json for openclaw, yaml for hermes) with sensitive values
-    masked. The FE refresh button hits this route — without it both
-    backends 404 and the panel hangs at "Failed to load configuration".
+    config file (json or yaml, by its suffix) with sensitive values
+    masked. The FE refresh button hits this route — without it the
+    panel hangs at "Failed to load configuration".
 
     Dispatch by manifest name so we don't accidentally re-anchor to the
-    active default agent (same rule that protects the hermes-named routes).
+    active default agent.
     """
     try:
         manifest = get_agent(name)
@@ -289,7 +268,7 @@ def get_workspace_config():
     new-project picker keeps working. We also surface each installed
     backend's native home so the frontend's
     ``agentNameForWorkspace(workspaceDirectory)`` lookup can recognize
-    backend-specific paths like ``~/.openclaw/agents/<id>`` and route
+    backend-specific paths under ``~/.<backend>/`` and route
     chats accordingly — without that, every chat falls back to the
     active backend's default agent regardless of which sidebar agent
     the user picked.
@@ -313,7 +292,7 @@ def get_workspace_config():
     roots: dict[str, str] = {default_backend: projects_root}
 
     # Add each installed backend's native home so the frontend can match
-    # backend-specific paths (~/.openclaw/agents/<id>, ~/.hermes/profiles/<name>).
+    # backend-specific paths.
     for name, manifest in _discover_manifests().items():
         # Don't overwrite the active backend's xo-projects entry.
         roots.setdefault(name, str(manifest.home_dir))

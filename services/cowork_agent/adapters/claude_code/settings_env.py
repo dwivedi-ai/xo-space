@@ -113,3 +113,28 @@ def read_settings_env(config_file: Path) -> dict[str, str]:
 
 
 __all__ = ["merge_settings_env", "clear_settings_env", "read_settings_env"]
+
+
+def _render_settings_env(template: dict, api_key: str) -> dict[str, str]:
+    """Substitute the user's key into a ``settings_env`` recipe template.
+
+    Values are treated as plain strings; the only placeholder is ``{api_key}``
+    (replaced literally, so base URLs with no braces pass through untouched and
+    there's no ``str.format`` brace-escaping to worry about). The rendered dict
+    is written to the agent's config file via ``json.dump``, so the key is JSON-
+    escaped at write time — no injection surface.
+    """
+    rendered: dict[str, str] = {}
+    for key, value in template.items():
+        if not isinstance(value, str):
+            raise ValueError(f"settings_env value for '{key}' must be a string")
+        rendered[key] = value.replace("{api_key}", api_key)
+    return rendered
+
+
+def connect(config_file: Path, template: dict, api_key: str) -> None:
+    merge_settings_env(config_file, _render_settings_env(template, api_key))
+
+
+def disconnect(config_file: Path, template: dict) -> None:
+    clear_settings_env(config_file, list(template))
