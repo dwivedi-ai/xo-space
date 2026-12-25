@@ -55,6 +55,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Mapping
 
+from app.db.repositories import sessions as sessions_db, turns as turns_db
 from services.cowork_agent.storm.control import marker
 from services.cowork_agent.storm.records import intents
 from services.cowork_agent.storm.redact import redact
@@ -99,9 +100,7 @@ async def recover(store: Store, lock: EngineLock, *, folders: Path | None = None
     if not lock.held:
         raise RuntimeError("boot recovery runs only under the engine lock")
     cleared, survivors = await _reap_orphans(store)
-    running = await store.read(lambda conn: conn.execute(
-        "SELECT t.id, s.agent FROM turns t JOIN sessions s ON s.id = t.session_id WHERE t.status = 'running'"
-    ).fetchall())
+    running = await store.read(turns_db.running_with_agent)
     spent = await asyncio.to_thread(cut_turns_usage, running, turn_logs or turn_logs_dir())
     settled = await store.write(functools.partial(_settle, spent=spent))
     removed = await asyncio.to_thread(_clear_session_folders, folders or run_dir(), survivors)
@@ -129,8 +128,7 @@ async def _reap_orphans(store: Store) -> tuple[int, list[str | None]]:
     """Stop each registered process that is still running. Returns how many
     rows were cleared, and the session of each row kept because its process
     may have survived (None for a process no session owns)."""
-    rows = await store.read(lambda conn: conn.execute(
-        "SELECT pid, start_ticks, started_at, session_id FROM procs").fetchall())
+    rows = await store.read(sessions_db.registered_procs)
     booted = boot_time()
     belongs = own_work(store)
     gone = await asyncio.gather(*(_gone(pid, ticks, started_at, booted, belongs)
@@ -145,7 +143,7 @@ async def _reap_orphans(store: Store) -> tuple[int, list[str | None]]:
             survivors.append(session_id)
 
     def forget(tx: Tx) -> None:
-        tx.conn.executemany("DELETE FROM procs WHERE pid = ? AND start_ticks = ?", cleared)
+        sessions_db.forget_procs(tx.conn, cleared)
     await store.write(forget)
     return len(cleared), survivors
 
@@ -188,19 +186,17 @@ def cut_turns_usage(running: Iterable[tuple[str, str]], folder: Path) -> dict[st
 def _settle(tx: Tx, spent: Mapping[str, dict] | None = None) -> dict[str, tuple[str, ...]]:
     now = now_iso()
     spent = spent or {}
-    turns = tx.execute("SELECT id, session_id, epoch FROM turns WHERE status = 'running' ORDER BY started_at").fetchall()
+    turns = turns_db.running(tx)
     for turn_id, session_id, epoch in turns:
         usage = spent.get(turn_id)
-        tx.execute("UPDATE turns SET status = 'interrupted', ended_at = ?, stop_reason = 'restart', "
-                   "usage = coalesce(json(?), usage) WHERE id = ?",
-                   (now, json.dumps(usage) if usage is not None else None, turn_id))
+        turns_db.interrupt_by_restart(tx, turn_id, ended_at=now,
+                                      usage=json.dumps(usage) if usage is not None else None)
         tx.append("turn.finished", {"status": "interrupted", "reason": "restart", "usage": usage},
                   session_id=session_id, turn_id=turn_id, epoch=epoch)
     lost = runs.lose(tx, now=now)
 
     requeued: dict[str, list[str]] = {}
-    taken = tx.execute("SELECT turn_id, session_id FROM wakes WHERE state = 'taken' GROUP BY turn_id "
-                       "ORDER BY min(created_at)").fetchall()
+    taken = sessions_db.turns_holding_wakes(tx)
     for turn_id, session_id in taken:
         back, _ = hand_back(tx, turn_id, RESUME_NOTE.format(step=last_step(tx.conn, turn_id), why=RESTARTED),
                             now=now, counts=False)
@@ -209,32 +205,28 @@ def _settle(tx: Tx, spent: Mapping[str, dict] | None = None) -> dict[str, tuple[
     # Held calls died with their process: the review queue parks them when the
     # engine starts (the decision then comes back as a grant and a wake).
     parked: dict[str, list[str]] = {}
-    held = tx.execute("SELECT id, session_id FROM review_items "
-                      "WHERE state = 'open' AND parked = 0 AND native IS NOT NULL ORDER BY created_at").fetchall()
+    held = sessions_db.held_review_items(tx)
     for item_id, session_id in held:
         parked.setdefault(session_id, []).append(item_id)
 
     # Every session that had a process, or work the restart touched: a new
     # epoch fences off anything left of the old process. One with a parked
     # call is `parked` (it waits on the person); the rest are `cold`.
-    sessions = tx.execute("SELECT id, chat_id, thread_ts, status FROM sessions WHERE retired_at IS NULL "
-                          "ORDER BY id").fetchall()
+    sessions = sessions_db.all_not_retired(tx)
     fenced = []
     for session_id, chat_id, thread_ts, status in sessions:
         touched = session_id in requeued or session_id in parked or session_id in lost
         if status in ("cold", "parked") and not touched:
             continue                # no process, nothing touched: already settled
         new_status = "parked" if session_id in parked else "cold"
-        epoch = tx.execute("UPDATE sessions SET status = ?, epoch = epoch + 1, updated_at = ? WHERE id = ? "
-                           "RETURNING epoch", (new_status, now, session_id)).fetchone()[0]
+        epoch = sessions_db.set_status_next_epoch(tx, session_id, new_status, now)[0]
         tx.append("session", {"status": new_status, "reason": "restart",
                               "wakes_requeued": requeued.get(session_id, []), "parked": parked.get(session_id, []),
                               "runs_lost": lost.get(session_id, [])},
                   chat_id=chat_id, session_id=session_id, thread_ts=thread_ts, epoch=epoch)
         fenced.append(session_id)
 
-    rekick = tx.execute("SELECT session_id FROM wakes WHERE state = 'queued' GROUP BY session_id "
-                        "ORDER BY min(created_at)").fetchall()
+    rekick = sessions_db.sessions_with_queued_wakes(tx)
     return {
         "turns_interrupted": tuple(t[0] for t in turns),
         "sessions_fenced": tuple(fenced),
@@ -265,24 +257,20 @@ def hand_back(tx: Tx, turn_id: str, note: str, *, now: str, counts: bool) -> tup
     drops what is queued, so a turn it cut short (a crash or a restart
     before the halt) never hands its input back. A ``wake.dropped`` event
     says so."""
-    session_id, retired = tx.execute("SELECT s.id, s.retired_at IS NOT NULL FROM turns t JOIN sessions s "
-                                     "ON s.id = t.session_id WHERE t.id = ?", (turn_id,)).fetchone() or (None, 0)
+    session_id, retired = sessions_db.turn_owner(tx, turn_id) or (None, 0)
     # A ``now`` that doesn't read as a time can't tell a hold has ended: it keeps holding (as ``Intent.live``).
     at = stamp.timestamp() if (stamp := parse_ts(now)) is not None else -math.inf
     hold = intents.session_run(tx.conn, session_id, at) if session_id and not retired else None
     if retired or (hold is not None and hold.value == "stopped"):
-        gone = [r[0] for r in tx.execute("UPDATE wakes SET state = 'dropped', done_at = ? WHERE turn_id = ? AND "
-                                         "state = 'taken' RETURNING id", (now, turn_id)).fetchall()]
+        gone = [r[0] for r in sessions_db.drop_taken_wakes(tx, turn_id, now)]
         scrub(tx, gone)
         if hold is not None and gone:
             tx.append("wake.dropped", {"ids": gone, "reason": "stopped"}, session_id=session_id)
         return [], []
     requeued, dropped = [], []
-    for wake_id, envelope, redelivery, meta in tx.execute(
-            "SELECT id, envelope, redelivery, meta FROM wakes WHERE turn_id = ? AND state = 'taken' ORDER BY rowid",
-            (turn_id,)).fetchall():
+    for wake_id, envelope, redelivery, meta in sessions_db.taken_wakes(tx, turn_id):
         if counts and redelivery >= MAX_REDELIVERIES:
-            tx.execute("UPDATE wakes SET state = 'dropped', done_at = ? WHERE id = ?", (now, wake_id))
+            sessions_db.drop_wake(tx, wake_id, now)
             scrub(tx, [wake_id])
             dropped.append(wake_id)
             continue
@@ -293,10 +281,8 @@ def hand_back(tx: Tx, turn_id: str, note: str, *, now: str, counts: bool) -> tup
         text = (f"{note}\n\n{body}" if body else note) if noted else body
         # The runs a "now" confirmed (§0.68) were counted for the turn that ended (often with its process):
         # it confirms none of the next turn's, so that interrupt asks again.
-        tx.execute("UPDATE wakes SET state = 'queued', turn_id = NULL, taken_at = NULL, redelivery = redelivery + ?, "
-                   "envelope = ?, meta = json_set(json_remove(meta, '$.confirmed_runs'), '$.resume_note', json(?), "
-                   "'$.handed_back', json('true')) WHERE id = ?",
-                   (1 if counts else 0, text, "true" if noted else "false", wake_id))
+        sessions_db.requeue_wake(tx, wake_id, add_redelivery=1 if counts else 0, envelope=text,
+                                 resume_note="true" if noted else "false")
         requeued.append(wake_id)
     return requeued, dropped
 
@@ -316,9 +302,7 @@ def scrub(tx: Tx, wake_ids: Iterable[str]) -> None:
     empties the write-ahead log once it commits (``Tx.erasing``), where the
     original would otherwise outlive it."""
     ids = list(wake_ids)
-    marks = ", ".join("?" * len(ids))
-    done = tx.execute(f"SELECT id, envelope, json_extract(meta, '$.{KEPT}') FROM wakes WHERE id IN ({marks}) "
-                      "AND state IN ('consumed', 'dropped')", ids).fetchall() if ids else []
+    done = sessions_db.done_wake_texts(tx, ids, KEPT) if ids else []
     changed = []
     for wake_id, envelope, kept in done:
         if kept is None and envelope is None:
@@ -326,7 +310,7 @@ def scrub(tx: Tx, wake_ids: Iterable[str]) -> None:
         clean = kept if kept is not None else redact(envelope)
         if clean != envelope:
             changed.append((clean, wake_id))
-    tx.conn.executemany(f"UPDATE wakes SET envelope = ?, meta = json_remove(meta, '$.{KEPT}') WHERE id = ?", changed)
+    sessions_db.replace_wake_texts(tx.conn, changed, KEPT)
     if changed:
         tx.erasing()
 
@@ -339,8 +323,7 @@ def dropped_message(why: str) -> str:
 
 def last_step(conn: sqlite3.Connection, turn_id: str | None) -> str:
     """The title of the turn's last tool step, or "it started"."""
-    row = conn.execute("SELECT data FROM events WHERE turn_id = ? AND type = 'step.tool' "
-                       "ORDER BY seq DESC LIMIT 1", (turn_id,)).fetchone() if turn_id else None
+    row = turns_db.last_tool_step(conn, turn_id) if turn_id else None
     title = json.loads(row[0]).get("title") if row else None
     return f"“{title}”" if title else "it started"
 

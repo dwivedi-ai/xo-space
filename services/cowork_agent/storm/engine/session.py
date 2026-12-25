@@ -49,6 +49,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Sequence
 
+from app.db.repositories import sessions as sessions_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm import composio, redact
 from services.cowork_agent.storm.authority import EnvelopeScanner
@@ -381,9 +382,8 @@ class LiveSession:
         report = json.dumps(report_rows(self.session.report))
         native, pool = self.native_id, self.pool
         try:
-            await self.write(lambda w: w.execute(
-                "UPDATE sessions SET native_id = ?, report = json(?), recycle_pending = 0, pool = ? WHERE id = ?",
-                (native, report, pool, self.meta.id)), prepare=lambda: self._set(starting=False), reason="attached",
+            await self.write(lambda w: sessions_db.set_attached(
+                w, self.meta.id, native_id=native, report=report, pool=pool), prepare=lambda: self._set(starting=False), reason="attached",
                 data={"native_id": native, "pool": pool,
                       **({"native_input": "possibly_submitted" if self._native_input_possible else "never_submitted"}
                          if spec.persist else {})})
@@ -475,8 +475,7 @@ class LiveSession:
             state, dropped = records.take_wakes(w, wake_ids, turn_id, ended=ended, crash_note=RESUME_NOTE.format(
                 step="it started", why=CRASHED))
             if told_lost:
-                w.execute("UPDATE sessions SET runs_lost_untold = max(0, runs_lost_untold - ?) WHERE id = ?",
-                          (told_lost, self.meta.id))
+                sessions_db.lower_runs_lost_untold(w, self.meta.id, told_lost)
             if dropped:
                 w.append("session", {"status": self.status(), "reason": "input_dropped", "wakes_dropped": dropped,
                                      "error": dropped_message(CRASHED)}, **self.meta.ids.columns(epoch=self.epoch))
@@ -715,9 +714,7 @@ class LiveSession:
         session_id, project_pid, thread_ts = self.meta.id, self.meta.project_pid, self.meta.thread_ts
 
         def read(conn) -> tuple[list, tuple, frozenset[str]]:
-            grants = conn.execute("SELECT id, session_id, tool, input_sha256, expires_at FROM grants "
-                                  "WHERE session_id = ? AND used_at IS NULL AND expires_at > ?",
-                                  (session_id, now)).fetchall()
+            grants = sessions_db.usable_grants(conn, session_id, now)
             return (grants, *rule_store.for_policy(conn, project_pid, thread_ts))
         grants, rules, revoked = await self.engine.store.read(read)
         ctx = PolicyContext(places=places, now=now, rules=rules, revoked_defaults=revoked,
@@ -1232,10 +1229,9 @@ class EngineHost:
         grant, used = verdict.grant_id, verdict.rules_used
 
         def spend(w: Writes) -> bool:
-            if grant and w.execute("UPDATE grants SET used_at = ? WHERE id = ? AND used_at IS NULL",
-                                   (w.now, grant)).rowcount != 1:
+            if grant and sessions_db.spend_grant(w, grant, w.now) != 1:
                 return False
-            w.tx.conn.executemany("UPDATE rules SET uses = uses + 1 WHERE id = ?", [(r,) for r in used])
+            sessions_db.count_rule_uses(w.tx.conn, used)
             return True
         return await self.live.write(spend)
 
@@ -1256,14 +1252,13 @@ class _Launcher:
         handle = await live.engine.spawn(argv, cwd=cwd, env=env, label=label)
         row = (handle.pid, handle.start_ticks or 0, live.meta.id, live.epoch, str(argv[0]), now_iso())
         try:
-            await live.engine.write(lambda w: w.execute("INSERT OR REPLACE INTO procs VALUES (?, ?, ?, ?, ?, ?)", row))
+            await live.engine.write(lambda w: sessions_db.register_proc(w, row))
         except BaseException:
             await handle.terminate(CLOSE_GRACE_S)     # unregistered, it must not run
             # A write cancelled by shutdown may still have committed; with no
             # reaper its row would outlive the process it names.
             with contextlib.suppress(Exception):
-                await live.engine.write(lambda w: w.execute("DELETE FROM procs WHERE pid = ? AND start_ticks = ?",
-                                                            row[:2]))
+                await live.engine.write(lambda w: sessions_db.delete_proc(w, row[:2]))
             raise
         live.pid = handle.pid
         live.engine.advisory.track_process(live.meta.id, handle.pid, handle.start_ticks, agent=live.meta.agent,

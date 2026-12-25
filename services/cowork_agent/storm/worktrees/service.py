@@ -35,6 +35,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable, Sequence
 
+from app.db.repositories import sessions as sessions_db, turns as turns_db, worktrees as worktrees_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm import engine as storm_engine
 from services.cowork_agent.storm.engine import Engine, EngineUnavailable, Wake, Writes
@@ -161,9 +162,7 @@ class Worktrees:
         if ts != meta.thread_ts:
             raise _refused(f"This thread's folder {spec.cwd} belongs to thread {ts}, not {meta.thread_ts}; XO "
                            "won't run it there.")
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT worktree_path, branch, base_commit, worktrees_seen IS NULL FROM threads WHERE chat_id = ? "
-            "AND ts = ?", (meta.chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_to_start(conn, meta.chat_id, ts))
         if row is None:
             raise _refused(f"Thread {ts} has no record in chat {meta.chat_id}, so its worktree can't be checked "
                            "as XO's.")
@@ -185,12 +184,10 @@ class Worktrees:
 
         def record(w: Writes) -> None:
             if changed:
-                w.execute(f"UPDATE threads SET {', '.join(f'{k} = ?' for k in changed)}, updated_at = ? "
-                          "WHERE chat_id = ? AND ts = ?", (*changed.values(), w.now, meta.chat_id, ts))
+                worktrees_db.set_tree(w, meta.chat_id, ts, changed, w.now)
                 w.append("thread", {"ts": ts, **changed}, chat_id=meta.chat_id, thread_ts=ts)
             if seen is not None:
-                w.execute("UPDATE threads SET worktrees_seen = json(?) WHERE chat_id = ? AND ts = ?",
-                          (json.dumps(seen), meta.chat_id, ts))
+                worktrees_db.set_worktrees_seen(w, meta.chat_id, ts, json.dumps(seen))
             if tree.note is not None:       # the tree came back after a removal: the agent is told how
                 w.wake(meta.id, Wake(id=f"worktree:{uuid.uuid4().hex}", text=tree.note, priority="now",
                                      reason="worktree", origin="system"))
@@ -231,9 +228,7 @@ class Worktrees:
             for project, folder in touched:
                 ts = folder[len(trees.TREE_PREFIX):]
                 tail = _like(f"{project}/{XO_DIRNAME}/{WORKTREES_DIRNAME}/{folder}")
-                found += conn.execute(
-                    "SELECT chat_id, ts FROM threads WHERE ts = ? AND deleted_at IS NULL AND worktree_path LIKE ? "
-                    "ESCAPE '\\'", (ts, "%/" + tail)).fetchall()
+                found += worktrees_db.threads_in_tree(conn, ts, "%/" + tail)
             return found
         for chat_id, ts in await self.engine.store.read(read):
             self.tracker.mark(chat_id, ts, settle=FILE_SETTLE_S)
@@ -243,8 +238,7 @@ class Worktrees:
 
     async def _look(self, chat_id: str, ts: str) -> None:
         engine = self._engine()
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT worktree_path FROM threads WHERE chat_id = ? AND ts = ?", (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_path(conn, chat_id, ts))
         where = trees.thread_of(Path(row[0])) if row and row[0] else None
         if where is None:
             return                          # a non-git project: no worktrees to compare
@@ -252,19 +246,15 @@ class Worktrees:
             listed = await trees.cli_worktrees(where[0])
 
             def record(w: Writes) -> None:
-                (seen,) = w.execute("SELECT worktrees_seen FROM threads WHERE chat_id = ? AND ts = ?",
-                                    (chat_id, ts)).fetchone()
+                (seen,) = worktrees_db.worktrees_seen(w, chat_id, ts)
                 new = [p for p in listed if seen is not None and p not in json.loads(seen)]
                 for path in new:
                     w.append("worktree.reported", {"path": path}, chat_id=chat_id, thread_ts=ts)
-                w.execute("UPDATE threads SET worktrees_seen = json(?) WHERE chat_id = ? AND ts = ?",
-                          (json.dumps(listed), chat_id, ts))
+                worktrees_db.set_worktrees_seen(w, chat_id, ts, json.dumps(listed))
                 if new:                     # reported once: the chat's other threads take them as seen
-                    for other, theirs in w.execute(
-                            "SELECT ts, worktrees_seen FROM threads WHERE chat_id = ? AND ts <> ? AND "
-                            "worktrees_seen IS NOT NULL", (chat_id, ts)).fetchall():
-                        w.execute("UPDATE threads SET worktrees_seen = json(?) WHERE chat_id = ? AND ts = ?",
-                                  (json.dumps(sorted({*json.loads(theirs), *new})), chat_id, other))
+                    for other, theirs in worktrees_db.worktrees_seen_by_others(w, chat_id, ts):
+                        worktrees_db.set_worktrees_seen(w, chat_id, other,
+                                                        json.dumps(sorted({*json.loads(theirs), *new})))
             await engine.write(record)
 
     # ── the daily sweep (§5) ─────────────────────────────────────────────
@@ -276,9 +266,7 @@ class Worktrees:
         a tree is touched only when its marker and record agree."""
         engine = self._engine()
         cutoff = iso(engine.clock.time() - GRACE_S)
-        rows = await engine.store.read(lambda conn: conn.execute(
-            "SELECT chat_id, ts, session_id, worktree_path, branch FROM threads WHERE resolved_at IS NOT NULL AND "
-            "resolved_at < ? AND worktree_path IS NOT NULL ORDER BY resolved_at", (cutoff,)).fetchall())
+        rows = await engine.store.read(lambda conn: worktrees_db.trees_resolved_before(conn, cutoff))
         for project, candidates in _by_project(rows).items():
             try:
                 snap = await trees.snapshot(project)
@@ -302,9 +290,8 @@ class Worktrees:
             return
         async with trees.lock_for(path):
             # Read again under the lock: a reply may have reopened the thread meanwhile, its session still cold.
-            row = await engine.store.read(lambda conn: conn.execute(
-                "SELECT session_id, branch FROM threads WHERE chat_id = ? AND ts = ? AND resolved_at IS NOT NULL AND "
-                "resolved_at < ? AND worktree_path = ?", (chat_id, ts, cutoff, str(path))).fetchone())
+            row = await engine.store.read(
+                lambda conn: worktrees_db.tree_resolved_before(conn, chat_id, ts, cutoff, str(path)))
             if row is None:
                 return
             session_id, branch = row
@@ -333,8 +320,7 @@ class Worktrees:
     async def _kept(self, chat_id: str, ts: str, reason: str) -> None:
         """The thread says why its tree stays, once per reason."""
         def record(w: Writes) -> None:
-            last = w.execute("SELECT json_extract(data, '$.reason') FROM events WHERE chat_id = ? AND thread_ts = ? "
-                             "AND type = 'worktree.kept' ORDER BY seq DESC LIMIT 1", (chat_id, ts)).fetchone()
+            last = turns_db.last_worktree_kept_reason(w, chat_id, ts)
             if last is None or last[0] != reason:
                 w.append("worktree.kept", {"reason": reason}, chat_id=chat_id, thread_ts=ts)
         await self._engine().write(record)
@@ -356,22 +342,10 @@ class Worktrees:
         after = _cursor(cursor)
 
         def read(conn) -> tuple[list, list, bool, tuple | None]:
-            rows = conn.execute(
-                f"SELECT {_ROW_COLUMNS} FROM threads t LEFT JOIN sessions s ON s.id = t.session_id "
-                "LEFT JOIN thread_git g ON g.chat_id = t.chat_id AND g.thread_ts = t.ts "
-                "LEFT JOIN chats c ON c.id = t.chat_id "
-                "WHERE t.worktree_path IS NOT NULL AND t.deleted_at IS NULL AND (:chat IS NULL OR t.chat_id = :chat) "
-                "AND (:at IS NULL OR (t.created_at, t.chat_id, t.ts) < (:at, :c, :t)) "
-                "ORDER BY t.created_at DESC, t.chat_id DESC, t.ts DESC LIMIT :n",
-                {"chat": chat, "at": after[0], "c": after[1], "t": after[2],
-                 "n": -1 if limit is None else limit + 1}).fetchall()
+            rows = worktrees_db.tree_rows(conn, chat, after, -1 if limit is None else limit + 1)
             more = limit is not None and len(rows) > limit
             rows = rows[:limit]
-            reported = conn.execute(
-                "SELECT seq, chat_id, thread_ts, json_extract(data, '$.path'), ts FROM events WHERE "
-                "type = 'worktree.reported' AND (:chat IS NULL OR chat_id = :chat) ORDER BY seq DESC",
-                {"chat": chat}
-            ).fetchall() if after[0] is None else []
+            reported = turns_db.worktrees_reported(conn, chat) if after[0] is None else []
             removed = _removed_at(conn, chat)
             return [_stored_row(conn, row, removed) for row in rows], reported, more, rows[-1] if rows else None
         rows, reported, more, last = await engine.store.read(read)
@@ -389,8 +363,7 @@ class Worktrees:
         stored, and answered as its listing row.
         Past ``CHECK_DEADLINE_S``: ``CheckTimeout`` with the last stored row."""
         engine = self._engine()
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT worktree_path, deleted_at FROM threads WHERE chat_id = ? AND ts = ?", (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_path_and_deletion(conn, chat_id, ts))
         if row is None or row[1] is not None:
             raise NotFound("thread_not_found", f"There is no thread {ts} in chat {chat_id}.")
         if not row[0] or trees.thread_of(Path(row[0])) is None:
@@ -404,11 +377,7 @@ class Worktrees:
     async def _stored(self, chat_id: str, ts: str) -> dict[str, Any] | None:
         """One thread's listing row, as stored."""
         def read(conn) -> dict[str, Any] | None:
-            row = conn.execute(
-                f"SELECT {_ROW_COLUMNS} FROM threads t LEFT JOIN sessions s ON s.id = t.session_id "
-                "LEFT JOIN thread_git g ON g.chat_id = t.chat_id AND g.thread_ts = t.ts "
-                "LEFT JOIN chats c ON c.id = t.chat_id "
-                "WHERE t.chat_id = ? AND t.ts = ? AND t.worktree_path IS NOT NULL", (chat_id, ts)).fetchone()
+            row = worktrees_db.tree_row(conn, chat_id, ts)
             return _stored_row(conn, row, _removed_at(conn, chat_id, ts))[1] if row else None
         return await self._engine().store.read(read)
 
@@ -419,9 +388,7 @@ class Worktrees:
         confirmation removes it with ``--force`` and ``branch -D`` and records
         what was lost. A changed tree gets a new confirmation."""
         engine = self._engine()
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT session_id, worktree_path, branch, deleted_at FROM threads WHERE chat_id = ? AND ts = ?",
-            (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_to_remove(conn, chat_id, ts))
         if row is None or row[3] is not None:
             raise NotFound("thread_not_found", f"There is no thread {ts} in chat {chat_id}.")
         session_id, path, branch, _deleted = row
@@ -471,8 +438,7 @@ class Worktrees:
     async def deletion_loss(self, chat_id: str, ts: str) -> trees.Loss | None:
         """What removing the folder would lose, branch kept; None with no tree; 409 ``not_xo_worktree`` if not XO's."""
         engine = self._engine()
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT worktree_path FROM threads WHERE chat_id = ? AND ts = ?", (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_path(conn, chat_id, ts))
         located = _located(chat_id, ts, row[0] if row else None)
         if located is None:
             return None
@@ -487,8 +453,7 @@ class Worktrees:
                                     accept: Callable[[trees.Loss], bool]) -> dict[str, Any] | None:
         """Remove a deleted thread's folder under its lock, never its branch; ``WouldLoseWork`` unless ``accept``."""
         engine = self._engine()
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT worktree_path, branch FROM threads WHERE chat_id = ? AND ts = ?", (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_path_and_branch(conn, chat_id, ts))
         located = _located(chat_id, ts, row[0] if row else None)
         if located is None:
             return None
@@ -521,9 +486,7 @@ class Worktrees:
     async def bring_back(self, chat_id: str, ts: str) -> trees.Tree | None:
         """Recreate a restored thread's tree from its kept branch (or HEAD, new branch); None if it can't be made."""
         engine = self._engine()
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT worktree_path, branch, base_commit FROM threads WHERE chat_id = ? AND ts = ?",
-            (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_to_restore(conn, chat_id, ts))
         located = _located(chat_id, ts, row[0] if row else None)
         if located is None:
             return None
@@ -541,8 +504,7 @@ class Worktrees:
 
         def record(w: Writes) -> None:
             if changed:
-                w.execute(f"UPDATE threads SET {', '.join(f'{k} = ?' for k in changed)}, updated_at = ? "
-                          "WHERE chat_id = ? AND ts = ?", (*changed.values(), w.now, chat_id, ts))
+                worktrees_db.set_tree(w, chat_id, ts, changed, w.now)
                 w.append("thread", {"ts": ts, **changed}, chat_id=chat_id, thread_ts=ts)
             w.append("worktree.restored", {"path": str(tree.path), "branch": tree.branch}, chat_id=chat_id,
                      thread_ts=ts)
@@ -558,8 +520,7 @@ class Worktrees:
         engine = self._engine()
         if (await engine.get_session(session_id))["state"] not in ("cold", "queued") or engine.active([session_id]):
             return False
-        return await engine.store.read(lambda conn: conn.execute(
-            "SELECT 1 FROM procs WHERE session_id = ? LIMIT 1", (session_id,)).fetchone()) is None
+        return not await engine.store.read(lambda conn: sessions_db.session_has_proc(conn, session_id))
 
     async def _cold(self, session_id: str | None) -> bool:
         """No process, no running turn, no held call (ch 07 §2), and no
@@ -570,8 +531,7 @@ class Worktrees:
         engine = self._engine()
         if (await engine.get_session(session_id))["state"] != "cold":
             return False
-        return await engine.store.read(lambda conn: conn.execute(
-            "SELECT 1 FROM procs WHERE session_id = ? LIMIT 1", (session_id,)).fetchone()) is None
+        return not await engine.store.read(lambda conn: sessions_db.session_has_proc(conn, session_id))
 
     async def _before_removal(self, chat_id: str, ts: str, path: Path) -> None:
         for hook in self.before_removal:
@@ -614,7 +574,7 @@ async def _tell_where_once(engine: Engine, meta: Meta, text: str) -> None:
     """Only before the session's first turn: its turns are kept, while a
     consumed wake is pruned after a while (so its row can't say "once")."""
     def ran(conn) -> bool:
-        return conn.execute("SELECT 1 FROM turns WHERE session_id = ? LIMIT 1", (meta.id,)).fetchone() is not None
+        return turns_db.session_has_turn(conn, meta.id)
     if await engine.store.read(ran):
         return
 
@@ -657,18 +617,9 @@ def _check_ours(found: trees.Found, chat_id: str, ts: str) -> None:
                                               "git if you mean to, then try again.", status=409)
 
 
-_ROW_COLUMNS = ("t.chat_id, t.ts, t.session_id, t.worktree_path, t.branch, t.base_commit, t.resolved_at, s.status, "
-                "g.state, g.checked_at, g.pr_checked_at, g.tree_detail, c.retired_at, t.created_at")
-
-
 def _removed_at(conn, chat: str | None, ts: str | None = None) -> dict[tuple[str, str], tuple[str, str | None]]:
-    """``{(chat, ts): (when, by)}`` of the last removal of each thread's tree:
-    one pass over that event type's index (``+`` keeps SQLite off the chat
-    index, which would walk every event of the chat)."""
-    return {(c, t): (when, by) for c, t, when, by in conn.execute(
-        "SELECT chat_id, thread_ts, max(ts), json_extract(data, '$.by') FROM events WHERE type = 'worktree.removed' "
-        "AND (:chat IS NULL OR +chat_id = :chat) AND (:ts IS NULL OR +thread_ts = :ts) GROUP BY chat_id, thread_ts",
-        {"chat": chat, "ts": ts})}
+    """``{(chat, ts): (when, by)}`` of the last removal of each thread's tree."""
+    return {(c, t): (when, by) for c, t, when, by in turns_db.worktrees_removed(conn, chat, ts)}
 
 
 def _stored_row(conn, row: tuple, removed: dict[tuple[str, str], tuple[str, str | None]]

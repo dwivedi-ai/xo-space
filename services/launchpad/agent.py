@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from app.db.repositories import launchpad as launchpad_db
 from services.launchpad import launchpad, runs
 
 TITLE = "Deploy to Launchpad"
@@ -36,16 +37,14 @@ class _Exists(Exception):
 def _open_thread(conn, chat_id: str) -> str | None:
     """The project's latest deploy thread, while it is still open."""
     from services.cowork_agent.storm.chats.rows import get_thread
-    row = conn.execute("SELECT t.ts FROM threads t JOIN messages m ON m.id = t.ts "
-                       "WHERE t.chat_id = ? AND m.client_id LIKE ? ORDER BY m.seq DESC LIMIT 1",
-                       (chat_id, CLIENT_PREFIX + "%")).fetchone()
+    row = launchpad_db.latest_thread_by_client(conn, chat_id, CLIENT_PREFIX + "%")
     if row is None or get_thread(conn, chat_id, row[0])["state"] in FINISHED:
         return None
     return row[0]
 
 
 def _by_client(conn, chat_id: str, key: str) -> str | None:
-    row = conn.execute("SELECT id FROM messages WHERE chat_id = ? AND client_id = ?", (chat_id, key)).fetchone()
+    row = launchpad_db.message_by_client(conn, chat_id, key)
     return row[0] if row else None
 
 

@@ -51,6 +51,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Mapping
 
+from app.db.repositories import jobs as jobs_db
 from services.cowork_agent.storm.chats import ChatRefused, Chats, check_pin, envelope, rows
 from services.cowork_agent.storm.chats.lifecycle import WORKING
 from services.cowork_agent.storm.engine import IntentRefused, Wake, Writes
@@ -139,10 +140,8 @@ def _fired(conn, key: str, chat_id: str) -> tuple[str, str] | None:
     """``(chat, thread)`` the fire ``key`` already opened: its wake's session's,
     wherever it is; else, once the wake is pruned, its root message's in the
     job's chat ``chat_id``."""
-    found = conn.execute("SELECT s.chat_id, s.thread_ts FROM wakes w JOIN sessions s ON s.id = w.session_id "
-                         "WHERE w.id = ?", (key,)).fetchone()
-    return found or conn.execute("SELECT chat_id, id FROM messages WHERE chat_id = ? AND client_id = ?",
-                                 (chat_id, key)).fetchone()
+    found = jobs_db.thread_of_wake(conn, key)
+    return found or jobs_db.message_by_client_id(conn, chat_id, key)
 
 
 def still_working(conn, job_id: str) -> bool:
@@ -150,11 +149,7 @@ def still_working(conn, job_id: str) -> bool:
     docstring says when). Its runs' root messages carry their fire's key."""
     first = wake_id(job_id, "")
     after = first[:-1] + ";"            # ";" follows ":": every key of the job sorts between the two
-    latest = conn.execute(
-        "SELECT t.chat_id, t.ts, s.status, s.retired_at IS NOT NULL, EXISTS (SELECT 1 FROM wakes k WHERE k.session_id = s.id "
-        "AND k.state IN ('queued', 'taken')) FROM sessions s JOIN threads t ON t.chat_id = s.chat_id AND "
-        "t.ts = s.thread_ts JOIN messages m ON m.id = t.ts WHERE s.preset = 'job' AND m.client_id >= ? AND "
-        "m.client_id < ? ORDER BY m.seq DESC LIMIT 1", (first, after)).fetchone()
+    latest = jobs_db.latest_run(conn, first, after)
     if latest is None:
         return False
     chat_id, ts, status, retired, inputs = latest

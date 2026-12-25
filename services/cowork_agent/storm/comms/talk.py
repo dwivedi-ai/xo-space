@@ -24,6 +24,7 @@ import logging
 from pathlib import Path
 from typing import Any, Mapping
 
+from app.db.repositories import agent_tools as agent_tools_db, sessions as sessions_db, turns as turns_db
 from services.cowork_agent.storm import chats as chats_pkg
 from services.cowork_agent.storm.chats import attachments, envelope, requests, rows, shared
 from services.cowork_agent.storm.comms import args as a
@@ -125,9 +126,8 @@ def answered(conn, message: Mapping[str, Any]) -> dict[str, Any] | None:
     the same thread), the proposal a short "yes" or "no" is about."""
     if message.get("reply_to"):
         return rows.get_message(conn, message["reply_to"])
-    row = conn.execute(f"SELECT {rows.MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? AND thread_ts IS ? "
-                       "AND seq < ? ORDER BY seq DESC LIMIT 1",
-                       (message["chat_id"], message["thread_ts"], message["seq"])).fetchone()
+    row = agent_tools_db.message_before(conn, rows.MESSAGE_COLUMNS, message["chat_id"], message["thread_ts"],
+                                        message["seq"])
     prior = rows.message_view(row) if row else None
     return prior if prior is not None and prior["author_kind"] == "agent" else None
 
@@ -173,7 +173,7 @@ def _brief(message: Mapping[str, Any]) -> dict[str, Any]:
 
 def _thread_row(w: Writes, thread: Mapping[str, Any]) -> dict[str, Any]:
     card = rows.latest_card(w, thread["chat_id"], thread["ts"]) or {}
-    agent = w.execute("SELECT agent FROM sessions WHERE id = ?", (thread["session_id"],)).fetchone()
+    agent = sessions_db.agent_row(w, thread["session_id"])
     task = tasks.of_thread(w, thread["chat_id"], thread["ts"])
     return {"thread_id": thread["ts"], "title": thread["title"], "label": thread["label"],
             "state": thread["activity"], "wait_reason": thread["wait_reason"],
@@ -205,18 +205,16 @@ def _handoff(w: Writes, session_id: str, hop_id: str, text: str, reason: str, im
 
 def _running_turn(conn, session_id: str) -> dict[str, Any] | None:
     """The session's running turn: its id, what started it and when."""
-    row = conn.execute("SELECT id, origin, started_at FROM turns WHERE session_id = ? AND status = 'running' "
-                       "ORDER BY started_at DESC LIMIT 1", (session_id,)).fetchone()
+    row = turns_db.latest_running_row(conn, session_id)
     return dict(zip(("id", "origin", "started_at"), row)) if row else None
 
 
 def _receipt(w: Writes, wake_id: str, *, steers: bool = False) -> str:
     """A hop's ``receipt`` beside ``delivered``: what became of its wake, as its receiver takes it."""
-    row = w.execute("SELECT session_id, json_extract(meta, '$.delivery') FROM wakes WHERE id = ?",
-                    (wake_id,)).fetchone()
+    row = sessions_db.wake_delivery(w, wake_id)
     session_id, delivery = row
     hold = intents.session_run(w, session_id, parse_ts(w.now).timestamp())
-    paused, status = w.execute("SELECT paused, status FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    paused, status = sessions_db.paused_and_status(w, session_id)
     if paused or (hold is not None and hold.value == "paused"):
         return "held_paused"
     turn = _running_turn(w, session_id)
@@ -258,9 +256,7 @@ def _control(w: Writes, t: ToolCall, thread: Mapping[str, Any], *, action: str, 
 
 
 def _interrupted_this_turn(conn, session_id: str, turn_id: str) -> bool:
-    return conn.execute("SELECT 1 FROM events WHERE session_id = ? AND turn_id = ? AND type = ? "
-                        "AND json_extract(data, '$.action') = 'interrupt' LIMIT 1",
-                        (session_id, turn_id, CONTROL_EVENT)).fetchone() is not None
+    return turns_db.interrupted_in_turn(conn, session_id, turn_id, CONTROL_EVENT)
 
 
 def _images(folder: Path, messages: list[Mapping[str, Any]]) -> tuple[str, ...]:
@@ -411,7 +407,7 @@ def _ask(w: Writes, hop_id: str) -> dict[str, Any]:
     """The open ``ask`` a forward serves: a project coordinator's question
     to the workspace (any incarnation of it: a successor answers its
     predecessor's asks)."""
-    row = w.execute(f"SELECT {rows.HOP_COLUMNS} FROM hops WHERE id = ?", (hop_id,)).fetchone()
+    row = agent_tools_db.hop(w, rows.HOP_COLUMNS, hop_id)
     ask = rows.hop_view(row) if row else None
     if ask is None or ask["kind"] != "ask" or ask["to_role"] != "workspace-coordinator":
         raise CommsError("no_such_ask", f"There is no ask {hop_id!r} to the workspace. ask_id is the hop id of a "
@@ -483,11 +479,7 @@ def _open_hop(w: Writes, *, chat_id: str, kind: str | tuple[str, ...], to_role: 
     """The latest hop of ``kind`` (one, or any of several) to ``to_role``
     that hasn't been answered."""
     kinds = (kind,) if isinstance(kind, str) else kind
-    marks = ", ".join("?" * len(kinds))
-    row = w.execute(f"SELECT {rows.HOP_COLUMNS} FROM hops WHERE chat_id = ? AND kind IN ({marks}) AND to_role = ? "
-                    "AND state <> 'answered' AND (? IS NULL OR from_session = ?) AND (? IS NULL OR thread_ts = ?) "
-                    "ORDER BY seq DESC LIMIT 1",
-                    (chat_id, *kinds, to_role, from_session, from_session, thread_ts, thread_ts)).fetchone()
+    row = agent_tools_db.latest_unanswered_hop(w, rows.HOP_COLUMNS, chat_id, kinds, to_role, from_session, thread_ts)
     return rows.hop_view(row) if row else None
 
 
@@ -668,7 +660,7 @@ ACCEPTED = ("Your coordinator accepted your ask as round {round} of your task's 
 def _session_of(conn, t: ToolCall, thread_id: str) -> tuple[str, str]:
     """The session of one of the coordinator's threads, and its agent."""
     session_id = _thread(conn, t, thread_id)["session_id"]
-    return session_id, conn.execute("SELECT agent FROM sessions WHERE id = ?", (session_id,)).fetchone()[0]
+    return session_id, sessions_db.agent_row(conn, session_id)[0]
 
 
 def _accept(w: Writes, t: ToolCall, thread: Mapping[str, Any], question: Mapping[str, Any] | None,
@@ -680,7 +672,7 @@ def _accept(w: Writes, t: ToolCall, thread: Mapping[str, Any], question: Mapping
         raise CommsError("task_not_open", f"Thread {thread['ts']}'s task isn't open"
                                           f"{f' (it is {task.state})' if task else ''}: there is no round to close.")
     session_id = thread["session_id"]
-    cost = w.execute("SELECT sum(cost_usd) FROM turns WHERE session_id = ?", (session_id,)).fetchone()[0]
+    cost = turns_db.session_cost(w, session_id)
     result, _made = results.create(w, task, submitted_by=session_id, agent=agent, model=model,
                                    summary=question["note"], artifacts=[], cost_usd=cost,
                                    request_key=ledger.request_key("accept_as_result", question["id"]))
@@ -893,7 +885,7 @@ async def list_projects(t: ToolCall) -> dict[str, Any]:
     def fn(w: Writes) -> dict[str, Any]:
         out = []
         for name in names:
-            chat = w.execute("SELECT id FROM chats WHERE kind = 'project' AND project_name = ?", (name,)).fetchone()
+            chat = agent_tools_db.project_chat_row(w, name)
             threads = [th for th in rows.list_threads(w, chat[0]) if th["state"] != "resolved"] if chat else []
             out.append({"project": name, "description": described[name],
                         "open_threads": [{"thread_id": th["ts"], "title": th["title"], "state": th["activity"]}
@@ -909,7 +901,7 @@ async def fetch_project_card(t: ToolCall) -> dict[str, Any]:
     description = await asyncio.to_thread(chats_pkg.describe_project, name)
 
     def fn(w: Writes) -> dict[str, Any]:
-        chat = w.execute("SELECT id FROM chats WHERE kind = 'project' AND project_name = ?", (name,)).fetchone()
+        chat = agent_tools_db.project_chat_row(w, name)
         threads = rows.list_threads(w, chat[0], limit=THREADS_LISTED) if chat else []
         return {"project": name, "description": description, "threads": [_thread_row(w, th) for th in threads]}
     return await t.write(fn)
@@ -943,8 +935,7 @@ def _request_thread(w: Writes, t: ToolCall, thread_id: str | None) -> dict[str, 
     its requests (read_state lists them); any other is the project's own."""
     if not thread_id:
         raise CommsError("invalid_argument", "Name the thread: thread_id, from read_state's requests.")
-    for (chat_id,) in w.execute("SELECT DISTINCT chat_id FROM workspace_request_threads WHERE thread_ts = ?",
-                                (thread_id,)).fetchall():
+    for (chat_id,) in agent_tools_db.request_thread_chats(w, thread_id):
         if requests.serves(w, t.caller.chat_id, chat_id, thread_id):
             thread = rows.get_thread(w, chat_id, thread_id)
             if thread is not None:

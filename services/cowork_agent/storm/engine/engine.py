@@ -71,6 +71,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 
+from app.db.repositories import sessions as sessions_db, turns as turns_db
 from services import advisory as space_advisory
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm import composio, redact
@@ -166,14 +167,6 @@ NOW_BECAME_ADD = "now_became_add"
 #: (closed and held until then, so its taken wakes go back before any new turn).
 STORE_RETRY_S = 10.0
 STORE_FAILED = "because the store could not record it"
-#: Open parked review items, per session: the session waits for the
-#: decision (ch 07 §2, §6), except for a new message from the person.
-_DECISION_HOLDS = ("SELECT session_id, group_concat(id, ' '), min(expires_at) FROM review_items "
-                   "WHERE state = 'open' AND parked = 1 AND session_id IS NOT NULL "
-                   "AND (expires_at IS NULL OR expires_at > ?) GROUP BY session_id")
-#: A person's new message (not one handed back): they are here.
-_NEW_PERSON_MESSAGE = ("id LIKE 'msg:%' AND json_extract(meta, '$.origin') = 'person' "
-                       "AND coalesce(json_extract(meta, '$.handed_back'), 0) = 0")
 #: How long shutdown waits for every session's process to close, then for the
 #: engine's other tasks (index rows, reaping) to finish.
 #: Storm's whole shutdown, held calls parked first. restart.sh sends SIGKILL
@@ -333,13 +326,11 @@ class Engine:
         await asyncio.to_thread(composio.redact_token)
 
         def load(conn) -> tuple[list, list, list, dict, dict]:
-            return (conn.execute("SELECT id, state, resets_at FROM pools").fetchall(),
-                    conn.execute("SELECT DISTINCT session_id FROM procs WHERE session_id IS NOT NULL").fetchall(),
-                    conn.execute("SELECT id, paused FROM sessions WHERE paused IS NOT NULL").fetchall(),
+            return (sessions_db.pool_rows(conn),
+                    sessions_db.sessions_with_procs(conn),
+                    sessions_db.paused_sessions(conn),
                     intents.load(conn),
-                    dict(conn.execute("SELECT subject, CASE state WHEN 'open' THEN 'open' ELSE "
-                                      "json_extract(decision, '$.decision') END FROM review_items WHERE subject "
-                                      "LIKE ? AND state IN ('open', 'decided')", (f"{admission.PAID_SUBJECT}%",))))
+                    dict(sessions_db.answers_by_subject(conn, admission.PAID_SUBJECT)))
         pools, survivors, paused, self._intents, self._answers = await self.store.read(load)
         self._pools = {pid: Pool(pid, state, resets_at) for pid, state, resets_at in pools}
         self._unwatch = self.advisory.live_usage.on_change(self._usage_changed)
@@ -371,9 +362,7 @@ class Engine:
         nothing admits a retired session, so it waits for nothing (an older
         build retired some without ending their wait)."""
         def move(w: Writes) -> tuple[list[str], list[str]]:
-            stranded = [r[0] for r in w.execute(
-                "SELECT DISTINCT w.session_id FROM wakes w JOIN sessions s ON s.id = w.session_id "
-                "WHERE w.state = 'queued' AND s.retired_at IS NOT NULL ORDER BY w.session_id").fetchall()]
+            stranded = [r[0] for r in sessions_db.stranded_sessions(w)]
             moved = [wake_id for old in stranded for wake_id in w.move_queued(old)]
             return moved, records.end_retired_waits(w)
         moved, cold = await self.write(move)
@@ -574,11 +563,9 @@ class Engine:
             seq = w.append("session", {"status": "cold", "reason": "created", "agent": agent, "role": role,
                                        "preset": preset}, session_id=session_id, chat_id=chat_id,
                            thread_ts=thread_ts, epoch=0)
-            w.execute("INSERT INTO sessions (id, seq, chat_id, thread_ts, role, preset, agent, pool, spec, report, "
-                      "requires, status, epoch, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, json(?), "
-                      "json(?), json(?), 'cold', 0, ?, ?)",
-                      (session_id, seq, chat_id, thread_ts, role, preset, agent, pool, spec_json, report_json,
-                       json.dumps(requires), w.now, w.now))
+            sessions_db.insert_session(w, session_id=session_id, seq=seq, chat_id=chat_id, thread_ts=thread_ts,
+                                       role=role, preset=preset, agent=agent, pool=pool, spec=spec_json,
+                                       report=report_json, requires=json.dumps(requires), now=w.now)
             if also is not None:
                 also(w, session_id)
         await self.write(create)
@@ -594,7 +581,7 @@ class Engine:
             wake = replace(wake, confirmed_runs=confirm_stop_runs)     # the interrupt checks it again (§0.68)
 
         def queue(w: Writes) -> bool:
-            if w.execute("SELECT retired_at IS NOT NULL FROM sessions WHERE id = ?", (meta.id,)).fetchone()[0]:
+            if sessions_db.is_retired(w, meta.id):
                 raise SessionRefused("session_retired", f"Session {meta.id} was retired; deliver to its successor.",
                                      status=409)
             if also is not None:
@@ -685,7 +672,7 @@ class Engine:
                         total_s=loop.time() - started)
 
         def record(w: Writes) -> None:
-            status, epoch = w.execute("SELECT status, epoch FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            status, epoch = sessions_db.status_and_epoch(w, session_id)
             w.append(HALT_EVENT, halted.record(status), **meta.ids.columns(epoch=epoch))
         try:
             await self.write(record)
@@ -779,8 +766,7 @@ class Engine:
             if value is not None and not native(features, key):
                 raise Unsupported(key, f"{meta.agent} can't change {key.split('.')[1].replace('_', ' ')} "
                                        "on a session.")
-        row = await self.store.read(lambda conn: conn.execute("SELECT spec, requires FROM sessions WHERE id = ?",
-                                                              (session_id,)).fetchone())
+        row = await self.store.read(lambda conn: sessions_db.spec_and_requires(conn, session_id))
         spec = spec_from_json(row[0])
         changes = {k: v for k, v in (("model", model), ("effort", effort), ("permission_mode", permission_mode))
                    if v is not None or k in clear}
@@ -842,10 +828,8 @@ class Engine:
                     live.spec = new
 
                 def save(w: Writes) -> None:
-                    status, epoch = w.execute("SELECT status, epoch FROM sessions WHERE id = ?",
-                                              (session_id,)).fetchone()
-                    w.execute("UPDATE sessions SET spec = json(?), updated_at = ? WHERE id = ?",
-                              (spec_to_json(new), w.now, session_id))
+                    status, epoch = sessions_db.status_and_epoch(w, session_id)
+                    sessions_db.set_spec(w, session_id, spec_to_json(new), w.now)
                     w.append("session", {"status": status, "reason": "updated", **applied},
                              **meta.ids.columns(epoch=epoch))
                 await self.write(save)
@@ -896,9 +880,9 @@ class Engine:
         def deliver(w: Writes) -> None:
             seq = record(w, delivery)
             if grant:
-                w.execute("INSERT INTO grants (id, session_id, tool, input_sha256, created_at, expires_at) "
-                          "VALUES (?, ?, ?, ?, ?, ?)", (f"grant_{uuid.uuid4().hex[:ID_HEX]}", call.session_id,
-                                                        call.tool, call.input_sha256, w.now, expires))
+                sessions_db.insert_grant(w, grant_id=f"grant_{uuid.uuid4().hex[:ID_HEX]}",
+                                         session_id=call.session_id, tool=call.tool,
+                                         input_sha256=call.input_sha256, now=w.now, expires_at=expires)
             # As typed for the asking session; plain text, so the scrub that
             # consumes it redacts it as it stands (§0.112).
             w.wake(call.session_id, Wake(id=f"review:{item_id}:{seq}", text=_decision_text(call, decision),
@@ -922,11 +906,7 @@ class Engine:
         (one query for all that aren't known yet)."""
         missing = [s for s in session_ids if s not in self._metas]
         if missing:
-            marks = ", ".join("?" * len(missing))
-            rows = await self.store.read(lambda conn: conn.execute(
-                "SELECT s.id, s.agent, s.role, s.preset, s.chat_id, s.thread_ts, ch.project_pid, "
-                "json_extract(s.spec, '$.cwd') FROM sessions s LEFT JOIN chats ch ON ch.id = s.chat_id "
-                f"WHERE s.id IN ({marks})", missing).fetchall())
+            rows = await self.store.read(lambda conn: sessions_db.session_metas(conn, missing))
             projects = await asyncio.to_thread(lambda: [project_of(r[7]).name for r in rows])
             for (*fields, _cwd), project in zip(rows, projects):
                 self._metas[fields[0]] = Meta(*fields, project=fields[4] or project)
@@ -941,12 +921,9 @@ class Engine:
         unparked = {s: set(items) for s, items in self._unparked.items()}
 
         def read(conn) -> dict[str, tuple[list[str], str | None]]:
-            holds = {s: (items.split(), expires) for s, items, expires in conn.execute(_DECISION_HOLDS, (now,))}
+            holds = {s: (items.split(), expires) for s, items, expires in sessions_db.decision_holds(conn, now)}
             for session_id, items in unparked.items():
-                marks = ", ".join("?" * len(items))
-                for item, expires in conn.execute(
-                        f"SELECT id, expires_at FROM review_items WHERE id IN ({marks}) AND state = 'open' "
-                        "AND (expires_at IS NULL OR expires_at > ?)", (*items, now)):
+                for item, expires in sessions_db.open_items_among(conn, items, now):
                     have, soonest = holds.get(session_id, ([], None))
                     holds[session_id] = (sorted({*have, item}), min(filter(None, (soonest, expires)), default=None))
             return holds
@@ -1002,13 +979,9 @@ class Engine:
         if role is not None and role not in ROLES:
             raise SessionRefused("bad_filter", f"role is one of {', '.join(sorted(ROLES))}, not {role!r}.")
         backwards = before_seq is not None and after_seq == 0
-        rows = await self.store.read(lambda conn: conn.execute(
-            f"SELECT {_SESSION_COLUMNS} FROM sessions WHERE (:chat IS NULL OR chat_id = :chat) "
-            "AND (:thread IS NULL OR thread_ts = :thread) AND (:role IS NULL OR role = :role) "
-            "AND (:state IS NULL OR status = :state) AND seq > :after AND (:before IS NULL OR seq < :before) "
-            f"ORDER BY seq {'DESC' if backwards else 'ASC'} LIMIT :limit",
-            {"chat": chat, "thread": thread, "role": role, "state": state, "after": after_seq,
-             "before": before_seq, "limit": limit}).fetchall())
+        rows = await self.store.read(lambda conn: sessions_db.list_session_rows(
+            conn, chat=chat, thread=thread, role=role, state=state, after_seq=after_seq, before_seq=before_seq,
+            limit=limit, backwards=backwards))
         holds = await self._holds(r[0] for r in rows)
         said = await self._said_waits(rows)
         return [self._view(r, holds.get(r[0]), said) for r in (reversed(rows) if backwards else rows)]
@@ -1018,16 +991,13 @@ class Engine:
         ids = list(dict.fromkeys(session_ids))
         if not ids:
             return {}
-        marks = ", ".join("?" * len(ids))
-        found = await self.store.read(lambda conn: conn.execute(
-            f"SELECT {_SESSION_COLUMNS} FROM sessions WHERE id IN ({marks})", ids).fetchall())
+        found = await self.store.read(lambda conn: sessions_db.session_rows(conn, ids))
         holds = await self._holds(ids)
         said = await self._said_waits(found)
         return {row[0]: self._view(row, holds.get(row[0]), said) for row in found}
 
     async def get_session(self, session_id: str) -> dict[str, Any]:
-        row = await self.store.read(lambda conn: conn.execute(
-            f"SELECT {_SESSION_COLUMNS} FROM sessions WHERE id = ?", (session_id,)).fetchone())
+        row = await self.store.read(lambda conn: sessions_db.session_row(conn, session_id))
         if row is None:
             raise SessionNotFound(session_id)
         return self._view(row, (await self._holds([session_id])).get(session_id), await self._said_waits([row]))
@@ -1043,10 +1013,7 @@ class Engine:
         def read(conn) -> dict[str, Wait]:
             out: dict[str, Wait] = {}
             for session_id in ids:
-                row = conn.execute(
-                    "SELECT data FROM events WHERE session_id = ? AND type = 'session' "
-                    "AND json_extract(data, '$.status') = 'queued' AND coalesce(json_extract(data, '$.reason'), '') "
-                    "<> 'retired' ORDER BY seq DESC LIMIT 1", (session_id,)).fetchone()
+                row = turns_db.last_queued_event(conn, session_id)
                 wait = Wait.from_event(json.loads(row[0])) if row else None
                 if wait is not None:
                     out[session_id] = wait
@@ -1066,15 +1033,10 @@ class Engine:
         """The engine at a glance (ch 07 §11; ch 17 §2.7)."""
         def read(conn) -> dict[str, Any]:
             return {
-                "by_state": dict(conn.execute("SELECT status, count(*) FROM sessions WHERE retired_at IS NULL "
-                                              "GROUP BY status").fetchall()),
-                "released": conn.execute("SELECT count(*) FROM sessions WHERE retired_at IS NULL AND "
-                                         "status = 'cold' AND native_id IS NOT NULL").fetchone()[0],
-                "queue": conn.execute("SELECT s.pool, w.priority, count(*) FROM wakes w JOIN sessions s ON "
-                                      "s.id = w.session_id WHERE w.state = 'queued' GROUP BY s.pool, w.priority"
-                                      ).fetchall(),
-                "review_open": conn.execute("SELECT count(*), coalesce(sum(parked), 0) FROM review_items "
-                                            "WHERE state = 'open'").fetchone(),
+                "by_state": dict(sessions_db.session_counts_by_status(conn)),
+                "released": sessions_db.count_released(conn),
+                "queue": sessions_db.queue_counts(conn),
+                "review_open": sessions_db.open_review_counts(conn),
             }
         data = await self.store.read(read)
         holds = await self.store.read(self._read_holds())
@@ -1123,7 +1085,7 @@ class Engine:
     def reap_later(self, handle, key: tuple[int, int]) -> None:
         async def reap() -> None:
             await handle.wait()
-            await self.write(lambda w: w.execute("DELETE FROM procs WHERE pid = ? AND start_ticks = ?", key))
+            await self.write(lambda w: sessions_db.delete_proc(w, key))
         self._spawn(reap(), f"storm-reap:{key[0]}")
 
     def ephemeral(self, event: c.Event, epoch: int) -> None:
@@ -1259,21 +1221,17 @@ class Engine:
             meta = await self.meta(session_id)
 
             def settle(w: Writes) -> None:
-                epoch = w.execute("UPDATE sessions SET status = 'cold', epoch = epoch + 1, updated_at = ? "
-                                  "WHERE id = ? RETURNING epoch", (w.now, session_id)).fetchone()[0]
+                epoch = sessions_db.set_cold_next_epoch(w, session_id, w.now)
                 requeued: list[str] = []
-                for (turn_id,) in w.execute("SELECT id FROM turns WHERE session_id = ? AND status = 'running'",
-                                            (session_id,)).fetchall():
+                for (turn_id,) in turns_db.running_turns(w, session_id):
                     note = RESUME_NOTE.format(step=last_step(w.tx.conn, turn_id), why=STORE_FAILED)
-                    w.execute("UPDATE turns SET status = 'interrupted', ended_at = ?, stop_reason = 'store_failed' "
-                              "WHERE id = ?", (w.now, turn_id))
+                    turns_db.interrupt_store_failed(w, turn_id, w.now)
                     back, _ = hand_back(w.tx, turn_id, note, now=w.now, counts=False)   # not the message's fault
                     w.append("turn.finished", {"status": "interrupted", "reason": "store_failed",
                                                "wakes_requeued": back}, **meta.ids.columns(turn_id=turn_id,
                                                                                           epoch=epoch))
                     requeued += back
-                for (item,) in w.execute("SELECT id FROM review_items WHERE session_id = ? AND state = 'open' "
-                                         "AND parked = 0 AND native IS NOT NULL", (session_id,)).fetchall():
+                for (item,) in sessions_db.open_native_items(w, session_id):
                     self.park_item(w, session_id, item, "process_ended")      # its call died with the process
                 lost = run_records.lose(w, now=w.now, session_id=session_id).get(session_id, [])
                 w.append("session", {"status": "cold", "reason": "store_failed", "wakes_requeued": requeued,
@@ -1327,8 +1285,7 @@ class Engine:
         ids = [live.meta.id for live in targets]
 
         def mark(w: Writes) -> None:
-            w.tx.conn.executemany("UPDATE sessions SET recycle_pending = 1, updated_at = ? WHERE id = ?",
-                                  [(w.now, s) for s in ids])
+            sessions_db.mark_recycle_pending(w.tx.conn, ids, w.now)
             record(w, ids)
         await self.write(mark)
         for live in targets:
@@ -1356,16 +1313,10 @@ class Engine:
         read_holds = self._read_holds()
 
         def read(conn) -> tuple[list, dict, set[str]]:
-            return (conn.execute(
-                "SELECT w.session_id, w.priority, min(w.created_at), "
-                "max(coalesce(json_extract(w.meta, '$.delivery') = 'now', 0)), "
-                "max(coalesce(json_extract(w.meta, '$.delivery') = 'add', 0)) "
-                "FROM wakes w JOIN sessions s ON s.id = w.session_id WHERE w.state = 'queued' "
-                "AND s.retired_at IS NULL GROUP BY w.session_id, w.priority").fetchall(),
-                read_holds(conn),
-                # The person's own new message runs a session that waits on a decision: they are here.
-                {r[0] for r in conn.execute(
-                    f"SELECT DISTINCT session_id FROM wakes WHERE state = 'queued' AND {_NEW_PERSON_MESSAGE}")})
+            return (sessions_db.admission_candidates(conn),
+                    read_holds(conn),
+                    # The person's own new message runs a session that waits on a decision: they are here.
+                    {r[0] for r in sessions_db.sessions_with_new_person_message(conn)})
         rows, holds, person_waiting = await self.store.read(read)
         self._forget_unparked(holds)
         held_for_decision: set[str] = set()
@@ -1498,10 +1449,8 @@ class Engine:
             steering = live.facts.turn.id if live.facts.turn is not None else None
             if steering is not None and live.unsteered_turn == steering:
                 return              # its CLI didn't take a message into this turn: the turn's end admits
-            wakes, untold = await self.store.read(lambda conn: (conn.execute(
-                "SELECT id, envelope, meta, created_at, reason FROM wakes WHERE session_id = ? AND state = 'queued' "
-                "ORDER BY rowid", (session_id,)).fetchall(), conn.execute(
-                "SELECT runs_lost_untold FROM sessions WHERE id = ?", (session_id,)).fetchone()[0]))
+            wakes, untold = await self.store.read(lambda conn: (
+                sessions_db.queued_wakes(conn, session_id), sessions_db.runs_lost_untold(conn, session_id)))
             if steering is not None:
                 wakes = [w for w in wakes if json.loads(w[2]).get("delivery") == "add"]
             if not wakes:
@@ -1554,11 +1503,10 @@ class Engine:
         unparked = sorted(self._unparked.get(session_id, ()))
 
         def withdraw(w: Writes) -> None:
-            if w.execute("SELECT 1 FROM review_items WHERE session_id = ? AND state = 'open' AND parked = 1 LIMIT 1",
-                         (session_id,)).fetchone():
+            if sessions_db.has_open_parked_item(w, session_id):
                 self.desk.supersede(w, session_id, by=PERSON_MESSAGE)
             for item in unparked:
-                if w.execute("SELECT 1 FROM review_items WHERE id = ? AND state = 'open'", (item,)).fetchone():
+                if sessions_db.is_item_open(w, item):
                     self.desk.withdraw(w, item, "superseded")
         try:
             await live.write(withdraw)
@@ -1581,8 +1529,7 @@ class Engine:
         a stored spec that no longer passes ``check()`` and the preset's
         ``requires`` (ch 01 §6): it is never opened."""
         meta = await self.meta(session_id)
-        row = await self.store.read(lambda conn: conn.execute(
-            "SELECT spec, requires, native_id, epoch FROM sessions WHERE id = ?", (session_id,)).fetchone())
+        row = await self.store.read(lambda conn: sessions_db.attach_facts(conn, session_id))
         spec_json, requires_json, native_id, epoch = row
         spec = spec_from_json(spec_json)
         runtime = self._runtimes(meta.agent)
@@ -1592,16 +1539,15 @@ class Engine:
         token = secrets.token_urlsafe(TOKEN_BYTES) if wants_session_token(spec) else None
 
         def bump(w: Writes) -> int | None:
-            if w.execute("SELECT retired_at FROM sessions WHERE id = ?", (session_id,)).fetchone()[0] is not None:
+            if sessions_db.session_retired_at(w, session_id) is not None:
                 return None             # retired meanwhile: its successor has its wakes
             records.fence(w, session_id, epoch)
-            new = w.execute("UPDATE sessions SET epoch = epoch + 1 WHERE id = ? RETURNING epoch",
-                            (session_id,)).fetchone()[0]
+            new = sessions_db.next_epoch(w, session_id)
             if token is not None:
                 # The previous epoch's token stays known (its process gets 409 epoch_stale); older ones go.
-                w.execute("DELETE FROM comms_tokens WHERE session_id = ? AND epoch < ?", (session_id, new - 1))
-                w.execute("INSERT INTO comms_tokens (sha256, session_id, epoch, created_at) VALUES (?, ?, ?, ?)",
-                          (token_digest(token), session_id, new, w.now))
+                sessions_db.delete_comms_tokens_before(w, session_id, new - 1)
+                sessions_db.insert_comms_token(w, sha256=token_digest(token), session_id=session_id, epoch=new,
+                                               now=w.now)
             records.set_status(w, meta.ids, "starting", new)
             return new
         epoch = await self.write(bump)
@@ -1669,9 +1615,7 @@ class Engine:
         logged and left out."""
         if not self._notes:
             return ()
-        since = await self.store.read(lambda conn: conn.execute(
-            "SELECT COALESCE((SELECT MAX(started_at) FROM turns WHERE session_id = ?), "
-            "(SELECT created_at FROM sessions WHERE id = ?))", (meta.id, meta.id)).fetchone()[0])
+        since = await self.store.read(lambda conn: turns_db.last_turn_start(conn, meta.id))
         if not since:
             return ()
         out = []
@@ -1713,8 +1657,7 @@ class Engine:
             await self._refresh_pool(live.pool)
         elif exc.code in ("unsupported", "spec_refused"):
             def drop(w: Writes) -> None:
-                w.tx.conn.executemany("UPDATE wakes SET state = 'dropped', done_at = ? WHERE id = ? AND "
-                                      "state = 'queued'", [(w.now, wid) for wid in wake_ids])
+                sessions_db.drop_queued_wakes(w.tx.conn, wake_ids, w.now)
                 scrub(w.tx, wake_ids)
                 w.append("session", {"status": live.status(), "reason": "input_refused", "error": exc.message,
                                      "wakes_dropped": wake_ids}, **live.meta.ids.columns(epoch=live.epoch))
@@ -1748,9 +1691,7 @@ class Engine:
             turn = live.facts.turn
             if turn is None or live.interrupted_turn == turn.id or self.held(live.meta) is not None:
                 return                          # the founder's halt ends a held turn; "now" starts nothing
-            urgent = await self.store.read(lambda conn: conn.execute(
-                "SELECT id, json_extract(meta, '$.confirmed_runs') FROM wakes WHERE session_id = ? "
-                "AND state = 'queued' AND json_extract(meta, '$.delivery') = 'now'", (live.meta.id,)).fetchall())
+            urgent = await self.store.read(lambda conn: sessions_db.queued_now_wakes(conn, live.meta.id))
             if not urgent or live.facts.turn is not turn:
                 return                          # taken, or the turn ended meanwhile: its end admits the wakes
             count = _runs_an_interrupt_stops(live)
@@ -1758,9 +1699,7 @@ class Engine:
                 log.info("storm: a send-now for session %s would stop %d unconfirmed background run(s); "
                          "added to the turn instead", live.meta.id, count)
                 def demote(w: Writes) -> None:
-                    added = [r[0] for wake_id, _confirmed in urgent for r in w.execute(
-                        "UPDATE wakes SET meta = json_set(meta, '$.delivery', 'add') WHERE id = ? AND state = 'queued' "
-                        "RETURNING id", (wake_id,)).fetchall()]
+                    added = [r[0] for wake_id, _confirmed in urgent for r in sessions_db.make_wake_add(w, wake_id)]
                     if added:           # said, so the person sees it joined the turn and nothing was stopped
                         w.append("session", {"status": live.status(), "reason": NOW_BECAME_ADD, "wakes": added,
                                              "runs": count}, **live.meta.ids.columns(epoch=live.epoch))
@@ -1830,7 +1769,7 @@ class Engine:
         meta = await self.meta(session_id)
 
         def say(w: Writes) -> None:
-            status, epoch = w.execute("SELECT status, epoch FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            status, epoch = sessions_db.status_and_epoch(w, session_id)
             w.append("session", {"status": status, "reason": "start_failed", "error": message},
                      **meta.ids.columns(epoch=epoch))
         await self.write(say)
@@ -1849,8 +1788,8 @@ class Engine:
         meta = await self.meta(session_id)
 
         def save(w: Writes) -> None:
-            status, epoch = w.execute("SELECT status, epoch FROM sessions WHERE id = ?", (session_id,)).fetchone()
-            w.execute("UPDATE sessions SET paused = ?, updated_at = ? WHERE id = ?", (reason, w.now, session_id))
+            status, epoch = sessions_db.status_and_epoch(w, session_id)
+            sessions_db.set_paused(w, session_id, reason, w.now)
             w.append("session", {"status": status, "reason": "paused" if reason else "resumed",
                                  **({"why": reason} if reason else {})}, **meta.ids.columns(epoch=epoch))
             if also is not None:
@@ -1884,10 +1823,9 @@ class Engine:
         meta = await self.meta(session_id)
 
         def queue(w: Writes) -> bool:
-            row = w.execute("SELECT status, retired_at FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            row = sessions_db.status_and_retired_at(w, session_id)
             if (row is None or row[1] is not None or row[0] in BUSY_STATES
-                    or w.execute("SELECT 1 FROM wakes WHERE session_id = ? AND state = 'queued' LIMIT 1",
-                                 (session_id,)).fetchone() is None):
+                    or not sessions_db.has_queued_wake(w, session_id)):
                 return False
             records.set_status(w, meta.ids, "queued", _epoch_of(w, session_id),
                                {"reason": wait.reason, "waiting": wait.as_dict()})
@@ -2024,17 +1962,13 @@ class Engine:
                 asked: list[str] = []
 
                 def save(w: Writes) -> None:
-                    w.execute("INSERT INTO pools (id, state, resets_at, updated_at) VALUES (?, ?, ?, ?) "
-                              "ON CONFLICT (id) DO UPDATE SET state = excluded.state, "
-                              "resets_at = excluded.resets_at, updated_at = excluded.updated_at",
-                              (pid, pool.state, pool.resets_at, w.now))
+                    sessions_db.save_pool(w, pid, pool.state, pool.resets_at, w.now)
                     w.append("pool", {"pool": pid, "state": pool.state, "resets_at": pool.resets_at,
                                       "reason": pool.reason, "was": before.state})
                     if ask is not None:
                         _try(w, "usage", lambda: asked.append(self.desk.open(w, ask)))
                     for subject in settled:
-                        for (item,) in w.execute("SELECT id FROM review_items WHERE subject = ? AND state = 'open'",
-                                                 (subject,)).fetchall():
+                        for (item,) in sessions_db.open_items_on(w, subject):
                             self.desk.withdraw(w, item, "settled")
                 await self.write(save)
                 for subject in settled:
@@ -2114,7 +2048,7 @@ class Engine:
 
         def park(w: Writes) -> None:
             for item in items:
-                row = w.execute("SELECT session_id FROM review_items WHERE id = ?", (item,)).fetchone()
+                row = sessions_db.item_session(w, item)
                 self.park_item(w, row[0] if row else "", item, "restart")
         await self.write(park)
 
@@ -2124,7 +2058,7 @@ class Engine:
                "Space's (a copied store names its processes); if it is this Space's, stop it, then send again"
                if pid else "a process from before the restart may still run for this session")
         def say(w: Writes) -> None:
-            status, epoch = w.execute("SELECT status, epoch FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            status, epoch = sessions_db.status_and_epoch(w, session_id)
             w.append("session", {"status": status, "reason": "held_back", "error": why},
                      **meta.ids.columns(epoch=epoch))
         await self.write(say)
@@ -2136,10 +2070,7 @@ class Engine:
         ended. Only for the process recovery fenced: a session re-admitted
         meanwhile (a new epoch) has a live process whose runs are its own.
         One session at a time; the runtime reads the files off the loop."""
-        marks = ", ".join("?" * len(session_ids))
-        rows = await self.store.read(lambda conn: conn.execute(
-            f"SELECT id, native_id, epoch FROM sessions WHERE id IN ({marks}) AND native_id IS NOT NULL ORDER BY id",
-            tuple(session_ids)).fetchall())
+        rows = await self.store.read(lambda conn: sessions_db.native_sessions(conn, session_ids))
         for session_id, native_id, epoch in rows:
             await self._store_lost_runs(await self.meta(session_id), native_id, epoch)
 
@@ -2161,14 +2092,13 @@ class Engine:
 
     async def _recheck_survivor(self, session_id: str) -> None:
         """A message for a held-back session: is the old process gone now?"""
-        rows = await self.store.read(lambda conn: conn.execute(
-            "SELECT pid, start_ticks FROM procs WHERE session_id = ?", (session_id,)).fetchall())
+        rows = await self.store.read(lambda conn: sessions_db.session_procs(conn, session_id))
         belongs = own_work(self.store)
         left = [(pid, ticks) for pid, ticks in rows if not await reap_orphan(pid, ticks, belongs=belongs)]
         if left:
             await self._say_held_back(session_id, left[0][0])
             return
-        await self.write(lambda w: w.execute("DELETE FROM procs WHERE session_id = ?", (session_id,)))
+        await self.write(lambda w: sessions_db.delete_session_procs(w, session_id))
         self._survivors.discard(session_id)
         self.kick()
 
@@ -2314,10 +2244,8 @@ class Engine:
 #: ``queued`` isn't one: a gate holds it back with no process, and its view's ``waiting`` says why.
 BUSY_STATES = frozenset({"starting", "running", "stopping"})
 
-#: Where a view row (``_SESSION_COLUMNS``) has the session's status.
+#: Where a view row (``sessions_db.SESSION_COLUMNS``) has the session's status.
 _STATUS = 10
-_SESSION_COLUMNS = ("id, seq, chat_id, thread_ts, role, preset, agent, pool, spec, native_id, status, epoch, "
-                    "recycle_pending, paused, retired_at, created_at, updated_at")
 
 
 def _try(w: Writes, name: str, fn: Callable[[], Any]) -> None:
@@ -2496,7 +2424,7 @@ def _paid_ask(pool: Pool, credits: float | None = None) -> Ask:
 
 
 def _epoch_of(w: Writes, session_id: str) -> int:
-    return w.execute("SELECT epoch FROM sessions WHERE id = ?", (session_id,)).fetchone()[0]
+    return sessions_db.epoch_of(w, session_id)
 
 
 def _summary(samples: deque[float]) -> dict[str, Any]:
