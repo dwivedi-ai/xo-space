@@ -288,6 +288,10 @@ class AcpRuntime:
     def session_meta(self, spec):
         return {}
 
+    def sends_role(self, meta):
+        """Whether ``session_meta`` carries the role text, so the first prompt needn't."""
+        return False
+
     async def list_runs(self, native_id):
         def listed():
             return [c.RunInfo(run_id=key, parent_run_id=None, spawn_call_id=None, kind="subagent",

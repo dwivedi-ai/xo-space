@@ -63,6 +63,9 @@ class _Plain:
     def requests(self):
         return {}
 
+    def sends_role(self, meta):
+        return False
+
     def tool_name(self, call):
         return call.get("name")
 
@@ -195,7 +198,7 @@ class AcpSession:
         params = dict(cwd=self.spec.cwd, mcpServers=mcp_servers(self.spec))
         if meta:
             params["_meta"] = meta
-            self._native_prompt = "rules" in meta or "systemPromptOverride" in meta
+            self._native_prompt = self._dialect.sends_role(meta)
         if self.spec.resume:
             if not init.get("agentCapabilities", {}).get("loadSession"):
                 raise c.RuntimeFailure("unsupported", "ACP session loading unavailable")
