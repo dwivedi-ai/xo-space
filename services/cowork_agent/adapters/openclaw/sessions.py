@@ -18,7 +18,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from services.cowork_agent.helpers import derive_title, iso_now, ms_to_iso, parse_jsonl
+from services.cowork_agent.helpers import iso_now, ms_to_iso, parse_jsonl, strip_workspace_preamble
 from services.cowork_agent.engine.messages import convert_messages
 from services.cowork_agent.engine.sessions_io import find_session_file
 from services.cowork_agent.engine import sessions_io as _session_index
@@ -27,6 +27,20 @@ from services.cowork_agent.adapters.openclaw.paths import AGENTS_DIR
 # openclaw tees project sessions into xo-projects AND keeps native sessions
 # under ~/.openclaw/agents/<a>/sessions/, so both scans apply.
 USES_PROJECT_SESSIONS = True
+
+
+def derive_title(records: list[dict]) -> str:
+    """Extract a title from the first user message text (this log's format)."""
+    for r in records:
+        if r.get("type") == "message" and r.get("message", {}).get("role") == "user":
+            content = r["message"].get("content", [])
+            for block in content:
+                if block.get("type") == "text":
+                    text = strip_workspace_preamble(block["text"].strip())
+                    if not text or text.startswith("Read HEARTBEAT.md"):
+                        continue
+                    return text[:80] + ("..." if len(text) > 80 else "")
+    return "Untitled Session"
 
 
 def _agent_from_key(key: str, default_agent: str) -> str:
@@ -146,40 +160,41 @@ def owns_session(session_id: str) -> bool:
     return False
 
 
+def _normalize_content(msg: dict) -> str:
+    """A message's text, to compare two messages by."""
+    content = msg.get("content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            b.get("text", "")
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
+    return ""
+
+
+def _without_repeats(records: list[dict]) -> list[dict]:
+    """The records without a user message that says the same as the user message before it: starting up,
+    OpenClaw appends the user's message again once its context has loaded."""
+    kept, last = [], None
+    for record in records:
+        msg = record.get("message", {})
+        if record.get("type") == "message" and msg.get("role", "") == "user":
+            text = _normalize_content(msg)
+            if text and text == last:
+                continue
+            last = text
+        kept.append(record)
+    return kept
+
+
 def get_messages(session_id: str) -> list:
     """Return converted messages for an openclaw session (empty if no file)."""
     path = find_session_file(session_id)
     if not path:
         return []
-    return convert_messages(session_id, parse_jsonl(path))
-
-
-def find_session_key(session_id: str) -> str | None:
-    """Look up the openclaw session key for a given session ID."""
-    # Native store
-    if AGENTS_DIR.exists():
-        for agent_dir in AGENTS_DIR.iterdir():
-            if not agent_dir.is_dir():
-                continue
-            index_path = agent_dir / "sessions" / "sessions.json"
-            if not index_path.exists():
-                continue
-            try:
-                with open(index_path, encoding="utf-8") as f:
-                    index_data = json.load(f)
-            except Exception:
-                continue
-            for key, meta in index_data.items():
-                if isinstance(meta, dict) and meta.get("sessionId") == session_id:
-                    return key
-
-    # Project-tied (tee'd) sessions
-    for _project_id, _project_dir, index in _session_index.iter_project_session_indexes():
-        for key, meta in index.items():
-            if meta.get("sessionId") == session_id:
-                return key
-
-    return None
+    return convert_messages(session_id, _without_repeats(parse_jsonl(path)))
 
 
 def _persist_session_directory(session_id: str, directory: str) -> bool:

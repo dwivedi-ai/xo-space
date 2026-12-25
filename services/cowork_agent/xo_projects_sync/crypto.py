@@ -56,11 +56,6 @@ def _part_name(index: int) -> str:
     return f"{_PART_PREFIX}{index:0{_PART_DIGITS}d}{_PART_SUFFIX}"
 
 
-def list_parts(snapshot_dir: Path) -> list[Path]:
-    """Return part files in numeric order. Empty list if none exist."""
-    return sorted(snapshot_dir.glob(f"{_PART_PREFIX}*{_PART_SUFFIX}"))
-
-
 async def encrypt_to_chunks(
     plaintext_path: Path,
     output_dir: Path,

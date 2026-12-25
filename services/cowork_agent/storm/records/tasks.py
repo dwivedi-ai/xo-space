@@ -85,10 +85,6 @@ def reports(conn: sqlite3.Connection | Writes, task_id: str, *, limit: int,
         "ORDER BY seq DESC LIMIT ?", (task_id, before if before is not None else 2 ** 62, limit))]
 
 
-def report_count(conn: sqlite3.Connection | Writes, task_id: str) -> int:
-    return conn.execute("SELECT count(*) FROM task_reports WHERE task_id = ?", (task_id,)).fetchone()[0]
-
-
 @dataclass(frozen=True)
 class Round:
     """One round of a task: its number (from 1), when it began, and the results submitted in it, oldest first."""

@@ -15,7 +15,6 @@ import asyncio
 import datetime
 import json
 import os
-import shutil
 import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -25,11 +24,11 @@ from typing import Any, Optional
 
 from fastapi import FastAPI
 
-from app.core import cli_paths
 from app.core.config import STAGE
 from app.core.paths import REPO_ROOT, quirq_state_dir, xo_projects_root
 from app.workers import hosted_installs, sign_in
 from app.workers.registry import Workers
+from routers import ui
 from routers.auth.auth import get_auth_state, get_auth_token
 from services.swarm_api import base_url as swarm_base_url
 
@@ -122,18 +121,12 @@ async def ui_writer_key(running: Running) -> None:
         from services.project_files import writer_key
         writer_key.ensure()
     except Exception as exc:
-        print(f"⚠️ UI writer key not made (saving project files is refused until it is): {exc}")
+        print(f"⚠️ UI writer key not made (a UI served by xo-coworker's own server can't save until it is): {exc}")
 
 
-async def old_mcp_folders(running: Running) -> None:
-    """Drop the per-turn Claude Code mcp.json folders left by versions before
-    storm PR 19 (their chat path wrote one per turn, with the loopback Composio
-    proxy URL, and a crash or hard kill could leave it). Storm's sessions keep
-    theirs in their own run folder. Kept for one release."""
-    tmp_root = Path(os.getenv("XO_MCP_TMP_ROOT", "/tmp/xo-cowork"))
-    if tmp_root.exists():
-        for child in tmp_root.iterdir():
-            shutil.rmtree(child, ignore_errors=True)
+async def ui_build(running: Running) -> None:
+    """The pages: say which build is served, and fetch the named one if it's missing."""
+    ui.start()
 
 
 async def hosted_set_up(running: Running) -> None:
@@ -152,7 +145,8 @@ async def say_what_starts(running: Running) -> None:
     source = get_auth_state().get("token_source", "none")
     print(f"   Chat API auth: {'enabled (' + source + ')' if token else 'not set'}")
     print(f"   Stage: {STAGE}")
-    cli_paths.say()
+    from services.cowork_agent.registry.agent_registry import installed_runtimes
+    print(f"   Agents installed: {', '.join(m.name for m in installed_runtimes()) or 'none'}")
 
 
 async def start_link(running: Running) -> None:
@@ -206,7 +200,7 @@ async def xo_json(running: Running) -> None:
 
 
 async def tier_migration(running: Running) -> None:
-    """One-time (docs/syncplan.md §9, T21)."""
+    """One-time (T21)."""
     try:
         from services.cowork_agent.visualizer.migrate import migrate_runtime_layout
         migrated = migrate_runtime_layout()
@@ -328,7 +322,7 @@ START: tuple[Step, ...] = (
     install_pointer,
     state_layout,
     ui_writer_key,
-    old_mcp_folders,
+    ui_build,
     hosted_set_up,
     say_what_starts,
     start_link,

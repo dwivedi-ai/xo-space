@@ -35,7 +35,6 @@ PROJECT_TEMPLATE_DIR = REPO_ROOT / "services" / "cowork_agent" / "project_templa
 #: Scripts people and supervisors start by these paths.
 INSTALL_SCRIPT = REPO_ROOT / "install.sh"
 PROCESS_SCRIPT = REPO_ROOT / "cowork-api.sh"
-UPDATE_SCRIPT = REPO_ROOT / "cowork-update.sh"
 
 #: Where earlier releases kept user data inside the checkout; only ever read to
 #: move what is still there. These name the old places, so they never follow a

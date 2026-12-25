@@ -18,7 +18,7 @@ class PathsTest(unittest.TestCase):
     def test_every_file_of_the_program_it_names_is_there(self):
         self.assertEqual(paths.REPO_ROOT, ROOT)
         for name in ("AGENTS_DIR", "SKILLS_CATALOG", "BUNDLED_SKILLS_DIR", "SPACE_UI_DIR", "SCHEMA_DIR",
-                     "PROJECT_TEMPLATE_DIR", "INSTALL_SCRIPT", "PROCESS_SCRIPT", "UPDATE_SCRIPT"):
+                     "PROJECT_TEMPLATE_DIR", "INSTALL_SCRIPT", "PROCESS_SCRIPT"):
             self.assertTrue(getattr(paths, name).exists(), name)
 
     def test_no_other_module_counts_folders_upwards(self):

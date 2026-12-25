@@ -37,6 +37,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping
 
+from app.db.repositories import sessions as sessions_db, turns as turns_db
 from services.cowork_agent.storm.comms import tools
 from services.cowork_agent.storm.engine import Engine, Writes
 from services.cowork_agent.storm.engine.model import held_by_founder
@@ -94,10 +95,7 @@ class Caller:
 
 
 async def resolve(engine: Engine, token: str) -> Caller:
-    row = await engine.store.read(lambda conn: conn.execute(
-        "SELECT t.epoch, s.epoch, s.retired_at, s.id, s.role, s.agent, s.chat_id, s.thread_ts, "
-        "json_extract(s.spec, '$.cwd') FROM comms_tokens t JOIN sessions s ON s.id = t.session_id "
-        "WHERE t.sha256 = ?", (token_digest(token),)).fetchone())
+    row = await engine.store.read(lambda conn: sessions_db.token_owner(conn, token_digest(token)))
     if row is None:
         raise TokenRefused("unknown_token", "Unknown comms token.", status=401)
     token_epoch, epoch, retired_at, *who = row
@@ -116,9 +114,7 @@ async def caller_of(engine: Engine, session_id: str, *, decision: str, unchosen:
     behalf under the router decision ``decision`` (a decision model routing
     for a coordinator, ch 11 §3.1); ``unchosen`` is why the decision chose
     no model and effort for a thread it starts."""
-    row = await engine.store.read(lambda conn: conn.execute(
-        "SELECT id, role, epoch, agent, chat_id, thread_ts, json_extract(spec, '$.cwd') FROM sessions WHERE id = ?",
-        (session_id,)).fetchone())
+    row = await engine.store.read(lambda conn: sessions_db.caller_row(conn, session_id))
     session_id, role, epoch, agent, chat_id, thread_ts, cwd = row
     return Caller(session_id=session_id, role=role, epoch=epoch, agent=agent, chat_id=chat_id, thread_ts=thread_ts,
                   cwd=cwd, decision=decision, unchosen=unchosen)
@@ -143,8 +139,7 @@ class ToolCall:
     async def still_current(self) -> None:
         """Before a file write (memory, todos), which no transaction can take
         back: refuse if a newer process has attached since the call came in."""
-        epoch = await self.engine.store.read(lambda conn: conn.execute(
-            "SELECT epoch FROM sessions WHERE id = ?", (self.caller.session_id,)).fetchone()[0])
+        epoch = await self.engine.store.read(lambda conn: sessions_db.epoch_of(conn, self.caller.session_id))
         if epoch != self.caller.epoch:
             raise TokenRefused("epoch_stale", STALE, status=409)
 
@@ -152,8 +147,7 @@ class ToolCall:
         """The model a session runs, as a result names it: its own, else the
         catalog's default (the CLI's), else ``CLI_DEFAULT`` when the catalog
         can't name it now."""
-        chosen = await self.engine.store.read(lambda conn: conn.execute(
-            "SELECT json_extract(spec, '$.model') FROM sessions WHERE id = ?", (session_id,)).fetchone()[0])
+        chosen = await self.engine.store.read(lambda conn: sessions_db.spec_model(conn, session_id))
         if chosen:
             return chosen
         try:
@@ -240,7 +234,7 @@ async def _refused(engine: Engine, caller: Caller, name: Any, code: str, **data:
 
 
 def _append(w: Writes, caller: Caller, tool: str | None, *, ok: bool, **data: Any) -> None:
-    if ok and w.execute("SELECT epoch FROM sessions WHERE id = ?", (caller.session_id,)).fetchone()[0] != caller.epoch:
+    if ok and sessions_db.epoch_of(w, caller.session_id) != caller.epoch:
         # A new process attached while the call ran: like every engine write,
         # the call is compare-and-set on its epoch (ch 07 §9.2).
         raise TokenRefused("epoch_stale", STALE, status=409)
@@ -258,6 +252,5 @@ def _append(w: Writes, caller: Caller, tool: str | None, *, ok: bool, **data: An
 
 def current_turn(w: Writes, session_id: str) -> str | None:
     """The session's running turn, which a call's events belong to."""
-    row = w.execute("SELECT id FROM turns WHERE session_id = ? AND status = 'running' ORDER BY started_at DESC "
-                    "LIMIT 1", (session_id,)).fetchone()
+    row = turns_db.latest_running_id_row(w, session_id)
     return row[0] if row else None

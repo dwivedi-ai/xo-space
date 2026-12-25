@@ -68,18 +68,6 @@ class SnapshotManifest:
         return cls(**{k: v for k, v in raw.items() if k in known})
 
 
-def sha256_file(path: Path) -> str:
-    """SHA-256 of a single file's bytes, streamed."""
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        while True:
-            chunk = fh.read(_CHUNK_READ_BYTES)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def sha256_files_concat(paths: list[Path]) -> str:
     """SHA-256 over the concatenation of multiple files in the given order.
 

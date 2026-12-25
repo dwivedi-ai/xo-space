@@ -78,7 +78,7 @@
       ]
     },
     "error": {
-      "description": "The last poll failure, or null after a poll that succeeded. Structured rather than a bare string because the UI has to tell apart states with different remedies: `not_authenticated` asks the user to connect GitHub, `not_found` says the repo is gone, `network` says wait. `kind` is the closed vocabulary in connectors/github_issues.ERROR_KINDS, so an unrecognised state fails here instead of reaching the UI as an unhandled string.",
+      "description": "The last poll failure, or null after a poll that succeeded. Structured rather than a bare string because the UI has to tell apart states with different remedies: `not_authenticated` asks the user to connect GitHub, `not_found` says the repo is gone, `network` says wait. `kind` is the closed vocabulary in connectors/github/issues.ERROR_ANSWERS, so an unrecognised state fails here instead of reaching the UI as an unhandled string.",
       "oneOf": [
         {
           "type": "null"

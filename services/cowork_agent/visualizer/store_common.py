@@ -1,6 +1,6 @@
 """
-Shapes shared by the stores that own an authored document — workitems, peers
-and the runtime claims file. Each keeps its own schema, validation and error
+Shapes shared by the stores that own an authored document — todos and peers.
+Each keeps its own schema, validation and error
 type; only what was identical across them lives here.
 """
 
@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.atomic_write import (
     CorruptDocumentError,
     write_json_owned,
 )

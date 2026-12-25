@@ -21,8 +21,6 @@ TOKEN_URL = "https://api.vercel.com/login/oauth/token"
 REGISTER_URL = "https://api.vercel.com/login/oauth/register"
 USERINFO_URL = "https://api.vercel.com/login/oauth/userinfo"
 REVOKE_URL = "https://api.vercel.com/login/oauth/token/revoke"
-INTROSPECT_URL = "https://api.vercel.com/login/oauth/token/introspect"
-
 DEFAULT_SCOPES = ("openid", "email", "profile", "offline_access")
 
 HTTP_TIMEOUT = 15.0
@@ -260,17 +258,6 @@ async def revoke_token(
         log.warning("Vercel token revocation failed: HTTP %s", resp.status_code)
         return False
     return True
-
-
-async def introspect(token: str) -> dict[str, Any]:
-    """Ask Vercel whether a token is active; {} when the call fails."""
-    resp = await _post_form(INTROSPECT_URL, {"token": token})
-    if resp.status_code != 200:
-        return {}
-    try:
-        return resp.json()
-    except ValueError:
-        return {}
 
 
 async def fetch_userinfo(access_token: str) -> Identity:

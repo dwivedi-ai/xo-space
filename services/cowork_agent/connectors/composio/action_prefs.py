@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Dict
 
 from services.cowork_agent.connectors.composio import paths
-from services.cowork_agent.visualizer.atomic_write import write_json_atomic
-from services.cowork_agent.visualizer.flock import locked
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.atomic_write import write_json_atomic
+from services.storage.flock import locked
+from services.storage.reader import read_json
 
 log = logging.getLogger(__name__)
 
@@ -101,10 +101,6 @@ def load_prefs() -> Dict[str, Dict[str, bool]]:
             _store_path(),
         )
     return {}
-
-
-def get_toolkit_prefs(toolkit_id: str) -> Dict[str, bool]:
-    return dict(load_prefs().get(toolkit_id, {}))
 
 
 def disabled_slugs(toolkit_id: str) -> frozenset[str]:

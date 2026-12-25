@@ -2,6 +2,7 @@
   "name": "codex",
   "boot_rank": 2,
   "binary": "codex",
+  "health_cli": {"key": "codex_cli", "env": "CODEX_CLI_PATH"},
   "account_kind": "openai",
   "lifecycle": {
     "install": {"command": ["sh", "-c", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"], "needs": ["curl"]},
@@ -22,9 +23,6 @@
   "cwd": "~",
   "project_config_paths": [".codex/**"],
   "cli_timeout_seconds": 300,
-  "api": {
-    "session_header": ""
-  },
   "model_prefix": "codex",
   "inherited_env": {"prefixes": ["CODEX_"], "keep": ["CODEX_HOME"]},
   "mcp": {

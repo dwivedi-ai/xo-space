@@ -20,11 +20,15 @@ which agent answers, on every call:
   `DEFAULT_AGENT`, when `AGENT_NAME` is unset), else `default_runtime()`.
 * `default_runtime()`: what a thread runs on when nobody chose. The first
   runtime among the Space setting (the runtime policy's `default`, mirrored
-  here by storm), `AGENT_NAME` and `DEFAULT_AGENT`; else `opencode`, whatever
-  else is signed in: it works without an account, and boot installs it.
+  here by storm), `AGENT_NAME` and `DEFAULT_AGENT`; else the runtime whose
+  manifest says `"safe_boot": true`, whatever else is signed in: it works
+  without an account, and boot installs it. While
+  that one (`wanted_runtime()`) isn't installed, the runtime standing in for
+  it (`services/runtime_lifecycle/stand_in.py`).
 
-A name in either variable that matches no manifest raises, so a typo stops the
-boot instead of turning the Space into another agent's.
+A name in either variable that matches no manifest (a typo, or an agent this
+version no longer has) counts as unset, and is warned about once: the Space
+starts on the agent the order above gives without it.
 
 `AGENT_NAMES` (a JSON list, from the template) is read here too, by
 `listed_agents()`: the runtimes boot installs and sets up besides the named
@@ -33,6 +37,7 @@ exactly as it does on `AGENT_NAME` alone.
 """
 
 import json
+import logging
 import os
 import shutil
 from dataclasses import dataclass
@@ -40,6 +45,8 @@ from pathlib import Path
 from typing import Any
 
 from app.core.paths import AGENTS_DIR
+
+log = logging.getLogger(__name__)
 
 
 def _expand(value: str | None) -> Path | None:
@@ -69,8 +76,6 @@ class AgentManifest:
     cli_timeout_seconds: int
     api_url: str
     api_token: str
-    api_model: str
-    session_header: str
     model_prefix: str
     model_capabilities: dict
     command_templates: dict[str, list[str]]
@@ -131,7 +136,6 @@ def _build_manifest(path: Path) -> AgentManifest:
     api = raw.get("api") or {}
     api_url = os.getenv(api.get("url_env", "")) or api.get("url_default", "")
     api_token = os.getenv(api.get("token_env", "")) or api.get("token_default", "")
-    api_model = os.getenv(api.get("model_env", "")) or api.get("model_default", "")
 
     return AgentManifest(
         name=req("name"),
@@ -146,8 +150,6 @@ def _build_manifest(path: Path) -> AgentManifest:
         cli_timeout_seconds=int(raw.get("cli_timeout_seconds", 30)),
         api_url=api_url,
         api_token=api_token,
-        api_model=api_model,
-        session_header=api.get("session_header", ""),
         model_prefix=raw.get("model_prefix", raw["name"]),
         model_capabilities=dict(raw.get("model_capabilities") or {}),
         command_templates=dict(raw.get("commands") or {}),
@@ -203,8 +205,9 @@ def _discover_manifests() -> dict[str, AgentManifest]:
 
 
 _MANIFESTS: dict[str, AgentManifest] | None = None
-_SAFE_BOOT = "opencode"
 _preferred: str | None = None
+_stand_in: tuple[str, str] | None = None     # (the wanted runtime, the one answering for it)
+_warned: set[tuple[str, str]] = set()
 
 
 def _ensure_loaded() -> dict[str, AgentManifest]:
@@ -215,15 +218,17 @@ def _ensure_loaded() -> dict[str, AgentManifest]:
 
 
 def _env_agents() -> list[str]:
-    """`AGENT_NAME` then `DEFAULT_AGENT`, as set; raises for a name with no manifest."""
+    """`AGENT_NAME` then `DEFAULT_AGENT`, as set; a name with no manifest is left out, with a warning."""
     manifests = _ensure_loaded()
     names = []
     for var in ("AGENT_NAME", "DEFAULT_AGENT"):
         name = (os.getenv(var) or "").strip()
-        if name and name not in manifests:
-            raise ValueError(f"{var}='{name}' does not match any manifest. Available: {', '.join(sorted(manifests))}")
-        if name:
+        if name in manifests:
             names.append(name)
+        elif name and (var, name) not in _warned:
+            _warned.add((var, name))
+            log.warning("%s=%r names no agent this version has, so it is ignored. Set it to one of: %s.", var, name,
+                        ", ".join(sorted(manifests)))
     return names
 
 
@@ -294,10 +299,56 @@ def installed_runtimes() -> list[AgentManifest]:
     return [m for m in runtimes() if _cli_installed(m)]
 
 
+def set_stand_in(wanted: str, name: str | None) -> None:
+    """`name` answers while `wanted` isn't installed; None: nobody stands in. Only `stand_in.refresh` calls this."""
+    global _stand_in
+    _stand_in = (wanted, name) if name else None
+
+
 def default_runtime() -> str:
     """The runtime a thread runs on when nobody chose (see the module docstring)."""
+    wanted = wanted_runtime()
+    return _stand_in[1] if _stand_in is not None and _stand_in[0] == wanted else wanted
+
+
+def chosen(name: str) -> str:
+    """`name`, or the runtime it stands in for: what settings show and save, so a stand-in is never saved."""
+    return _stand_in[0] if _stand_in is not None and name == default_runtime() == _stand_in[1] else name
+
+
+def wanted_runtime() -> str:
+    """`default_runtime()` before asking whether it is installed."""
     names = {m.name for m in runtimes()}
-    return next((n for n in (_preferred, *_env_agents()) if n in names), _SAFE_BOOT)
+    return next((n for n in (_preferred, *_env_agents()) if n in names), None) or _safe_boot()
+
+
+def _safe_boot() -> str:
+    """The runtime whose manifest says ``safe_boot``: what a Space with nothing configured starts on."""
+    found = next((m.name for m in runtimes() if m.raw.get("safe_boot")), None)
+    if found is None:
+        raise ValueError(f"no runtime is the safe boot: put \"safe_boot\": true in one manifest under {AGENTS_DIR}")
+    return found
+
+
+def health_clis(*, local: bool) -> dict[str, str]:
+    """The command of each agent whose manifest has a ``health_cli``, by the name ``/health`` gives it.
+
+    ``health_cli`` holds that name (``key``), the setting that changes the command (``env``) and, where a hosted
+    Space keeps it somewhere else than on PATH, its ``hosted_path``. ``local`` looks the command up on PATH.
+    """
+    out: dict[str, str] = {}
+    for agent in all_agents():
+        entry = agent.raw.get("health_cli")
+        if not entry:
+            continue
+        configured = (os.getenv(entry["env"]) or "").strip()
+        if configured and local and os.path.isabs(configured) and not os.path.exists(configured):
+            print(f"⚠️ {entry['env']} points to missing path: {configured}. "
+                  f"Falling back to '{agent.binary}' from PATH.")
+            configured = ""
+        out[entry["key"]] = configured or (
+            (shutil.which(agent.binary) or agent.binary) if local else entry.get("hosted_path", agent.binary))
+    return out
 
 
 def resolve_runtime(name: str) -> str:

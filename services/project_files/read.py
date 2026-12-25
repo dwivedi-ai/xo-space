@@ -49,9 +49,6 @@ PREVIEW_SUFFIXES = frozenset(
     }
 )
 
-PURPOSES = ("preview", "edit")
-
-
 def suffix(rel: str) -> str:
     return PurePosixPath(rel).suffix.lower()
 

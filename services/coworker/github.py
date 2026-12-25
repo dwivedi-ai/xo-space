@@ -1,7 +1,7 @@
 """A GitHub project's pull requests, and one issue or pull request as a person
 opens it, for the coworker's Issues & PRs page.
 
-Read-only towards GitHub (workitems plan, amendment 33). The pull request list
+Read-only towards GitHub. The pull request list
 is the core poll's mirror, never a call per request: the poll reads it in the
 same one-point query as the issues. An opened item's body, comments and checks
 are fetched once and kept next to the mirror (``github/items/``); opening it

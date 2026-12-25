@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 from utils.safe_read import read_text_guarded
 
@@ -32,22 +32,6 @@ logger = logging.getLogger(__name__)
 
 
 # ── Adapter-owned vs watcher-owned field partitions (§3.7) ────────────────────
-
-# Fields the runtime adapters write to ``sessionslist.json``. Used to assert
-# disjointness on merge: if the watcher ever starts writing one of these
-# into ``sessions-augment.json``, ``merge_session_record`` will refuse to
-# stitch and the route will 500. That's the intended fail-closed behaviour.
-_ADAPTER_FIELDS: frozenset[str] = frozenset({
-    "sessionId", "nativeSessionId", "directory", "backend", "updatedAt", "usage",
-})
-
-# Fields the watcher writes to ``sessions-augment.json``. Disjoint from
-# ``_ADAPTER_FIELDS`` by construction.
-_AUGMENT_FIELDS: frozenset[str] = frozenset({
-    "messageCount", "toolCallCount", "taskCount",
-    "firstActivity", "lastActivity", "ended_at", "episode_refs",
-})
-
 
 # ── Plain JSON / JSONL readers ────────────────────────────────────────────────
 
@@ -205,13 +189,3 @@ def merge_sessionslist(
 
 
 # ── Helpers exposed for tests ─────────────────────────────────────────────────
-
-
-def adapter_field_names() -> Iterable[str]:
-    """Exposed for tests / verification (§7.4 wire-allowlist scan)."""
-    return _ADAPTER_FIELDS
-
-
-def augment_field_names() -> Iterable[str]:
-    """Exposed for tests / verification."""
-    return _AUGMENT_FIELDS

@@ -4,6 +4,7 @@
   "install pointer",
   "state layout migration",
   "ui writer key",
+  "ui build",
   "agent setup",
   "template runtime install",
   "shared dependencies",

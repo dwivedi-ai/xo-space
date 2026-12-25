@@ -1,6 +1,6 @@
 """The previewer's version picker: the /file-history + /file?commit= backend.
 
-These tests drive services.cowork_agent.file_history against real git
+These tests drive services.project_files.history against real git
 repositories under a throwaway XO_PROJECTS_ROOT — the parsing is only worth
 trusting against actual ``git log --follow`` / ``git show`` output.
 """
@@ -69,7 +69,7 @@ class RepoFixture(unittest.TestCase):
 
 class FileGitHistoryTests(RepoFixture):
     def test_commits_come_back_newest_first_with_counts(self) -> None:
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         project = self.make_project("demo", repo=True)
         self.commit_file(project, "notes.md", "one\n", "first: add notes")
@@ -92,7 +92,7 @@ class FileGitHistoryTests(RepoFixture):
         self.assertTrue(newest["date"])  # ISO author date
 
     def test_follow_survives_a_rename(self) -> None:
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         project = self.make_project("demo", repo=True)
         self.commit_file(project, "old.md", "body\n", "add old")
@@ -106,7 +106,7 @@ class FileGitHistoryTests(RepoFixture):
         )
 
     def test_history_items_carry_the_path_at_each_commit(self) -> None:
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         project = self.make_project("demo", repo=True)
         self.commit_file(project, "old.md", "body\n", "add old")
@@ -121,7 +121,7 @@ class FileGitHistoryTests(RepoFixture):
         self.assertEqual(by_subject["add old"]["path"], "old.md")
 
     def test_projects_without_a_repo_report_is_repo_false(self) -> None:
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         project = self.make_project("plain", repo=False)
         (project / "readme.md").write_text("hello\n", encoding="utf-8")
@@ -135,7 +135,7 @@ class FileGitHistoryTests(RepoFixture):
         # The projects root itself is a repo, the project is not: rev-parse
         # walks up and finds the outer repo, whose history was never part of
         # the project's address space. That must read as "no repository".
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         git(self.root, "init", "-q")
         project = self.make_project("inner", repo=False)
@@ -148,7 +148,7 @@ class FileGitHistoryTests(RepoFixture):
     def test_a_file_folders_deep_has_its_history(self) -> None:
         # git looks for the repository up to the project, not only up to the
         # file's own folder's parent.
-        from services.cowork_agent.file_history import file_git_history, read_file_at_commit
+        from services.project_files.history import file_git_history, read_file_at_commit
 
         project = self.make_project("demo", repo=True)
         (project / "src" / "deep").mkdir(parents=True)
@@ -161,7 +161,7 @@ class FileGitHistoryTests(RepoFixture):
         self.assertEqual(read_file_at_commit("demo", "src/deep/notes.md", first)["content"], "one\n")
 
     def test_untracked_file_in_a_repo_has_no_commits(self) -> None:
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         project = self.make_project("demo", repo=True)
         (project / "loose.md").write_text("x\n", encoding="utf-8")
@@ -171,7 +171,7 @@ class FileGitHistoryTests(RepoFixture):
         self.assertEqual(out["items"], [])
 
     def test_missing_file_is_none_and_traversal_raises(self) -> None:
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         self.make_project("demo", repo=True)
         self.assertIsNone(file_git_history("demo", "absent.md"))
@@ -179,7 +179,7 @@ class FileGitHistoryTests(RepoFixture):
             file_git_history("demo", "../demo/notes.md")
 
     def test_limit_caps_the_log(self) -> None:
-        from services.cowork_agent.file_history import file_git_history
+        from services.project_files.history import file_git_history
 
         project = self.make_project("demo", repo=True)
         for i in range(4):
@@ -192,7 +192,7 @@ class FileGitHistoryTests(RepoFixture):
 
 class ReadFileAtCommitTests(RepoFixture):
     def test_content_is_the_file_as_that_commit_left_it(self) -> None:
-        from services.cowork_agent.file_history import read_file_at_commit
+        from services.project_files.history import read_file_at_commit
 
         project = self.make_project("demo", repo=True)
         first = self.commit_file(project, "notes.md", "one\n", "first")
@@ -205,7 +205,7 @@ class ReadFileAtCommitTests(RepoFixture):
         self.assertFalse(out["truncated"])
 
     def test_commit_path_reaches_a_pre_rename_version(self) -> None:
-        from services.cowork_agent.file_history import read_file_at_commit
+        from services.project_files.history import read_file_at_commit
 
         project = self.make_project("demo", repo=True)
         first = self.commit_file(project, "old.md", "body\n", "add old")
@@ -217,7 +217,7 @@ class ReadFileAtCommitTests(RepoFixture):
         self.assertEqual(out["name"], "old.md")
 
     def test_unknown_commit_reports_no_content_not_an_error(self) -> None:
-        from services.cowork_agent.file_history import read_file_at_commit
+        from services.project_files.history import read_file_at_commit
 
         project = self.make_project("demo", repo=True)
         self.commit_file(project, "notes.md", "x\n", "only")
@@ -227,7 +227,7 @@ class ReadFileAtCommitTests(RepoFixture):
         self.assertIsNone(out["content"])
 
     def test_non_repo_project_reports_is_repo_false(self) -> None:
-        from services.cowork_agent.file_history import read_file_at_commit
+        from services.project_files.history import read_file_at_commit
 
         project = self.make_project("plain", repo=False)
         (project / "a.md").write_text("x\n", encoding="utf-8")
@@ -237,7 +237,7 @@ class ReadFileAtCommitTests(RepoFixture):
         self.assertIsNone(out["content"])
 
     def test_malformed_commit_and_commit_path_raise(self) -> None:
-        from services.cowork_agent.file_history import read_file_at_commit
+        from services.project_files.history import read_file_at_commit
 
         project = self.make_project("demo", repo=True)
         head = self.commit_file(project, "notes.md", "x\n", "only")
@@ -250,7 +250,7 @@ class ReadFileAtCommitTests(RepoFixture):
                 read_file_at_commit("demo", "notes.md", head, commit_path=bad_path)
 
     def test_oversized_version_is_truncated(self) -> None:
-        from services.cowork_agent.file_history import read_file_at_commit
+        from services.project_files.history import read_file_at_commit
 
         project = self.make_project("demo", repo=True)
         body = "".join(f"line {i}\n" for i in range(200))

@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from services.cowork_agent.local_state import quirq_state_dir
+from services.storage.paths import quirq_state_dir
 from services.cowork_agent.project_layout import (
     runtime_dir_for_project,
     workspace_runtime_dir,
@@ -81,12 +81,11 @@ _PROJECT_OUTPUT_CONTRACT = (
     {
         "path": "workitems.json",
         "tier": _TIER_SYNCED,
-        "producer": "Workitems API (the routes are the file's only writer)",
+        "producer": "Older versions of XO Space; nothing writes it now",
         "purpose": (
-            "Authored work items and GitHub adoption records, with deletion "
-            "tombstones"
+            "Work items from older versions; kept as they were left"
         ),
-        "used_by": "Workitems",
+        "used_by": "Nothing",
     },
     {
         "path": "peers.json",
@@ -105,8 +104,6 @@ _PROJECT_OUTPUT_CONTRACT = (
         "purpose": "Append-only normalized history of sessions, files, tools, and tasks",
         "used_by": "Projects",
     },
-    # The workitems surface spans both tiers on purpose (workitems-plan §3).
-    # The authored half above is durable and travels; these two are not.
     {
         "path": "github/issues.json",
         "tier": _TIER_RUNTIME,
@@ -115,17 +112,16 @@ _PROJECT_OUTPUT_CONTRACT = (
             "Re-fetchable snapshot of the project repo's issues: state, "
             "assignees, poll budget, and last error"
         ),
-        "used_by": "Workitems (adopted items)",
+        "used_by": "GitHub issue list",
     },
     {
         "path": "workitems/claims.json",
         "tier": _TIER_RUNTIME,
-        "producer": "Workitem claim API",
+        "producer": "Older versions of XO Space; nothing writes it now",
         "purpose": (
-            "Which agent session is working which workitem; the only input "
-            "to the derived in_progress"
+            "Which session was working on which work item; kept as it was left"
         ),
-        "used_by": "Workitems",
+        "used_by": "Nothing",
     },
 )
 
@@ -242,12 +238,12 @@ def _description(relative_path: str, *, is_dir: bool) -> str:
             return "Credentials; owner-only, values are never shown"
         if relative_path.endswith("/sessionslist.d"):
             return "Session index shards, one file per session"
-        # The two runtime-tier workitems directories, for the same reason the
+        # Two runtime-tier directories, for the same reason the
         # tiers above are named: they would otherwise be anonymous rows.
         if relative_path.endswith("/github"):
             return "GitHub issue mirror, re-fetched by the poller"
         if relative_path.endswith("/workitems"):
-            return "Live workitem claims for this machine"
+            return "Work item claims from older versions"
         # Connections polling (Inbox): one folder per polled toolkit. The
         # per-toolkit rule is scoped to exactly two segments so a deeper
         # directory does not inherit it.
@@ -309,6 +305,8 @@ def _description(relative_path: str, *, is_dir: bool) -> str:
             return "Collected items, append-only, rotated at 2 MB"
     if relative_path == "secrets/token.json":
         return "Connector credentials (GitHub, Vercel); values are never shown"
+    if relative_path == "secrets/xo-session.json":
+        return "XO sign-in; the value is never shown"
     if relative_path == "settings/onboarding.json":
         return "Installation and onboarding state"
     if name == "state.json":

@@ -35,6 +35,7 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
+from app.db.repositories import sessions as sessions_db, subagents as subagents_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm.redact import redact
 from services.cowork_agent.storm.runs.live import Progress
@@ -53,10 +54,8 @@ END_STATE: Mapping[str, str] = {"completed": "finished", "failed": "failed", "st
 SUMMARY_MAX = 280
 ID_HEX = 16
 #: The columns ``view`` reads, in its order.
-COLUMNS = ("id, seq, session_id, turn_id, parent_run_id, native_run_id, spawn_call_id, kind, agent_type, title, "
-           "background, depth, state, source, started_at, ended_at, last_activity_at, tokens, tool_calls, "
-           "last_tool, summary, transcript_ref, stop_requested_at, stopped_by, epoch")
-NAMES = tuple(name.strip() for name in COLUMNS.split(","))
+COLUMNS = subagents_db.COLUMNS
+NAMES = subagents_db.NAMES
 
 
 def new_id() -> str:
@@ -77,14 +76,11 @@ def started(w: Any, ids: "Ids", info: c.RunInfo, *, turn_id: str | None, epoch: 
     state = "waiting" if waiting else "running"
     if info.hidden:
         return None
-    row = w.execute("SELECT id, state, parent_run_id, source FROM runs WHERE session_id = ? AND native_run_id = ?",
-                    (ids.session_id, info.run_id)).fetchone()
+    row = subagents_db.by_native_id(w, ids.session_id, info.run_id)
     if row is not None:
         run_id, stored, parent, source = row
         if stored not in LIVE:
-            w.execute("UPDATE runs SET state = ?, ended_at = NULL, turn_id = coalesce(?, turn_id), epoch = ?, "
-                      "last_activity_at = ?, stop_requested_at = NULL, stopped_by = NULL WHERE id = ?",
-                      (state, turn_id, epoch, w.now, run_id))
+            subagents_db.restart(w, run_id, state=state, turn_id=turn_id, epoch=epoch, now=w.now)
             _started_event(w, ids, run_id, parent, info, state, source, turn_id, epoch)
         return run_id
     parent = _store_id(w, ids.session_id, info.parent_run_id)
@@ -113,7 +109,7 @@ def found(w: Any, ids: "Ids", infos: Iterable[c.RunInfo], *, epoch: int, native_
         _insert(w, ids.session_id, run_id, seq, info, parent=parent, state=state, source="disk", turn_id=None,
                 epoch=epoch, native_id=native_id)
         if state in ENDED:
-            w.execute("UPDATE runs SET ended_at = ? WHERE id = ?", (w.now, run_id))
+            subagents_db.set_ended_at(w, run_id, w.now)
             w.append("run.finished", _finished_data(run_id, state, None, None, None, 0, 0, None, None),
                      **ids.columns(run_id=info.run_id, epoch=epoch))
         added.append((info.run_id, state))
@@ -129,8 +125,7 @@ def finished(w: Any, ids: "Ids", event: c.RunFinished, *, epoch: int, progress: 
     (``process_ended``: a restart, a crash) and nobody asked is ``lost``
     (ch 14 §5.3). Returns the state stored; None when the store shows no
     live run by that id (an internal one)."""
-    row = w.execute("SELECT id, stopped_by FROM runs WHERE session_id = ? AND native_run_id = ? AND state IN "
-                    "('running', 'waiting')", (ids.session_id, event.run)).fetchone()
+    row = subagents_db.live_by_native_id(w, ids.session_id, event.run)
     if row is None:
         return None
     run_id, requested_by = row
@@ -142,10 +137,9 @@ def finished(w: Any, ids: "Ids", event: c.RunFinished, *, epoch: int, progress: 
     stopped_by = requested_by if state == "stopped" else None
     # Redacted before it is cut, so no part of a secret is kept.
     summary = redact(event.summary)[:SUMMARY_MAX] if event.summary else None
-    w.execute("UPDATE runs SET state = ?, ended_at = ?, last_activity_at = coalesce(?, last_activity_at), tokens = ?, "
-              "tool_calls = ?, last_tool = coalesce(?, last_tool), summary = ?, stopped_by = ? WHERE id = ?",
-              (state, w.now, progress.at, tokens, progress.tool_calls, progress.last_tool, summary, stopped_by,
-               run_id))
+    subagents_db.finish(w, run_id, state=state, ended_at=w.now, last_activity_at=progress.at, tokens=tokens,
+                        tool_calls=progress.tool_calls, last_tool=progress.last_tool, summary=summary,
+                        stopped_by=stopped_by)
     untold(w, ids.session_id, state == "lost")
     usage = dataclasses.asdict(event.usage) if event.usage is not None else None
     w.append("run.finished", _finished_data(run_id, state, event.status, summary, usage, tokens, progress.tool_calls,
@@ -163,10 +157,7 @@ def gone(w: Any, ids: "Ids", runs: Iterable[str], *, epoch: int) -> list[str]:
     lost. Returns their ids."""
     closed = []
     for run in runs:
-        row = w.execute("UPDATE runs SET state = CASE WHEN stopped_by IS NULL THEN 'finished' ELSE 'stopped' END, "
-                        "ended_at = ? WHERE session_id = ? AND native_run_id = ? AND state IN ('running', 'waiting') "
-                        "RETURNING id, state, tokens, tool_calls, last_tool, stopped_by",
-                        (w.now, ids.session_id, run)).fetchone()
+        row = subagents_db.finish_gone(w, ids.session_id, run, ended_at=w.now)
         if row is None:
             continue
         run_id, state, tokens, tool_calls, last_tool, stopped_by = row
@@ -180,8 +171,7 @@ def set_waiting(w: Any, ids: "Ids", run: str, *, waiting: bool, turn_id: str | N
     """A live run's call is held for the person (``waiting``), or no longer
     is (``running``): ``run.state``. Nothing for a run the store doesn't show."""
     new, old = ("waiting", "running") if waiting else ("running", "waiting")
-    row = w.execute("UPDATE runs SET state = ? WHERE session_id = ? AND native_run_id = ? AND state = ? "
-                    "RETURNING id, stop_requested_at, stopped_by", (new, ids.session_id, run, old)).fetchone()
+    row = subagents_db.change_state(w, ids.session_id, run, new=new, old=old)
     if row is not None:
         w.append("run.state", {"run_id": row[0], "state": new, "stop_requested_at": row[1], "stopped_by": row[2]},
                  **ids.columns(turn_id=turn_id, run_id=run, epoch=epoch))
@@ -191,9 +181,7 @@ def backgrounded(w: Any, ids: "Ids", run: str, *, epoch: int) -> bool:
     """A live run started as part of its turn now runs in the background:
     its row says so, with ``run.state`` (``background: true``), once.
     Nothing for a run the store doesn't show, or one already background."""
-    row = w.execute("UPDATE runs SET background = 1 WHERE session_id = ? AND native_run_id = ? AND background = 0 "
-                    "AND state IN ('running', 'waiting') RETURNING id, state, stop_requested_at, stopped_by",
-                    (ids.session_id, run)).fetchone()
+    row = subagents_db.set_background(w, ids.session_id, run)
     if row is None:
         return False
     w.append("run.state", {"run_id": row[0], "state": row[1], "stop_requested_at": row[2], "stopped_by": row[3],
@@ -207,9 +195,7 @@ def request_stop(w: Any, ids: "Ids", runs: Iterable[str], *, by: str, epoch: int
     end event confirms the stop (ch 14 §4.3). Returns the store ids."""
     asked = []
     for run in runs:
-        row = w.execute("UPDATE runs SET stop_requested_at = ?, stopped_by = ? WHERE session_id = ? AND "
-                        "native_run_id = ? AND state IN ('running', 'waiting') RETURNING id, state",
-                        (w.now, by, ids.session_id, run)).fetchone()
+        row = subagents_db.set_stop_requested(w, ids.session_id, run, at=w.now, by=by)
         if row is None:
             continue
         w.append("run.state", {"run_id": row[0], "state": row[1], "stop_requested_at": w.now, "stopped_by": by},
@@ -223,15 +209,10 @@ def lose(w: Any, *, now: str, session_id: str | None = None, before_epoch: int |
     ``lost``, with ``run.finished``: every one (boot recovery), one
     session's, or one session's from processes before ``before_epoch``.
     Returns the store ids per session."""
-    rows = w.execute(
-        "SELECT r.id, r.session_id, r.native_run_id, r.turn_id, r.epoch, r.tokens, r.tool_calls, r.last_tool, "
-        "s.chat_id, s.thread_ts FROM runs r JOIN sessions s ON s.id = r.session_id "
-        "WHERE r.state IN ('running', 'waiting') AND (:session IS NULL OR r.session_id = :session) "
-        "AND (:before IS NULL OR r.epoch < :before) ORDER BY r.seq",
-        {"session": session_id, "before": before_epoch}).fetchall()
+    rows = subagents_db.live_with_place(w, session_id, before_epoch)
     lost: dict[str, list[str]] = {}
     for run_id, session, native, turn_id, epoch, tokens, tool_calls, last_tool, chat_id, thread_ts in rows:
-        w.execute("UPDATE runs SET state = 'lost', ended_at = ?, stopped_by = NULL WHERE id = ?", (now, run_id))
+        subagents_db.mark_lost(w, run_id, now)
         w.append("run.finished", _finished_data(run_id, "lost", None, None, None, tokens, tool_calls, last_tool, None),
                  chat_id=chat_id, session_id=session, thread_ts=thread_ts, turn_id=turn_id, run_id=native,
                  epoch=epoch)
@@ -253,7 +234,7 @@ def untold(w: Any, session_id: str, count: int) -> None:
     only found on disk after its process was gone doesn't: nobody saw it
     work."""
     if count:
-        w.execute("UPDATE sessions SET runs_lost_untold = runs_lost_untold + ? WHERE id = ?", (count, session_id))
+        sessions_db.add_runs_lost_untold(w, session_id, count)
 
 
 def untold_note(count: int) -> str:
@@ -279,12 +260,7 @@ def counts(conn: "sqlite3.Connection", session_ids: Sequence[str], *,
            for s in session_ids}
     if not session_ids:
         return out
-    marks = ", ".join("?" * len(session_ids))
-    kind_clause = f" AND kind IN ({', '.join('?' * len(kinds))})" if kinds else ""
-    for session, *numbers in conn.execute(
-            "SELECT session_id, sum(state = 'running'), sum(state = 'waiting'), sum(state = 'finished'), "
-            "sum(state = 'failed'), sum(state = 'stopped'), sum(state = 'lost'), count(*), sum(tokens) FROM runs "
-            f"WHERE session_id IN ({marks}){kind_clause} GROUP BY session_id", (*session_ids, *kinds)):
+    for session, *numbers in subagents_db.counts_by_session(conn, session_ids, kinds):
         out[session] = dict(zip(("running", "waiting", "done", "failed", "stopped", "lost", "total", "tokens"),
                                 numbers))
     return out
@@ -304,7 +280,7 @@ def view(row: Sequence[Any]) -> dict[str, Any]:
 def _store_id(w: Any, session_id: str, native: str | None) -> str | None:
     if not native:
         return None
-    row = w.execute("SELECT id FROM runs WHERE session_id = ? AND native_run_id = ?", (session_id, native)).fetchone()
+    row = subagents_db.id_by_native_id(w, session_id, native)
     return row[0] if row else None
 
 
@@ -313,11 +289,11 @@ def _insert(w: Any, session_id: str, run_id: str, seq: int, info: c.RunInfo, *, 
     # The transcript pointer names the CLI session the run belongs to, which
     # outlives a later change of the session's own native id.
     ref = json.dumps({"native_id": native_id, "run": info.run_id}) if native_id else None
-    w.execute("INSERT INTO runs (id, seq, session_id, turn_id, parent_run_id, native_run_id, spawn_call_id, kind, "
-              "agent_type, title, background, depth, state, source, started_at, last_activity_at, transcript_ref, "
-              "epoch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, json(?), ?)",
-              (run_id, seq, session_id, turn_id, parent, info.run_id, info.spawn_call_id, info.kind, info.agent_type,
-               redact(info.title), int(info.background), info.depth, state, source, w.now, w.now, ref, epoch))
+    subagents_db.insert(w, run_id=run_id, seq=seq, session_id=session_id, turn_id=turn_id, parent_run_id=parent,
+                        native_run_id=info.run_id, spawn_call_id=info.spawn_call_id, kind=info.kind,
+                        agent_type=info.agent_type, title=redact(info.title), background=int(info.background),
+                        depth=info.depth, state=state, source=source, started_at=w.now, last_activity_at=w.now,
+                        transcript_ref=ref, epoch=epoch)
 
 
 def _started_event(w: Any, ids: "Ids", run_id: str, parent: str | None, info: c.RunInfo, state: str, source: str,

@@ -281,7 +281,7 @@ class _ApiCase(_IsolatedState, unittest.IsolatedAsyncioTestCase):
         super().setUp()
         for patcher in (
             mock.patch.object(rc, "resolve_binary", return_value=BIN),
-            mock.patch.object(rc, "codex_oauth_connected", return_value=True),
+            mock.patch.object(rc, "signed_in", return_value=True),
             mock.patch.object(rc, "_live_pid", return_value=4242),
         ):
             patcher.start()

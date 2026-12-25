@@ -2,7 +2,7 @@
 
 Every view answers every runtime's usage on this machine as one, from the usage
 service (``services.telemetry``); session rows of the dashboard gain a ``runtime``
-label. ``/api/chat/runtimes/{name}/usage/*`` answers that runtime's alone.
+label. ``/api/chat/runtimes/{name}/usage`` answers that runtime's alone.
 """
 
 from typing import Any, Optional
@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from routers.runtime_scope import PREFIX, installed_runtime, unsupported
 from services import telemetry
 
-_routes = APIRouter()
+_routes = APIRouter()          # the Space and each runtime
+_space_only = APIRouter()      # every runtime together
 
 
 def _usage(request: Request) -> Any:
@@ -61,7 +62,7 @@ def usage_dashboard(
     return usage.dashboard(window={"days": days, "tz": tz_resolved})
 
 
-@_routes.get("/usage/analytics")
+@_space_only.get("/usage/analytics")
 def usage_analytics(
     days: Optional[int] = Query(None, description="Limit to last N days"),
     start: Optional[str] = Query(None, description="Start date (YYYY-MM-DD)"),
@@ -74,7 +75,7 @@ def usage_analytics(
     return usage.analytics(window=_window_from_query(days, start, end, tz))
 
 
-@_routes.get("/usage/summary")
+@_space_only.get("/usage/summary")
 def usage_summary(
     days: Optional[int] = Query(None, description="Limit to last N days"),
     start: Optional[str] = Query(None, description="Start date (YYYY-MM-DD)"),
@@ -87,7 +88,7 @@ def usage_summary(
     return usage.summary(window=_window_from_query(days, start, end, tz))
 
 
-@_routes.get("/usage/summary/card")
+@_space_only.get("/usage/summary/card")
 def usage_summary_card(
     days: int = Query(5, description="Number of days to include (default 5)"),
     tz: str = Query("local", description="Day-bucket timezone: 'local' or 'utc'"),
@@ -97,14 +98,14 @@ def usage_summary_card(
     return usage.summary_card(window={"days": days, "tz": tz})
 
 
-@_routes.get("/usage/sessions")
+@_space_only.get("/usage/sessions")
 def usage_sessions(usage: telemetry.Usage = Depends(_usage)):
     """List every discovered session with basic metadata.
     ``messageCount`` is assistant-only (preserved legacy contract)."""
     return usage.list_sessions()
 
 
-@_routes.get("/usage/sessions/{session_id}")
+@_space_only.get("/usage/sessions/{session_id}")
 def usage_session(
     session_id: str,
     start: Optional[str] = Query(None, description="Start date (YYYY-MM-DD)"),
@@ -124,4 +125,5 @@ def usage_session(
 
 router = APIRouter(tags=["usage"])
 router.include_router(_routes, prefix="/api")
+router.include_router(_space_only, prefix="/api")
 router.include_router(_routes, prefix=PREFIX, dependencies=[Depends(installed_runtime)])

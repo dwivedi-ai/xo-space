@@ -116,9 +116,9 @@ class UsageTests(unittest.TestCase):
         self.client = _client()
 
     def test_a_named_runtime_answers_with_its_own_usage(self) -> None:
-        views = mock.Mock(**{"list_sessions.return_value": [{"id": "c"}]})
+        views = mock.Mock(**{"dashboard.return_value": {"id": "c"}})
         with _installed("codex"), mock.patch.object(usage.telemetry, "runtime_views", return_value=views) as chosen:
-            self.assertEqual(self.client.get("/api/chat/runtimes/codex/usage/sessions").json(), [{"id": "c"}])
+            self.assertEqual(self.client.get("/api/chat/runtimes/codex/usage").json(), {"id": "c"})
         chosen.assert_called_once_with("codex", session_id=None)
 
     def test_native_usage_views_keep_the_adapter_response(self) -> None:
@@ -135,7 +135,7 @@ class UsageTests(unittest.TestCase):
 
     def test_a_runtime_not_installed_is_409_and_an_unknown_name_404(self) -> None:
         with _installed():
-            self.assertEqual(self.client.get("/api/chat/runtimes/codex/usage/sessions").status_code, 409)
+            self.assertEqual(self.client.get("/api/chat/runtimes/codex/usage").status_code, 409)
         response = self.client.get("/api/chat/runtimes/nope/usage")
         self.assertEqual((response.status_code, response.json()), (404, UNKNOWN))
 
@@ -145,12 +145,6 @@ class OauthTests(unittest.TestCase):
         oauth = xo_manifest.build_static_manifest("claude_code")["models"]["oauth"]
         expected = {key for runtime in reg.runtimes() for key in xo_manifest.own_oauth(runtime.name)}
         self.assertEqual({key for key, node in oauth.items() if node["enabled"]}, expected)
-
-    def test_a_disabled_models_section_still_cascades(self) -> None:
-        exception = next(m.name for m in reg.all_agents() if m.boot_rank is None
-                         and xo_manifest._load_capabilities(m.name)["models"].get("enabled") is False)
-        oauth = xo_manifest.build_static_manifest(exception)["models"]["oauth"]
-        self.assertFalse(any(node["enabled"] for node in oauth.values()))
 
     def test_providers_status_adds_other_runtimes_enabled_missing_entries_from_the_advisory(self) -> None:
         facts = {"a": RuntimeFacts("a", installed=True, signed_in=True),

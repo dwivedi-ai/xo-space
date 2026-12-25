@@ -1,5 +1,13 @@
 {
   "gateway_token_env": "API_SERVER_KEY",
   "timeout": 120,
-  "startup_skills": ["okx", "okx-a2a-hermes"]
+  "startup_skills": ["okx", "okx-a2a-hermes"],
+  "skills": [
+    {
+      "name": "okx-a2a-hermes",
+      "description": "@okxweb3/a2a-hermes — OKX a2a connector for hermes (declared only in hermes settings)",
+      "command": "npm install -g @okxweb3/a2a-hermes",
+      "success_message": "OKX a2a-hermes installed."
+    }
+  ]
 }

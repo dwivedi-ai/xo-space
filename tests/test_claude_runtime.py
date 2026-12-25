@@ -26,6 +26,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Callable
 from unittest import mock
 
 from services.cowork_agent.adapters import contract as c
@@ -41,7 +42,7 @@ from services.cowork_agent.adapters.claude_code.runtime.wire import ContentCount
 from tests.fakes import claude, expect, install, scenario
 from tests.fakes.host import ScriptedHost
 from tests.test_runtime_conformance import wait_for_event
-from utils.commands import live_processes
+from utils.commands import live_processes, spawn_stream
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURE_HOME = REPO / "tests" / "fixtures" / "claude-home"
@@ -1634,7 +1635,7 @@ class ModelRowsTests(unittest.TestCase):
 class ModelsRouteTests(unittest.TestCase):
     def test_api_models_rows_keep_todays_shape(self) -> None:
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         fresh = ClaudeRuntime()
@@ -1652,18 +1653,18 @@ class ModelsRouteTests(unittest.TestCase):
 
     def test_api_models_lists_nothing_when_the_cli_is_missing(self) -> None:
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         with mock.patch.dict(os.environ, {"CLAUDE_CLI_PATH": "/nonexistent/claude"}), \
                 mock.patch.object(runtime_pkg, "_RUNTIME", ClaudeRuntime()), \
-                self.assertLogs("services.cowork_agent.storm.engine.catalog_rows", "WARNING"):
+                self.assertLogs("tests.model_rows", "WARNING"):
             self.assertEqual(http_models("claude_code", runtime_pkg.runtime(), Catalogs()), [])
 
 
     def test_api_models_lists_nothing_when_the_cli_isnt_executable(self) -> None:
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1672,45 +1673,71 @@ class ModelsRouteTests(unittest.TestCase):
             binary.chmod(0o644)                    # present, not executable: PermissionError, was a 500
             with mock.patch.dict(os.environ, {"CLAUDE_CLI_PATH": str(binary), "HOME": tmp}), \
                     mock.patch.object(runtime_pkg, "_RUNTIME", ClaudeRuntime()), \
-                    self.assertLogs("services.cowork_agent.storm.engine.catalog_rows", "WARNING") as logs:
+                    self.assertLogs("tests.model_rows", "WARNING") as logs:
                 self.assertEqual(http_models("claude_code", runtime_pkg.runtime(), Catalogs()), [])
         self.assertIn("cli_missing", logs.output[0])
 
 
+class CountingLauncher:
+    """Counts the processes a runtime's probes start, as it starts them: a
+    fake's own record misses one killed before it could write."""
+
+    def __init__(self, before: Callable[[], None] = lambda: None) -> None:
+        self.spawns, self.before = 0, before
+
+    async def spawn(self, argv, *, cwd, env, label):
+        self.spawns += 1
+        await asyncio.to_thread(self.before)
+        return await spawn_stream(argv, cwd=cwd, env=env, label=label)
+
+
 class ModelsRouteConcurrencyTests(unittest.TestCase):
-    """/api/models as FastAPI runs it: several worker threads, each with its
+    """Models read as a sync route reads them: several worker threads, each with its
     own event loop, calling at once on a cold cache."""
 
     def call_three(self, steps: list[dict]) -> tuple[list, int]:
+        """The three calls' rows and the processes they started. The first
+        one's CLI starts only once all three have asked."""
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         with tempfile.TemporaryDirectory() as tmp:
             fake = install("claude", Path(tmp) / "bin", scenario(steps))
             out: list = [None] * 3
+            asked = threading.Semaphore(0)
+            launcher = CountingLauncher(before=lambda: [asked.acquire() for _ in range(3)])
+            runtime = ClaudeRuntime(launcher=launcher)
+            get = runtime._models.get
+
+            async def asking(*args, **kwargs):
+                asked.release()
+                return await get(*args, **kwargs)
 
             def call(i: int) -> None:
                 out[i] = http_models("claude_code", runtime_pkg.runtime(), Catalogs())
 
             with mock.patch.dict(os.environ, {"CLAUDE_CLI_PATH": str(fake.path), "HOME": tmp}), \
-                    mock.patch.object(runtime_pkg, "_RUNTIME", ClaudeRuntime()), \
-                    mock.patch.object(runtime_pkg.probe, "INITIALIZE_PROBE_TIMEOUT_S", 1.0):
+                    mock.patch.object(runtime._models, "get", asking), \
+                    mock.patch.object(runtime_pkg, "_RUNTIME", runtime):
                 threads = [threading.Thread(target=call, args=(i,)) for i in range(3)]
                 for t in threads:
                     t.start()
                 for t in threads:
-                    t.join(20)
-            return out, len(fake.invocations())
+                    t.join()                    # the probe's own timeout ends a call
+            return out, launcher.spawns
 
     def test_three_threads_on_a_slow_healthy_cli_all_get_the_models_from_one_spawn(self) -> None:
-        out, spawns = self.call_three([{"sleep": 0.5}, *claude.initialize()])
+        out, spawns = self.call_three(claude.initialize())
         self.assertEqual([[r["id"] for r in rows] for rows in out], [["claude_code/default", "claude_code/haiku",
                                                                      "claude_code/claude-haiku-4-5-20251001"]] * 3)
         self.assertEqual(spawns, 1)
 
     def test_three_threads_on_a_hung_cli_all_get_nothing_from_one_spawn(self) -> None:
-        with self.assertLogs("services.cowork_agent.storm.engine.catalog_rows", "WARNING"):
+        from services.cowork_agent.adapters.claude_code.runtime import probe
+
+        with self.assertLogs("tests.model_rows", "WARNING"), \
+                mock.patch.object(probe, "INITIALIZE_PROBE_TIMEOUT_S", 1.0):
             out, spawns = self.call_three([{"sleep": 30}])
         self.assertEqual(out, [[], [], []])
         self.assertEqual(spawns, 1)
@@ -1718,7 +1745,7 @@ class ModelsRouteConcurrencyTests(unittest.TestCase):
 
 class ModelsProbeFailureTests(unittest.IsolatedAsyncioTestCase):
     """A CLI that can't answer costs one probe per ``MODELS_FAILURE_TTL_S``,
-    never one per /api/models call."""
+    never one per read."""
 
     TIMEOUT = "services.cowork_agent.adapters.claude_code.runtime.probe.INITIALIZE_PROBE_TIMEOUT_S"
     ANSWERING_TIMEOUT_S = 30.0      # far past a fake's start under load
@@ -1735,10 +1762,11 @@ class ModelsProbeFailureTests(unittest.IsolatedAsyncioTestCase):
         timeout = mock.patch(self.TIMEOUT, 0.5)
         timeout.start()
         self.addCleanup(timeout.stop)
-        self.runtime = ClaudeRuntime(claude_home=self.root / ".claude")
+        self.launcher = CountingLauncher()
+        self.runtime = ClaudeRuntime(launcher=self.launcher, claude_home=self.root / ".claude")
 
     def probes(self) -> int:
-        return len(self.fake.invocations())
+        return self.launcher.spawns
 
     def answering(self):
         """For a CLI that does answer: the 0.5 s is for the hung one, and a
@@ -1752,9 +1780,8 @@ class ModelsProbeFailureTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_hung_cli_is_asked_once_then_answered_from_memory(self) -> None:
         self.assertEqual((await self.failure()).code, "timeout")
-        started = time.monotonic()
         again = await self.failure()
-        self.assertLess(time.monotonic() - started, 0.3)       # no second 0.5 s wait
+        self.assertIn("not asked again yet", again.message)     # from memory
         self.assertEqual(again.code, "timeout")
         self.assertEqual(self.probes(), 1)                      # and no second process
 
@@ -1774,11 +1801,9 @@ class ModelsProbeFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.probes(), 2)
 
     async def test_concurrent_calls_share_one_hung_probe_and_its_failure(self) -> None:
-        started = time.monotonic()
         results = await asyncio.gather(*(self.runtime.models() for _ in range(3)), return_exceptions=True)
-        self.assertLess(time.monotonic() - started, 2.0)       # one 0.5 s timeout, not three
         self.assertEqual([r.code for r in results], ["timeout"] * 3)
-        self.assertEqual(self.probes(), 1)
+        self.assertEqual(self.probes(), 1)                      # so one timeout, not three
 
     async def test_concurrent_calls_share_one_slow_healthy_probe(self) -> None:
         slow = install("claude", self.root / "bin", scenario([{"sleep": 0.3}, *claude.initialize()]))

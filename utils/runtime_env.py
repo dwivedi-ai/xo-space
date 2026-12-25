@@ -4,7 +4,7 @@ Two things both ``services/`` and ``utils/`` have to agree on, defined once:
 
 - ``quirq_state_dir()`` — the machine-local Quirq state root, defined in
   ``app/core/paths.py``. Re-exported by
-  ``services.cowork_agent.local_state`` (the documented entry point for
+  ``services.storage.paths`` (the documented entry point for
   service code); ``utils/commands/scheduler.py`` imports it from here because
   ``utils/`` must not import ``services/``.
 - ``watcher_tick_interval_seconds()`` — how often the visualizer watcher

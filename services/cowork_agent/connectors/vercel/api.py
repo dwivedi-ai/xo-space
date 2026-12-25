@@ -12,8 +12,6 @@ log = logging.getLogger(__name__)
 
 API_BASE = "https://api.vercel.com"
 USER_URL = f"{API_BASE}/v2/user"
-TOKENS_PAGE = "https://vercel.com/account/settings/tokens"
-
 HTTP_TIMEOUT = 10.0
 
 

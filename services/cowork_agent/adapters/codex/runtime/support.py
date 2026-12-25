@@ -39,10 +39,6 @@ MAIN_CHECKOUT_CONFIG_PATHS: tuple[str, ...] = ()
 #: request codex sends for it (``host``) or by codex's own config (``cli``).
 DENIABLE = {"edit": "host", "create": "host", "delete": "host", "shell": "host", "web_fetch": "cli",
             "web_search": "cli", "worktree": "cli", "schedule": "cli"}
-#: Tool refs codex has no tool for: nothing to deny.
-ABSENT = frozenset({"worktree", "schedule"})
-
-
 def _item(feature: str, mechanism: str, *, support: str = "native", enforced_by: str = "cli",
           note: str = "") -> SupportItem:
     return SupportItem(feature=feature, support=support, mechanism=mechanism, enforced_by=enforced_by, note=note)

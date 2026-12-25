@@ -11,8 +11,8 @@ from typing import Any, Iterable, Optional, Sequence
 
 from services.cowork_agent import project_layout
 from services.cowork_agent.connectors.github.issues import IssuesResult, RateLimit
-from services.cowork_agent.visualizer.atomic_write import write_json_atomic_if_changed
-from services.cowork_agent.visualizer.flock import locked
+from services.storage.atomic_write import write_json_atomic_if_changed
+from services.storage.flock import locked
 from utils.safe_read import read_text_guarded
 
 logger = logging.getLogger(__name__)
@@ -133,12 +133,6 @@ class MirrorState:
     #: them until someone touched it: one full read of the open issues
     #: refills them (see ``poll_project``).
     needs_refill: bool = False
-
-    @property
-    def seeded(self) -> bool:
-        """Whether an incremental poll is safe. False on a fresh or reset mirror."""
-        return bool(self.since)
-
 
 def load_state(project: str, *, repo: Optional[str] = None) -> MirrorState:
     """Read the mirror's poll state for ``project``."""
@@ -589,18 +583,3 @@ def record_failure(project: str, *, repo: Optional[str], result: IssuesResult) -
             open_pulls_total=_carried_total(previous) if same_repo else None,
         )
         return _write(path, payload)
-
-
-def reset_mirror(project: str) -> bool:
-    """Delete the mirror. ``True`` iff a file was removed."""
-    path = mirror_path(project)
-    if path is None:
-        return False
-    try:
-        path.unlink()
-        return True
-    except FileNotFoundError:
-        return False
-    except OSError as exc:
-        logger.warning("could not reset github mirror %s: %s", path, exc)
-        return False

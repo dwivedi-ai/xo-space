@@ -31,10 +31,6 @@ class Halted:
     release_s: float
     total_s: float
 
-    @property
-    def sweep_s(self) -> float:
-        return self.swept.scan_s + self.swept.kill_s
-
     def record(self, status: str) -> dict[str, Any]:
         """The event's data; ``status`` is the session's as the event is written."""
         return {"status": status, "reason": self.reason, "by": self.by, "turn": self.turn_id,

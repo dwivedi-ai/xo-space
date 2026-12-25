@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from services.cowork_agent.local_state import quirq_state_dir
+from services.storage.paths import quirq_state_dir
 from utils import runtime_env
 from utils.commands import scheduler
 
@@ -81,9 +81,9 @@ class SchedulerTests(unittest.TestCase):
 
     # ── Task 1: validation and the store ──
 
-    def test_state_root_is_the_one_local_state_exposes(self) -> None:
+    def test_state_root_is_the_one_storage_paths_exposes(self) -> None:
         # One definition each (utils/runtime_env.py): the state root, re-exported
-        # by local_state, and the scheduler's folder beneath it.
+        # by storage/paths.py, and the scheduler's folder beneath it.
         self.assertIs(scheduler.scheduler_dir, runtime_env.scheduler_dir)
         self.assertEqual(scheduler.scheduler_dir(), quirq_state_dir() / "scheduler")
 

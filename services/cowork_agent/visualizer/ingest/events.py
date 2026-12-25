@@ -17,8 +17,8 @@ def compute_latency_ms(user_ts: str, assistant_ts: str) -> Optional[int]:
     ts is malformed, when the delta is negative (clock skew / out-
     of-order events), or when it exceeds :data:`_LATENCY_MAX_S`
     (treated as a pause/resume rather than a real response time —
-    same semantics the canonical aggregator uses; see
-    ``services/cowork_agent/adapters/claude_code/usage.py``).
+    same semantics the canonical aggregator uses; see the
+    ``usage`` capability of an adapter).
     """
     try:
         u = datetime.fromisoformat(user_ts.replace("Z", "+00:00"))
@@ -36,11 +36,11 @@ class Event:
     """Base class for every normalised event.
 
     Every event has a timestamp (ISO-8601 UTC), the native session id
-    (Claude's ``sessionId`` field — the per-jsonl UUID), and the
+    (the id the agent's own log gives the session), and the
     runtime name. Sinks key state by ``(runtime, native_session_id)``.
 
-    ``project_id`` is filled in by the source layer (the PII filter is
-    stateless and doesn't know it; the source knows which project the
+    ``project_id`` is filled in by the source layer (a source's log filter
+    is stateless and doesn't know it; the source knows which project the
     jsonl belongs to and back-fills via ``dataclasses.replace`` before
     handing events to the watcher loop). Defaults to ``""`` so the
     filter can construct events without it; sinks reject empty.
@@ -94,8 +94,8 @@ class UsageObserved(Event):
     ``latency_ms`` is the wall-clock gap between the preceding user
     message and this assistant turn, in milliseconds. ``None`` when
     the source can't derive it (user message preceded the watcher's
-    offset, or the backend doesn't surface per-turn timing — hermes
-    today). The stats sink only accumulates non-None values.
+    offset, or the backend doesn't surface per-turn timing).
+    The stats sink only accumulates non-None values.
     """
 
     input_tokens: int = 0
@@ -110,9 +110,8 @@ class UsageObserved(Event):
 class ToolUseObserved(Event):
     """A tool_use event (the tool **name** only — never the inputs).
 
-    Specifically excludes ``TaskCreate``/``TaskUpdate`` — those are
-    routed to :class:`TaskCreateObserved`/:class:`TaskUpdateObserved`
-    instead so the source layer can pair them with their tool_result.
+    Tools that create or update a task are excluded: the source layer
+    turns those into :class:`TaskCreated`/:class:`TaskStatusChanged`.
     """
 
     tool: str
@@ -123,44 +122,26 @@ class ToolUseObserved(Event):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FileTouched(Event):
-    """An ``Edit``/``Write``/``NotebookEdit`` tool_use rewritten to a
-    project-relative path.
+    """A file an agent edited or wrote, as a project-relative path.
 
-    Built by the PII filter only after re-anchoring the absolute path
-    in the tool_use input against the session's project root. If the
-    path escapes the project, the filter drops the event entirely.
+    Built by the source layer only after re-anchoring the absolute path
+    in the tool's input against the session's project root. If the
+    path escapes the project, the source drops the event entirely.
 
-    ``created`` is True iff the tool was ``Write`` (i.e. a new file).
+    ``created`` is True iff the tool made a new file.
     """
 
     relative_path: str
     created: bool = False
 
 
-# ── Tasks (todos) — pre-pairing observations ─────────────────────────────────
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TaskCreateObserved(Event):
-    """A ``TaskCreate`` tool_use, BEFORE the source pairs it with its
-    tool_result to recover the assigned task id.
-
-    The source layer keeps a per-session ``{tool_use_id:
-    TaskCreateObserved}`` map; when the matching tool_result arrives,
-    it parses ``"Task #N created successfully"`` from the result text
-    and emits the final :class:`TaskCreated` event downstream.
-    """
-
-    tool_use_id: str
-    content: str
-    description: Optional[str] = None
-    active_form: Optional[str] = None
+# ── Tasks (todos) ────────────────────────────────────────────────────────────
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TaskCreated(Event):
     """User-visible task assignment — emitted by the source layer
-    once :class:`TaskCreateObserved` has been paired with its result.
+    once the task's id is known.
     """
 
     task_id: str
@@ -171,67 +152,9 @@ class TaskCreated(Event):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TaskStatusChanged(Event):
-    """A ``TaskUpdate`` tool_use."""
+    """A task's new status."""
 
     task_id: str
     status: str
 
 
-# ── Workitems (workitems-plan §8) ────────────────────────────────────────────
-# Unlike everything above, no workitem event ever comes out of a transcript:
-# ``workitems.json`` and ``claims.json`` have no runtime that writes them, so
-# the stores are the only source and the API is the only way in.
-
-
-#: The workitem lifecycle vocabulary (workitems-plan §8), declared **once**.
-WORKITEM_ACTIONS: frozenset[str] = frozenset(
-    {
-        "created",
-        "adopted",
-        "assigned",
-        "claimed",
-        "released",
-        "closed",
-        "reopened",
-        "deleted",
-    }
-)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class WorkitemEvent(Event):
-    """One workitem lifecycle transition, ``action`` ∈ :data:`WORKITEM_ACTIONS`."""
-
-    # Re-declared with defaults rather than forced on every call site: most
-    # workitem transitions genuinely have neither, and a required field whose
-    # honest value is ``""`` invites a placeholder.
-    native_session_id: str = ""
-    runtime: str = ""
-
-    action: str
-    workitem_id: str
-    title: Optional[str] = None
-    kind: Optional[str] = None
-    repo: Optional[str] = None
-    number: Optional[int] = None
-    assignee: Optional[str] = None
-    state_reason: Optional[str] = None
-
-
-# ── Source-emitted helper, not from the jsonl ────────────────────────────────
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ToolResultObserved(Event):
-    """A ``tool_result`` event keyed by the matching ``tool_use_id``.
-
-    The PII filter emits this **only** for tool_use_ids the source
-    later cares about (today: ``TaskCreate``). The ``content_text``
-    field carries the result's text payload — for Task results, the
-    source parses ``"Task #N created successfully"`` out of it. For
-    other tools, the watcher drops the result before it reaches this
-    event type (see ``pii_filter`` allowlist).
-    """
-
-    tool_use_id: str
-    content_text: str

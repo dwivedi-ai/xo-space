@@ -13,8 +13,8 @@ from pathlib import Path, PurePosixPath
 from app.core.paths import PROJECT_TEMPLATE_DIR, resolved_root, xo_projects_root
 from services.cowork_agent.helpers import normalize_agent_id
 from services.storage.layout import cache_dir, projects_dir
-from services.cowork_agent.local_state import quirq_state_dir
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.paths import quirq_state_dir
+from services.storage.atomic_write import (
     CorruptDocumentError,
     write_json_atomic,
     write_json_owned,
@@ -135,11 +135,6 @@ def runtime_dir(pid: str) -> Path:
     return target
 
 
-def runtime_sessions_dir(pid: str) -> Path:
-    """Per-project runtime sessions dir ``~/.quirq/projects/<pid>/sessions/``."""
-    return runtime_dir(pid) / "sessions"
-
-
 # ── Name → runtime key resolution (the one place that reads project.json) ──────
 
 
@@ -164,11 +159,6 @@ def runtime_key(name: str) -> str:
 def project_runtime_dir(name: str) -> Path:
     """Runtime directory for a project given its folder name."""
     return runtime_dir(runtime_key(name))
-
-
-def project_runtime_sessions_dir(name: str) -> Path:
-    """Runtime sessions directory for a project given its folder name."""
-    return runtime_sessions_dir(runtime_key(name))
 
 
 # ── The T19 runtime tier: resolution, sub-paths, and the read-through ─────────
@@ -271,20 +261,6 @@ def runtime_dir_for_project(name: str, *, create: bool = False) -> Path | None:
             target.mkdir(parents=True, exist_ok=True)
         except OSError:
             logger.warning("project %s: could not create runtime dir %s", dirname, target)
-            return None
-    return target
-
-
-def runtime_sessions_dir_for_project(name: str, *, create: bool = False) -> Path | None:
-    """``~/.quirq/projects/<key>/sessions/``, or ``None`` to skip."""
-    root = runtime_dir_for_project(name)
-    if root is None:
-        return None
-    target = root / RUNTIME_SESSIONS_SUBDIR
-    if create:
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-        except OSError:
             return None
     return target
 
@@ -412,24 +388,8 @@ def xo_dir(name: str) -> Path:
     return project_dir(name) / ".xo"
 
 
-def memory_dir(name: str) -> Path:
-    return xo_dir(name) / "memory"
-
-
-def state_dir(name: str) -> Path:
-    return xo_dir(name) / "state"
-
-
-def artifacts_dir(name: str) -> Path:
-    return xo_dir(name) / "artifacts"
-
-
 def skills_dir(name: str) -> Path:
     return xo_dir(name) / "skills"
-
-
-def context_dir(name: str) -> Path:
-    return xo_dir(name) / "context"
 
 
 def project_metadata_path(name: str) -> Path:

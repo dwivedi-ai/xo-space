@@ -15,7 +15,6 @@ and parameters are that contract.
 """
 
 import html
-import json
 import logging
 from urllib.parse import parse_qs, urlparse
 
@@ -32,6 +31,7 @@ from services.cowork_agent.connectors.vercel import (
     start_authorization,
 )
 from services.cowork_agent.connectors.vercel.oauth import VercelOAuthError
+from utils.page_script import script_json
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -168,7 +168,7 @@ def _page(title: str, message: str, payload: dict, status_code: int) -> HTMLResp
         _PAGE.format(
             title=html.escape(title),
             message=html.escape(message),
-            payload=json.dumps(payload),
+            payload=script_json(payload),
         ),
         status_code=status_code,
     )

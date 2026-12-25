@@ -9,7 +9,7 @@ that don't apply):
 * Walk every workspace project, enumerate its OpenClaw jsonls (from
   the adapter-written ``sessionslist.json`` rows whose
   ``backend == "openclaw"``), tail each via :mod:`ingest.jsonl_tail`.
-* Normalise through :func:`pii_filter.normalize_event_openclaw`.
+* Normalise through this module's own ``Source._normalize_event``.
 * Cache the per-file session id from the ``type:"session"`` header
   row — OpenClaw doesn't put ``sessionId`` on every message.
 * Emit a single :class:`events.SessionFirstSeen` per session id.
@@ -19,7 +19,7 @@ Not implemented (intentional):
 * ``poll_presence`` returns ``[]`` — OpenClaw has no per-session pid
   file the way Claude does.
 * ``FileTouched`` — OpenClaw's edit inputs aren't carried in the
-  jsonl in the shape the PII filter wants. Defer.
+  jsonl in a shape we can read a path from. Defer.
 * Task pairing — OpenClaw has no ``TaskCreate`` tool. Todos for
   OpenClaw flow through the ``POST /api/xo-projects/{id}/todos``
   HTTP endpoint, unaffected by the watcher.

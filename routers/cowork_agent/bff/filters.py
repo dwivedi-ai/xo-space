@@ -38,10 +38,6 @@ def is_valid_value(value: str) -> bool:
     return not any(ch in value for ch in _FORBIDDEN_VALUE_CHARS)
 
 
-def is_hidden_key(key: str) -> bool:
-    return key in HIDDEN_KEYS
-
-
 def preview_value(value: str) -> str | None:
     """Return a fixed mask, or None if the value is empty.
 

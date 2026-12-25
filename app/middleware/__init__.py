@@ -6,10 +6,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from routers.browser_guard import add_browser_write_guard, add_forwarding_middleware
+from routers.page_guard import add_page_guard
 
 
 def add_middleware(app: FastAPI, cors_origins: list[str]) -> None:
     """The last one added is the first a request passes."""
+    add_page_guard(app)     # inside the write guard: what else a web page may not ask
     # Every POST/PUT/PATCH/DELETE, on every route, is refused when a browser sent it
     # from another site; the CORS allow list names the other sites trusted to write.
     # Added before CORS so it runs inside it and a refusal still carries CORS headers.

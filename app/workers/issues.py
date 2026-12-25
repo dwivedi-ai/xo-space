@@ -1,5 +1,5 @@
 """The GitHub issue poller: refreshes the runtime issue mirror for every project with a github.com
-remote (docs/workitems-plan.md §6).
+remote.
 """
 
 from __future__ import annotations

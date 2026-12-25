@@ -69,6 +69,7 @@ with contextlib.redirect_stdout(io.StringIO()):
     swap_bound("_write_install_pointer", note("install pointer"), "app.lifespan", "server")
     swap("services.storage.migrations", "migrate_layout", note("state layout migration"))
     swap("services.project_files.writer_key", "ensure", note("ui writer key"))
+    swap("routers.ui", "start", note("ui build"))
     swap_bound("_run_agent_setup", note("agent setup"), "app.workers.hosted_installs", "server")
     swap_bound("_install_template_runtime", anote("template runtime install"), "app.workers.hosted_installs", "server")
     swap_bound("_install_shared_deps", note("shared dependencies"), "app.workers.hosted_installs", "server")

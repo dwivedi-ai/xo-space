@@ -129,7 +129,7 @@ SPECS: tuple[Spec, ...] = (
     _s("projects/offsets.json", READ_POSITION, versions=V1, **_IGN),
     _s("projects/*-offsets.json", READ_POSITION),  # an adapter's own shape; exempt
     _s("projects/timeline*.jsonl", HISTORY),
-    _s("projects/*/workitems/claims.json", LIVE_STATE, versions=V1, optional=True),
+    _s("projects/*/workitems/claims.json", OPAQUE),  # retired; older versions wrote it
     _s("projects/*/sessions/sessions-augment.json", OVERWRITTEN_NEXT,
        schema_file="sessions-augment.schema.json", **_IGN),
     _s("projects/*/sessions/sessionslist.d/*.json", IRREPLACEABLE),  # keyed by session; exempt
@@ -151,10 +151,12 @@ SPECS: tuple[Spec, ...] = (
        schema_file="sessions-augment.schema.json", **_IGN),
     _s("cache/activity/workspace.json", CHANGE_CACHE, schema_file="activity.schema.json", **_IGN),
     _s("cache/activity/projects/*.json", CHANGE_CACHE, schema_file="activity.schema.json", **_IGN),
+    _s("cache/ui/**", OPAQUE),  # the pages Space serves (services/ui_build)
     # Storm's SQLite store and its -wal/-shm companions; SQLite owns their bytes.
     _s("engine/xo.db*", OPAQUE),
     _s("run/**", OPAQUE),  # the engine lock and live sessions' folders
     _s("logs/**", OPAQUE),
+    _s("install/**", OPAQUE),  # the xo-space command's own state and database backups
     _s("upkeep/**", OPAQUE),
     _s(".locks/*", OPAQUE),
     _s("quarantine/**", OPAQUE),
@@ -168,7 +170,7 @@ SPECS: tuple[Spec, ...] = (
          schema_newer=IGNORED, schema_older=IGNORED, stamp_optional=True),
     Spec(PROJECT, "todos.json", IRREPLACEABLE, "todos.schema.json",
          schema_newer=REFUSED, schema_older=IGNORED, stamp_optional=True),
-    Spec(PROJECT, "workitems.json", IRREPLACEABLE, "workitems.schema.json", stamp_optional=True),
+    Spec(PROJECT, "workitems.json", OPAQUE),  # retired; older versions wrote it
     Spec(PROJECT, "peers.json", IRREPLACEABLE, "peers.schema.json", stamp_optional=True),
     Spec(PROJECT, "agent.json", IRREPLACEABLE, "agent.schema.json",
          schema_newer=IGNORED, schema_older=IGNORED, stamp_optional=True),

@@ -20,14 +20,13 @@ from app.core.version import VERSION
 from app.lifespan import lifespan
 from app.middleware import add_middleware
 from app.routers.agents.gateway import router as gateway_router
-from app.routers.ai_auth_debug import router as ai_auth_debug_router
-from app.routers.app_process import router as app_process_router
 from app.routers.health import router as health_router
+from routers import ui
 from routers.advisory import router as advisory_router
 from routers.auth.auth import router as auth_router
 from routers.cowork_agent import all_routers as cowork_agent_routers
 from routers.schedules import router as schedules_router
-from routers.space import mount_space, router as space_router
+from routers.space import router as space_router
 from routers.status.channels import router as channels_router
 from routers.status.models import router as models_router
 from routers.status.providers import router as providers_router
@@ -59,15 +58,15 @@ def create_app() -> FastAPI:
     app.include_router(telemetry_sources_router)
     # The space advisory's live facts (usage, paid usage, machine, sessions).
     app.include_router(advisory_router)
-    # The Space UI: static files, its server control and the workspace data it reads.
+    # Space: server control and set-up status, and the session telemetry file.
     app.include_router(space_router)
     app.include_router(xo_data_router)
-    mount_space(app)
 
     app.include_router(health_router)
-    app.include_router(ai_auth_debug_router)
     app.include_router(gateway_router)
-    app.include_router(app_process_router)
+
+    # The pages at "/": last, so no file of the UI can hide a route above.
+    ui.add_ui(app)
     return app
 
 

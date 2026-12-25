@@ -29,6 +29,7 @@ import asyncio
 import functools
 from typing import Any, Callable, Mapping
 
+from app.db.repositories import agent_tools as agent_tools_db, sessions as sessions_db
 from services.cowork_agent.storm import chats as chats_pkg
 from services.cowork_agent.storm.chats import attachments, requests, rows
 from services.cowork_agent.storm.comms import args as a
@@ -134,9 +135,7 @@ class _InProject(ToolCall):
 
 
 async def _proxy(t: ToolCall, coordinator: str) -> Caller:
-    row = await t.engine.store.read(lambda conn: conn.execute(
-        "SELECT id, role, epoch, agent, chat_id, thread_ts, json_extract(spec, '$.cwd') FROM sessions WHERE id = ?",
-        (coordinator,)).fetchone())
+    row = await t.engine.store.read(lambda conn: sessions_db.caller_row(conn, coordinator))
     session_id, role, epoch, agent, chat_id, thread_ts, cwd = row
     return Caller(session_id=session_id, role=role, epoch=epoch, agent=agent, chat_id=chat_id, thread_ts=thread_ts,
                   cwd=cwd, acting_for=t.caller.session_id)
@@ -188,8 +187,4 @@ def _copies(conn, chat_id: str, originals: list[str]) -> dict[str, str]:
     brought there: original id -> copy id."""
     if not originals:
         return {}
-    marks = ", ".join("?" * len(originals))
-    return {original: copy for copy, original in conn.execute(
-        "SELECT id, json_extract(extra, '$.forwarded_from.message_id') FROM messages WHERE chat_id = ? AND "
-        f"thread_ts IS NULL AND json_extract(extra, '$.forwarded_from.message_id') IN ({marks}) ORDER BY seq",
-        (chat_id, *originals))}
+    return {original: copy for copy, original in agent_tools_db.forwarded_copies(conn, chat_id, originals)}

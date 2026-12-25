@@ -1,0 +1,327 @@
+# Proves the new installer (install/) on clean machines: builds the download for each platform, then runs the whole
+# life of an install there (install/clean-machine-test.sh). It uses no secrets and publishes nothing.
+#
+# A push whose commit message holds "[linux only]" leaves the Macs out, as does the input of a manual run.
+
+name: new-install
+
+on:
+  push:
+    branches: [step-6]
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which machines
+        type: choice
+        options: [all, linux]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: new-install-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      all: ${{ steps.pick.outputs.all }}
+      linux: ${{ steps.pick.outputs.linux }}
+    steps:
+      - id: pick
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          linux='{"platform":"linux-x86_64","runner":"ubuntu-24.04","manager":"systemd"},
+                 {"platform":"linux-arm64","runner":"ubuntu-24.04-arm","manager":"systemd"}'
+          macos='{"platform":"macos-arm64","runner":"macos-15","manager":"launchd"},
+                 {"platform":"macos-x86_64","runner":"macos-15-intel","manager":"launchd"}'
+          all="$linux,$macos"
+          if [ "$PLATFORMS" = linux ] || [[ "$MESSAGE" == *"[linux only]"* ]]; then all=$linux; fi
+          echo "all=$(jq -cn "[$all]")" >>"$GITHUB_OUTPUT"
+          echo "linux=$(jq -cn "[$linux]")" >>"$GITHUB_OUTPUT"
+
+  stand-ins:
+    name: tests with stand-ins (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: life, tests: "tests/test_new_install_command.py::LifeTests"}
+          - {part: update, tests: "tests/test_new_install_command.py::UpdateTests"}
+          - {part: service, tests: "tests/test_new_install_command.py::ServiceTests tests/test_new_install_command.py::PartTests"}
+          - {part: others, tests: "tests/test_new_install_download.py tests/test_supervised_hooks.py tests/test_agent_stand_in.py"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install -q -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q --durations=5 ${{ matrix.tests }}
+
+  build:
+    name: build ${{ matrix.platform }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.all) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Build 0.0.1 and 0.0.2
+        run: |
+          for version in 0.0.1 0.0.2; do
+            python install/build.py --version "$version" --out "$RUNNER_TEMP/build/$version" --cache "$RUNNER_TEMP/cache"
+            mkdir -p "$RUNNER_TEMP/test/releases/v$version"
+            mv "$RUNNER_TEMP/build/$version/xo-space-$PLATFORM.tar.gz" "$RUNNER_TEMP/test/releases/v$version/"
+          done
+
+      - name: Make 0.0.3, whose server ends at once
+        env:
+          COPYFILE_DISABLE: "1" # no ._ files from the tar of macOS
+        run: |
+          file=xo-space-$PLATFORM.tar.gz
+          mkdir -p "$RUNNER_TEMP/broken" "$RUNNER_TEMP/test/releases/v0.0.3"
+          tar -xzf "$RUNNER_TEMP/test/releases/v0.0.2/$file" -C "$RUNNER_TEMP/broken"
+          echo 0.0.3 >"$RUNNER_TEMP/broken/xo-space/VERSION"
+          test -f "$RUNNER_TEMP/broken/xo-space/app/server.py"
+          echo 'raise SystemExit("this version is broken on purpose")' >"$RUNNER_TEMP/broken/xo-space/app/server.py"
+          tar -cf - -C "$RUNNER_TEMP/broken" xo-space | gzip -1 >"$RUNNER_TEMP/test/releases/v0.0.3/$file"
+
+      - name: Describe the three releases
+        run: |
+          for version in 0.0.1 0.0.2 0.0.3; do
+            python install/build.py --release "$RUNNER_TEMP/test/releases/v$version" --version "$version"
+          done
+          cp install/install.sh install/clean-machine-test.sh install/add-ui-for-test.sh install/build.py \
+            install/ui-build.json "$RUNNER_TEMP/test/"
+          # These files are uploaded below, and xo-coworker has no licence yet.
+          for file in "$RUNNER_TEMP"/test/releases/*/*.tar.gz; do
+            if tar -tzf "$file" | grep '^xo-space/ui/'; then echo "::error::$file has the web pages in it"; exit 1; fi
+          done
+          cat "$RUNNER_TEMP"/test/releases/*/release.json
+
+      - name: Record the size
+        run: |
+          size=$(wc -c <"$RUNNER_TEMP/test/releases/v0.0.1/xo-space-$PLATFORM.tar.gz")
+          unpacked=$(du -sk "$RUNNER_TEMP/broken/xo-space" | cut -f1)
+          echo "$PLATFORM: download $((size / 1000000)) MB, unpacked $((unpacked / 1024)) MB" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # The test jobs build the web pages themselves and put them into the downloads: they are never uploaded.
+  # A platform whose build failed fails here too, at the download; the others still run.
+  clean-machine:
+    name: clean machine ${{ matrix.platform }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.all) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      MANAGER: ${{ matrix.manager }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Put the web pages into the downloads
+        run: bash "$RUNNER_TEMP/test/add-ui-for-test.sh" "$RUNNER_TEMP/test/releases"
+
+      - name: Give the runner's user a systemd of its own, as signing in does
+        if: ${{ matrix.manager == 'systemd' }}
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >>"$GITHUB_ENV"
+          XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export XDG_RUNTIME_DIR
+          for _ in $(seq 30); do
+            systemctl --user show-environment >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "::error::systemctl --user doesn't work on this runner"
+          exit 1
+
+      - name: The whole life of an install
+        run: |
+          bash "$RUNNER_TEMP/test/clean-machine-test.sh" "$MANAGER" \
+            "$RUNNER_TEMP/test/releases" "$RUNNER_TEMP/test/install.sh"
+
+      - name: Collect the logs
+        if: ${{ failure() }}
+        run: |
+          set +e
+          logs=$RUNNER_TEMP/logs
+          mkdir -p "$logs"
+          cp "$HOME"/.quirq/logs/* "$HOME"/.quirq/install/*.json "$logs/"
+          if [ "$MANAGER" = systemd ]; then
+            systemctl --user status xo-space --no-pager >"$logs/systemctl.txt" 2>&1
+            systemctl --user cat xo-space >"$logs/unit.txt" 2>&1
+            journalctl --user -u xo-space --no-pager -n 300 >"$logs/journal.txt" 2>&1
+          else
+            launchctl print "gui/$(id -u)/xo-space" >"$logs/launchctl.txt" 2>&1
+            launchctl print "user/$(id -u)/xo-space" >>"$logs/launchctl.txt" 2>&1
+            cp "$HOME/Library/LaunchAgents/xo-space.plist" "$logs/"
+          fi
+          "$HOME/.local/bin/xo-space" status >"$logs/status.txt" 2>&1
+          "$HOME/.local/bin/xo-space" doctor >"$logs/doctor.txt" 2>&1
+          for file in "$logs"/*.txt; do echo "── $file ──"; tail -n 100 "$file"; done
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: logs-${{ matrix.platform }}
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+          retention-days: 5
+
+  # A machine with curl and tar only: no systemd, no Python, no git, no ps.
+  container:
+    name: container ${{ matrix.platform }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.linux) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-${{ matrix.platform }}
+          path: ${{ runner.temp }}/test
+
+      - name: Make the two images
+        run: |
+          docker build -t bare - <<'DOCKERFILE'
+          FROM debian:stable-slim
+          RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates tar
+          RUN ! command -v python3 && ! command -v git && ! command -v systemctl
+          RUN useradd --create-home --shell /bin/bash tester
+          USER tester
+          WORKDIR /home/tester
+          DOCKERFILE
+
+          # What a sandbox image with Space in it looks like.
+          sandbox=$RUNNER_TEMP/sandbox
+          mkdir -p "$sandbox/releases/latest" "$sandbox/releases/download"
+          cp -R "$RUNNER_TEMP/test/releases/v0.0.1" "$sandbox/releases/latest/download"
+          cp -R "$RUNNER_TEMP/test/releases/v0.0.1" "$sandbox/releases/download/v0.0.1"
+          cp "$RUNNER_TEMP/test/install.sh" "$sandbox/"
+          cat >"$sandbox/Dockerfile" <<'DOCKERFILE'
+          FROM bare
+          COPY . /new
+          RUN XO_SPACE_RELEASES=/new/releases sh /new/install.sh --no-service --no-start --no-open | tee /tmp/said
+          # This one came without the web pages, and has to say so.
+          RUN grep -q "no web pages in it.*XO_UI_DIR=" /tmp/said
+          ENV HOST=0.0.0.0
+          EXPOSE 5002
+          CMD ["/home/tester/.local/bin/xo-space", "run"]
+          DOCKERFILE
+          docker build -t sandbox "$sandbox"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Put the web pages into the downloads
+        run: bash "$RUNNER_TEMP/test/add-ui-for-test.sh" "$RUNNER_TEMP/test/releases"
+
+      - name: The whole life of an install, without a service manager
+        run: |
+          docker run --init --name plain -e GITHUB_ACTIONS -v "$RUNNER_TEMP/test:/test:ro" bare \
+            bash /test/clean-machine-test.sh plain /test/releases /test/install.sh
+
+      - name: Space as the main process of a container
+        if: ${{ !cancelled() }}
+        run: |
+          answers() {
+            for _ in $(seq 120); do
+              health=$(curl -fsS --max-time 5 http://127.0.0.1:15002/health 2>/dev/null || true)
+              [[ "$health" == *'"healthy"'* ]] && return 0
+              [ "$(docker inspect -f '{{.State.Running}}' sandbox)" = true ] || break
+              sleep 1
+            done
+            echo "::error::Space in a container doesn't answer from outside"
+            return 1
+          }
+          docker run -d --name sandbox -p 127.0.0.1:15002:5002 sandbox
+          began=$SECONDS
+          answers
+          echo "healthy from outside after $((SECONDS - began)) s"
+
+          began=$SECONDS
+          docker stop -t 60 sandbox
+          took=$((SECONDS - began))
+          code=$(docker inspect -f '{{.State.ExitCode}}' sandbox)
+          echo "docker stop took $took s, exit code $code"
+          if [ "$took" -gt 30 ]; then echo "::error::docker stop took $took s, more than 30"; exit 1; fi
+          if [ "$code" -ne 0 ]; then echo "::error::a stopped container has exit code $code, not 0"; exit 1; fi
+
+          docker start sandbox
+          answers
+          echo "healthy again after a stop and a start of the same container"
+          docker stop -t 60 sandbox
+
+      - name: Collect the logs
+        if: ${{ failure() }}
+        run: |
+          set +e
+          for name in plain sandbox; do
+            logs=$RUNNER_TEMP/logs/$name
+            mkdir -p "$logs"
+            docker logs "$name" >"$logs/output.txt" 2>&1
+            docker cp "$name:/home/tester/.quirq/logs" "$logs/logs"
+            for file in settings state update last-failed-update; do
+              docker cp "$name:/home/tester/.quirq/install/$file.json" "$logs/" 2>/dev/null
+            done
+          done
+          tail -n 100 "$RUNNER_TEMP/logs/sandbox/output.txt"
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: logs-container-${{ matrix.platform }}
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+          retention-days: 5

@@ -136,6 +136,9 @@ class GrokRuntime(AcpRuntime):
             meta["rules"] = spec.system_prompt.text
         return meta
 
+    def sends_role(self, meta):
+        return "rules" in meta
+
     def arguments(self, spec, guard=None):
         args = ["agent", "--no-leader"]
         if guard:

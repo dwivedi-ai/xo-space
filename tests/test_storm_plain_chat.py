@@ -27,7 +27,6 @@ from services.cowork_agent.adapters.claude_code.runtime import ClaudeRuntime
 from services.cowork_agent.connectors.composio import byo_key
 from services.cowork_agent.connectors.composio import service as composio_service
 from services.cowork_agent.engine import sessions_io
-from services.cowork_agent.engine.dispatcher import AgentDispatcher
 from services.cowork_agent.storm import engine as storm_engine
 from services.cowork_agent.storm.chats.conversation import Conversation
 from services.cowork_agent.storm.review.integrity_watch import IntegrityWatch
@@ -327,7 +326,7 @@ class AbortAndActiveTests(PlainChatCase):
 
     async def test_abort_names_one_target(self) -> None:
         await self.kit.boot()
-        for body in ({}, {"session_id": "cse_x", "stream_id": "s"}):
+        for body in ({}, {"stream_id": "s"}):
             with self.subTest(body=body):
                 response = await self.client.post("/api/chat/abort", json=body)
                 self.assertEqual((response.status_code, response.json()["detail"]["code"]), (400, "one_target"))
@@ -341,8 +340,6 @@ class AbortAndActiveTests(PlainChatCase):
         self.assertEqual((missing.status_code, missing.json()["detail"]["code"]), (404, "session_not_found"))
         extra = await self.client.post("/api/chat/abort", json={"session_id": "cse_x", "why": "x"})
         self.assertEqual(extra.status_code, 422)
-        today = await self.client.post("/api/chat/abort", json={"stream_id": "nope"})
-        self.assertEqual((today.status_code, today.json()), (200, {"ok": True}))
 
 
 class PreSwitchChatTests(PlainChatCase):
@@ -631,21 +628,13 @@ class ObservationTests(PlainChatCase):
 
 
 class BranchTests(PlainChatCase):
-    async def test_a_runtime_agent_never_reaches_todays_dispatcher(self) -> None:
-        kit = self.kit
-        kit.scenario(self.started(*claude.text_turn(SID, "hi"), claude.idle(SID)))
-        await kit.boot()
-        with mock.patch.object(AgentDispatcher, "__init__", side_effect=AssertionError("dispatcher built")):
-            sid = (await self.ok("hello", "c1"))["session_id"]
-            await kit.recorder.seen("turn.finished", session_id=sid)
-
     async def test_an_agent_with_neither_a_runtime_nor_a_chat_of_its_own_is_refused_up_front(self) -> None:
         """§0.100: codex and agy chat again with their runtimes (C1, C2);
         until then a prompt for them is refused before anything is made."""
         kit = self.kit
         kit.scenario([])
         await kit.boot()
-        for agent in ("codex", "antigravity"):
+        for agent in ("hermes", "openclaw"):
             for body in ({"agent": agent, "client_id": "c"}, {"agent_name": agent}):
                 with self.subTest(agent=agent, body=body):
                     response = await self.client.post("/api/chat/prompt", json={"text": "hi", **body})
@@ -658,66 +647,6 @@ class BranchTests(PlainChatCase):
                 self.assertEqual((response.status_code, response.json()["detail"]["feature"]), (501, "chat"))
         self.assertEqual(kit.rows("SELECT count(*) FROM sessions"), [(0,)])
         self.assertEqual(kit.runs(), [])
-
-    async def hermes_turn(self, body: dict) -> tuple[httpx.Response, str, list[dict]]:
-        """A prompt for hermes on today's path, its gateway replaced: the
-        answer, the stream's text and what hermes's stream was asked."""
-        from services.cowork_agent.adapters.hermes import gateway_pool, sessionslist, state_db, streaming
-        asked: list[dict] = []
-
-        async def reply(question, session_id, gateway_base=None):
-            asked.append({"question": question, "session_id": session_id})
-            yield {"type": "token", "token": "PONG"}
-            yield {"done": True, "native_session_id": "native-h1"}
-        with mock.patch.object(gateway_pool, "ensure_gateway", return_value=None), \
-                mock.patch.object(state_db, "register_inflight_exchange"), \
-                mock.patch.object(sessionslist, "write_session_row"), \
-                mock.patch.object(streaming, "stream_to_normalized", reply):
-            answer = await self.client.post("/api/chat/prompt", json=body)
-            self.assertEqual((answer.status_code, sorted(answer.json())), (200, ["session_id", "stream_id"]),
-                             answer.text)
-            stream = await self.client.get(f"/api/chat/stream/{answer.json()['stream_id']}")
-        return answer, stream.text, asked
-
-    async def test_an_agent_without_a_runtime_keeps_todays_path_and_never_reaches_storm(self) -> None:
-        kit = self.kit
-        kit.scenario([])
-        await kit.boot()
-        _answer, stream, _asked = await self.hermes_turn({"text": "ping", "agent_name": "hermes", "workspace": "/x",
-                                                          "extra": 1})
-        self.assertIn('event: text-delta\ndata: {"text": "PONG"}', stream)
-        self.assertEqual(kit.rows("SELECT count(*) FROM sessions"), [(0,)])
-        self.assertEqual(kit.runs(), [])
-
-    async def test_storms_agent_field_names_the_agent_on_todays_path_too(self) -> None:
-        """``agent`` routes to hermes, so hermes's own path runs it, not the
-        Space's agent through the dispatcher."""
-        kit = self.kit
-        kit.scenario([])
-        await kit.boot()
-        _answer, stream, asked = await self.hermes_turn({"text": "ping", "agent": "hermes"})
-        self.assertEqual([a["question"] for a in asked], ["ping"])
-        self.assertIn('data: {"text": "PONG"}', stream)
-        self.assertNotIn("agent-error", stream)
-        self.assertEqual(kit.rows("SELECT count(*) FROM sessions"), [(0,)])
-
-    async def test_switching_a_storm_chat_to_an_agent_without_a_runtime_starts_a_fresh_chat(self) -> None:
-        """Today's agent switch: the open chat is another agent's, so the
-        named agent starts a new one (its storm id and its native id alike)."""
-        kit = self.kit
-        kit.scenario(self.started(*claude.text_turn(SID, "hi"), claude.idle(SID)))
-        engine = await kit.boot()
-        sid = (await self.ok("hello", "c1"))["session_id"]
-        await kit.recorder.seen("turn.finished", session_id=sid)
-        native = (await engine.get_session(sid))["native_id"]
-        for open_id in (sid, native):
-            with self.subTest(open_id=open_id):
-                answer, stream, asked = await self.hermes_turn({"text": "ping", "session_id": open_id,
-                                                                "agent_name": "hermes"})
-                self.assertNotIn(answer.json()["session_id"], (sid, native))
-                self.assertIn("event: session-created", stream)          # a new hermes chat
-                self.assertEqual([a["session_id"] for a in asked], [answer.json()["session_id"]])   # the fresh one
-        self.assertEqual(self.stdin_texts(kit.runs()[0]), ["hello"])     # nothing more reached claude
 
 
 if __name__ == "__main__":

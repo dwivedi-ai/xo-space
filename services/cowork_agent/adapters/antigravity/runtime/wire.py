@@ -69,7 +69,6 @@ DENIED = re.compile(r"^(tool call denied by pre-tool hook|permission check faile
                     r"unsupported hook decision|JSON hook \S+ failed)")
 #: Step types that carry nothing to show: the root's own bookkeeping.
 QUIET_STEPS = frozenset({"checkpoint", "system_message", "unknown", "ephemeral_message"})
-SUMMARY_MAX = 200
 TITLE_MAX = 80
 
 
@@ -294,9 +293,6 @@ class Wire:
         self.denied.discard(call_id)
         return [Out(ToolFinished, {"call_id": call_id, "status": status, "summary": summary,
                                    "turn_id": tool.turn_id, "run": tool.run})]
-
-    def open_call(self, call_id: str) -> bool:
-        return call_id in self._tools
 
     # ── the end of a turn ────────────────────────────────────────────────
 
