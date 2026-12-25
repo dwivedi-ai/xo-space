@@ -412,12 +412,16 @@ class RouteTests(unittest.TestCase):
 
 
 class ReadHostTests(unittest.TestCase):
-    def allowed(self, host: str, *, server_port: int = 5002, trusted: tuple[str, ...] = ()) -> bool:
+    def allowed(self, host: str, *, server_port: int = 5002, trusted: tuple[str, ...] = (),
+                forwarded_host: str | None = None) -> bool:
         from starlette.requests import Request
 
         from app.middleware.browser_guard import TRUSTED_ORIGINS_KEY, read_host_allowed
 
-        scope = {"type": "http", "method": "GET", "path": "/", "headers": [(b"host", host.encode())],
+        headers = [(b"host", host.encode())]
+        if forwarded_host is not None:
+            headers.append((b"x-forwarded-host", forwarded_host.encode()))
+        scope = {"type": "http", "method": "GET", "path": "/", "headers": headers, "client": ("127.0.0.1", 40000),
                  "scheme": "http", "server": ("127.0.0.1", server_port), "query_string": b"",
                  TRUSTED_ORIGINS_KEY: frozenset(trusted)}
         return read_host_allowed(Request(scope))
@@ -445,6 +449,38 @@ class ReadHostTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"VSCODE_PROXY_URI": "https://{{port}}--ws--me.coder.example.com"}):
             self.assertTrue(self.allowed("xo-space--ws--me.coder.example.com"))
             self.assertFalse(self.allowed("xo-space--me.coder.example.com"), "a short form has no shorter one")
+
+    def test_without_the_coder_address_no_hosted_name_is_let_in(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VSCODE_PROXY_URI", None)
+            for host in ("5002--main--ws--me.coder.example.com", "xo-space--ws--me.coder.example.com"):
+                self.assertFalse(self.allowed(host), host)
+            self.assertTrue(self.allowed("localhost:5002"))
+
+    def test_a_malformed_coder_address_lets_no_hosted_name_in(self) -> None:
+        for template in ("not an address", "https://[{{port}}--main--ws--me.coder.example.com",
+                         "{{port}}--main--ws--me.coder.example.com", "https://main--ws--me.coder.example.com",
+                         "https://{{port}}--main--ws--me", "https://{{port}}main--ws--me.coder.example.com"):
+            with mock.patch.dict(os.environ, {"VSCODE_PROXY_URI": template}):
+                for host in ("5002--main--ws--me.coder.example.com", "xo-space--ws--me.coder.example.com",
+                             "xo-space--ws--me"):
+                    self.assertFalse(self.allowed(host), (template, host))
+                self.assertTrue(self.allowed("localhost:5002"), template)
+        for template, host in (("https://{{port}}--main----me.coder.example.com", "xo-space----me"),
+                               ("https://{{port}}--main--ws--.coder.example.com", "xo-space--ws--"),
+                               ("https://{{port}}--x--main--ws--me.coder.example.com", "xo-space--main--ws--me")):
+            with mock.patch.dict(os.environ, {"VSCODE_PROXY_URI": template}):
+                self.assertFalse(self.allowed(f"{host}.coder.example.com"), "no short form from " + template)
+
+    def test_a_forwarded_host_does_not_count(self) -> None:
+        coder = "https://{{port}}--main--ws--me.coder.example.com"
+        with mock.patch.dict(os.environ, {"VSCODE_PROXY_URI": coder}):
+            for claimed in ("localhost:5002", "127.0.0.1:5002", "5002--main--ws--me.coder.example.com",
+                            "xo-space--ws--me.coder.example.com", "box.lan:5002"):
+                for host in ("attacker.example", "attacker.example:5002"):
+                    self.assertFalse(self.allowed(host, forwarded_host=claimed, trusted=("http://box.lan:5002",)),
+                                     (host, claimed))
+            self.assertTrue(self.allowed("localhost:5002", forwarded_host="attacker.example"))
 
 
 if __name__ == "__main__":

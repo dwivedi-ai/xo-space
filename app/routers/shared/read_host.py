@@ -25,8 +25,9 @@ def require_read_host(request: Request) -> None:
 
 def require_key_host_or_coder(request: Request) -> None:
     """For every route that answers with key values. XO's own server reads them through Coder's proxy, under the
-    hosted name without the agent's part, which ``read_host_allowed`` doesn't know. ``refuse_pages`` stays beside
-    this on each route, so a web page is still refused."""
+    hosted name without the agent's part. ``read_host_allowed`` reads that name from ``VSCODE_PROXY_URI``;
+    ``behind_coder`` also answers under any other name without a port in a Coder workspace. ``refuse_pages`` stays
+    beside this on each route, so a web page is still refused."""
     if not key_read_allowed(request, behind_coder=True):
         raise HTTPException(status_code=403, detail={
             "code": "host_not_allowed",
