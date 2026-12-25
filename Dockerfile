@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 LABEL org.opencontainers.image.source="https://github.com/quirq-ai/xo-space" \
-      org.opencontainers.image.description="Quirq local cowork API and Space UI"
+      org.opencontainers.image.description="XO Space: the local server for coding agents, and its browser UI"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

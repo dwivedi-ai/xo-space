@@ -8,7 +8,7 @@ description: Start an existing XO Space installation and open its UI in Codex, p
 Resolve `<plugin-root>` as two directories above this skill directory.
 
 1. Run `bash "<plugin-root>/scripts/discover.sh"`. If `running`, open its
-   `<base_url>/space/`. If `not_installed`, follow `quirq-install` only when the
+   `<base_url>/`. If `not_installed`, follow `quirq-install` only when the
    user asked to open/run/install Space; a status request must not install it.
 2. For `installed`, launch the returned `repo_dir` in a persistent foreground
    terminal/background task owned by this Codex session:
@@ -33,11 +33,11 @@ Resolve `<plugin-root>` as two directories above this skill directory.
    - `"state":"exited"` or `"timeout"`: Space did not come up. Read the end of the
      log named on the `Logs:` line and report the error instead of success.
 4. Show Space: when the Space MCP tools are available, call `space_open` (the
-   desktop app displays Space in the conversation; a terminal such as Codex CLI
-   displays nothing). Always also give the link `<base_url>/space/`; without the
+   desktop app displays its projects in the conversation; a terminal such as Codex CLI
+   displays nothing). Always also give the link `<base_url>/`; without the
    MCP tools, open it with the Codex browser tool when available. Report the log
    path and task/terminal to keep alive. Starting preserves the active backend;
-   change it through Space Setup only when asked.
+   change it in Space only when asked.
 5. Tell the user in one sentence: Space keeps running while this task is open;
    if XO Space later says it is unreachable, ask "start XO Space" to start it
    again.

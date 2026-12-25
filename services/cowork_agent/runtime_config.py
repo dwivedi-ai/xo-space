@@ -403,7 +403,7 @@ def validate_root_settings(payload: dict[str, Any]) -> dict[str, str]:
         # Mirror install.sh's validate_separate_roots: the one allowed nesting
         # is the state root as a hidden directory directly inside the projects
         # root — the default ./ and ./.quirq layout the installer itself
-        # creates. quirq_catalog skips dot-prefixed entries when enumerating
+        # creates. Dot-prefixed entries are skipped when enumerating
         # projects, so ".quirq" there can never be mistaken for one. Anything
         # deeper, not hidden, or equal stays forbidden.
         relative = os.path.relpath(state_root, projects_root)

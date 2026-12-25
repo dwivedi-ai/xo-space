@@ -161,13 +161,6 @@ class RestartRouteTests(unittest.TestCase):
                     # 409 is the foreground-mode refusal: the guard let it through.
                     self.assertEqual(client.post(route, headers=headers).status_code, 409)
 
-    def test_update_apply_refuses_cross_site_browsers(self):
-        client = TestClient(self.app, base_url='http://localhost:5002', client=('127.0.0.1', 12345))
-        with patch('services.cowork_agent.self_update.apply_update', return_value={'ok': True}) as apply:
-            self.assertEqual(client.post('/space/update/apply', headers={'Origin': 'https://evil.example'}).status_code, 403)
-            apply.assert_not_called()
-            self.assertEqual(client.post('/space/update/apply').status_code, 200, 'CLI needs no Origin')
-
     def test_local_origin_uses_effective_port_and_ipv6(self):
         def request(host, origin, scheme='http'):
             return Request({'type': 'http', 'scheme': scheme, 'path': '/',

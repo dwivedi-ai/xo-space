@@ -55,7 +55,7 @@ class RunningTests(unittest.TestCase):
 
 
 class ObservationTests(unittest.TestCase):
-    def test_messages_and_prompt_details(self):
+    def test_messages_carry_roles_and_tool_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             root, child = acp_native.transcript(home)
@@ -66,9 +66,6 @@ class ObservationTests(unittest.TestCase):
                 self.assertEqual([m["data"]["role"] for m in messages], ["user", "assistant"])
                 tool = messages[1]["parts"][0]["data"]
                 self.assertEqual(tool["state"]["status"], "completed")
-                prompts = try_load_capability("session_prompts", agent="grok_build").collect_session_prompts(child)
-                self.assertEqual(prompts["prompts"][0]["text"], "question")
-                self.assertEqual(prompts["prompts"][0]["tool_uses"], 1)
 
 
 class AcpEngineTests(unittest.IsolatedAsyncioTestCase):

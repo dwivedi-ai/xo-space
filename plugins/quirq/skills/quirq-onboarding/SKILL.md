@@ -17,17 +17,16 @@ Goal: the user ends with a running local Space and knows where to find it.
 2. Follow the `quirq` skill's workflow: run discovery, then start an installed
    Space, or offer the one-time install when it is not installed. Install or
    start only after the user agrees. Then call `space_status` again.
-3. Call `space_open` with `section` `projects/overview` so the user sees their
-   Space in the conversation.
+3. Call `space_open` so the user sees their projects in the conversation.
 4. Tell the user, briefly:
-   - **XO Space** in the sidebar opens Space at any time; it can also open
+   - **XO Space** in the sidebar shows their projects at any time; it can also open
      beside a conversation.
    - Typing **@** in the composer lets them mention a Space project, the inbox
      or active agent sessions.
-   - The plugin's settings choose the page Space opens on and whether the open
-     page is shared with the chat.
-   - Always include the link `<base_url>/space/` too: a terminal such as Codex
-     CLI cannot display Space, and the browser shows the same Space.
+   - The plugin's settings choose whether the project they select is shared with
+     the chat.
+   - Always include the link `<base_url>/` too: Space itself, with
+     chat, setup and everything else, opens there in the browser.
    - If you started Space in step 2: it keeps running while this task is open;
      if XO Space later says it is unreachable, ask "start XO Space" to start it
      again.

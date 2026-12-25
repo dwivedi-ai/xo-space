@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from utils.commands import run_sync
 
-from services.cowork_agent.self_update import _URL_USERINFO_RE
+# Credentials in a remote URL: https://user:token@host/... -> https://host/...
+_URL_USERINFO_RE = re.compile(r"//[^/@]+@")
 
-# Same bound ``space_index._git_facts`` uses: a wedged git must not stall the
-# caller's tick.
+# A wedged git must not stall the caller's tick.
 _GIT_TIMEOUT_S = 5
 
 # Schemes whose userinfo is a **username**, not a credential.

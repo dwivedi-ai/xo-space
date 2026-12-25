@@ -8,16 +8,11 @@ run in the quirq infra presubmit as well as in python-3.12.yml:
   runtime is the shared core plus exactly its own routes.py)
 - plugin bundles: ``scripts/check_plugin_sync.sh`` plus a ``bash -n`` pass
   over the plugin entry scripts (what test-codex-plugin.yml ran)
-- Space UI syntax: every ``space_ui/js`` module parsed as an ES module, since
-  the UI has no build step and no compiler would catch a syntax error. Each
-  file goes through stdin with ``--input-type=module``: a plain
-  ``node --check file.js`` (what tests.yml ran) exits 0 on Node 22 for a
-  module file with a syntax error, because module detection swallows it
 
 The install.sh and uninstall.sh harnesses already run from
 tests/test_install_sh.py and tests/test_uninstall_sh.py.
 
-A missing bash or node fails these checks, and every subprocess runs with
+A missing bash fails these checks, and every subprocess runs with
 the environment captured before any .env was loaded (see
 tests/required_tools.py), so no runner or data file can report them green.
 """
@@ -35,9 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RepoCheckCase(unittest.TestCase):
-    def run_check(self, argv: list[str], timeout: int = 300, stdin: Path | None = None) -> None:
-        source = stdin.read_text(encoding="utf-8") if stdin is not None else None
-        proc = subprocess.run(argv, cwd=ROOT, input=source, env=clean_env(), capture_output=True, text=True,
+    def run_check(self, argv: list[str], timeout: int = 300) -> None:
+        proc = subprocess.run(argv, cwd=ROOT, env=clean_env(), capture_output=True, text=True,
                               timeout=timeout)
         if proc.returncode != 0:
             self.fail(f"{' '.join(argv)} exited {proc.returncode}\n{proc.stdout}\n{proc.stderr}")
@@ -60,16 +54,6 @@ class PluginBundles(RepoCheckCase):
         for script in ("plugins/quirq/scripts/space.sh", "plugin/scripts/discover.sh"):
             with self.subTest(script=script):
                 self.run_check([bash, "-n", script])
-
-
-class SpaceUiSyntax(RepoCheckCase):
-    def test_every_module_parses(self) -> None:
-        node = require_tools(self, "node")["node"]
-        modules = sorted((ROOT / "space_ui" / "js").rglob("*.js"))
-        self.assertTrue(modules, "no space_ui/js modules found")
-        for module in modules:
-            with self.subTest(module=str(module.relative_to(ROOT))):
-                self.run_check([node, "--input-type=module", "--check"], timeout=60, stdin=module)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,3 @@
-from collections import deque
-
 from services.cowork_agent.engine.sessions_io import find_session_file
 
 from .history import read_page
@@ -60,29 +58,3 @@ class Observations:
                                          time_created=item.ts, data=data))
             previous = item.type
         return messages
-
-    def prompts(self, session_id, source, label):
-        path = self.resolve_native_file({}, session_id)
-        if path is None:
-            raise FileNotFoundError("Native transcript unavailable")
-        prompts = deque(maxlen=200)
-        total = 0
-        previous = None
-        for item in self._items(session_id, path):
-            if item.type == "input":
-                if previous != "input":
-                    total += 1
-                    prompts.append(dict(turn=total, timestamp=item.ts, text="", truncated=False,
-                                        responses=0, tool_uses=0))
-                prompt = prompts[-1]
-                text = item.text or ""
-                remaining = 4000 - len(prompt["text"])
-                prompt["text"] += text[:remaining]
-                prompt["truncated"] |= len(text) > remaining
-            elif prompts and item.type == "text" and previous != "text":
-                prompts[-1]["responses"] += 1
-            elif prompts and item.type == "tool_call":
-                prompts[-1]["tool_uses"] += 1
-            previous = item.type
-        return dict(source={"id": source, "label": label}, session_id=session_id, supported=True,
-                    total_prompts=total, capped=total > len(prompts), prompts=list(prompts))

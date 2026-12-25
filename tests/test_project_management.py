@@ -492,7 +492,6 @@ class ProjectManagementTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             self.assertEqual((await client.post("/api/xo-projects", json={"project_id": "new", "repository_url": "https://host/r", "force": True})).status_code, 422)
             self.assertEqual((await client.request("DELETE", "/api/xo-projects/demo", json={"confirm_project_id": "demo", "revoke_all": True})).status_code, 422)
-            self.assertEqual((await client.get("/api/xo-projects/demo/removal")).status_code, 200)
             result = await client.request("DELETE", "/api/xo-projects/demo", json={"confirm_project_id": "wrong"})
             self.assertEqual(result.status_code, 400)
             self.assertEqual(result.json()["detail"]["code"], "confirmation_required")

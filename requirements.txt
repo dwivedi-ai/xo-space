@@ -36,7 +36,7 @@ tzdata>=2024.1
 
 python-multipart>=0.0.20
 
-# Decode uploaded workspace logos before persisting or serving them.
+# Read the size and main colour of pictures (services/media_info.py).
 Pillow>=11.3.0
 
 # YAML — hermes keeps its config in ~/.hermes/config.yaml, so the hermes

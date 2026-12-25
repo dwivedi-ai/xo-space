@@ -11,7 +11,7 @@ Check the state of the local Quirq control plane. This command is
    - `curl -fsS <base_url>/health` and `curl -fsS <base_url>/api/runtime-config`.
    - Report concisely: port, stage, auth state (authenticated or not, token
      source), active sessions, projects/state roots, and the UI link
-     `<base_url>/space/`.
+     `<base_url>/`.
 
 3. If `state` is `installed`:
    - Report the checkout location (`repo_dir`) and that no server is

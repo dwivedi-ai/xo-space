@@ -46,7 +46,7 @@ class LevelPolicyTests(unittest.TestCase):
 
     def test_levels_follow_the_behaviour(self) -> None:
         self.assertEqual(catalog.level_for(self.spec("scheduler/jobs.json"), "invalid_json", watcher_alive=True), FAIL)
-        self.assertEqual(catalog.level_for(self.spec("cache/graph.json"), "empty", watcher_alive=True), WARN)
+        self.assertEqual(catalog.level_for(self.spec("cache/sessions.json"), "empty", watcher_alive=True), WARN)
         self.assertEqual(catalog.level_for(self.spec("connections/gmail/state.json"), "empty", watcher_alive=True), WARN)
 
     def test_a_read_position_depends_on_the_watcher(self) -> None:

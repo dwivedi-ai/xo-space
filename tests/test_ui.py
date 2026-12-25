@@ -19,6 +19,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.core.paths import ENV_FILE
 from routers import ui
 from services import ui_build
 from services.ui_build import NamedBuild, UiBuildError
@@ -124,7 +125,10 @@ class ServedPageTests(_Base):
         os.environ[ui_build.DIR_ENV] = str(self.base / "<nowhere>")
         page = self.client.get("/", headers=PAGE)
         self.assertEqual(page.status_code, 503)
-        self.assertIn("services.ui_build install", page.text)
+        self.assertIn("XO_UI_DIR=", page.text)
+        self.assertIn(str(ENV_FILE), page.text)
+        with mock.patch.dict(os.environ, {"XO_SPACE_SUPERVISED": "1"}):
+            self.assertIn("/settings/space.env", self.client.get("/", headers=PAGE).text)
         self.assertNotIn("<nowhere>", page.text)
         self.assertEqual(self.client.get("/").status_code, 200)
         self.assertEqual(self.client.get("/js/boot.js").status_code, 404)

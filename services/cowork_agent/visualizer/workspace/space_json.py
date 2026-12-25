@@ -12,7 +12,7 @@ from typing import Any, Optional
 import services.cowork_agent.adapters as _adapters_pkg
 from services.cowork_agent import coder_identity
 from services.storage.paths import quirq_state_dir
-from services.cowork_agent.project_layout import workspace_runtime_dir, workspace_xo_dir, xo_projects_root
+from services.cowork_agent.project_layout import workspace_xo_dir, xo_projects_root
 from services.cowork_agent.registry.agent_registry import all_agents, get_active_agent
 from services.storage.atomic_write import (
     CorruptDocumentError,
@@ -239,7 +239,7 @@ def _apply_body() -> bool:
         current = None
 
     # What sits at this path on an existing install is the *old graph* (a
-    # derived document that now lives in ~/.quirq/cache/graph.json), or a
+    # derived document older versions kept here), or a
     # scaffold placeholder, or an unparseable file.
     legacy = not isinstance(current, dict) or current.get("schema") != SCHEMA
 
@@ -255,10 +255,9 @@ def _apply_body() -> bool:
         if not _legacy_replaced_logged and isinstance(current, dict):
             _legacy_replaced_logged = True
             logger.info(
-                "%s held a pre-T14 document (the derived graph now lives at "
-                "%s); replacing it with the Space record",
+                "%s held a pre-T14 document (a derived graph nothing reads); "
+                "replacing it with the Space record",
                 target,
-                workspace_runtime_dir() / "graph.json",
             )
         write_json_atomic(target, values)
         return True

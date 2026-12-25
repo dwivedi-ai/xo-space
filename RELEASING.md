@@ -8,7 +8,7 @@ tag gives that version a name, a changelog and something to quote in a bug
 report.
 
 Know what that means for users: installs follow the `main` tip (the installer
-clones it and the Setup tab's Update fast-forwards to it), not the latest
+clones it and an update from Settings fast-forwards to it), not the latest
 tag. A change merged into `main` reaches new installs and updates before it
 is part of a named release. Keep that in mind when deciding what merges.
 
@@ -73,8 +73,8 @@ deletion and updates (Settings -> Rules -> Rulesets -> New tag ruleset).
 ## Not done yet, on purpose
 
 - The process is manual. Automate a step once it has proved repetitive.
-- Tags name versions; they do not gate delivery. The updater
-  (`services/cowork_agent/self_update.py`) follows the `main` tip, so
+- Tags name versions; they do not gate delivery. The installer and the
+  updater follow the `main` tip, so
   "merged" and "released" are already different moments. If that gap starts
   to matter to users, the installer and the updater should follow release
   tags instead.
