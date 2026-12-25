@@ -93,8 +93,8 @@ class SeamOrderTests(unittest.TestCase):
         self.assertEqual(reg.space_agent(), self.exception)
         self.assertEqual(reg.get_active_agent().name, self.exception)
         self.assertEqual(reg.default_runtime(), self.ranked[0])       # threads still run on a runtime
-        module = try_load_capability("adapter")
-        self.assertEqual(module.__name__, f"services.cowork_agent.adapters.{self.exception}.adapter")
+        module = try_load_capability("routes")
+        self.assertEqual(module.__name__, f"services.cowork_agent.adapters.{self.exception}.routes")
 
     def test_a_runtime_space_follows_the_setting_without_a_restart(self) -> None:
         os.environ["AGENT_NAME"] = self.ranked[0]
@@ -108,11 +108,19 @@ class SeamOrderTests(unittest.TestCase):
         os.environ["AGENT_NAME"] = self.ranked[1]
         self.assertEqual(reg.space_agent(), self.ranked[1])
 
-    def test_an_unknown_name_stops_instead_of_switching_agents(self) -> None:
+    def test_an_unknown_name_counts_as_unset_and_is_warned_about_once(self) -> None:
         os.environ["AGENT_NAME"] = "no-such-agent"
-        reg.set_preferred_runtime(self.ranked[1])
-        with self.assertRaisesRegex(ValueError, "AGENT_NAME='no-such-agent'"):
-            reg.space_agent()
+        with mock.patch.object(reg, "_warned", set()), self.assertLogs(reg.log, "WARNING") as logs:
+            self.assertEqual((reg.space_agent(), reg.default_runtime()), ("opencode", "opencode"))
+            self.assertIsNone(reg.named_agent())                # so boot installs the default agent
+            self.assertEqual(len(logs.output), 1)
+            self.assertIn("AGENT_NAME='no-such-agent'", logs.output[0])
+            os.environ["DEFAULT_AGENT"] = self.exception
+            self.assertEqual(reg.space_agent(), self.exception)
+            reg.set_preferred_runtime(self.ranked[1])
+            os.environ["DEFAULT_AGENT"] = "another-one"
+            self.assertEqual(reg.space_agent(), self.ranked[1])
+            self.assertEqual(len(logs.output), 2)
 
 
 if __name__ == "__main__":

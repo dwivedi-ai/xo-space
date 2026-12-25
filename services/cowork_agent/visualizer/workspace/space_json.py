@@ -11,15 +11,15 @@ from typing import Any, Optional
 
 import services.cowork_agent.adapters as _adapters_pkg
 from services.cowork_agent import coder_identity
-from services.cowork_agent.local_state import quirq_state_dir
+from services.storage.paths import quirq_state_dir
 from services.cowork_agent.project_layout import workspace_xo_dir, xo_projects_root
 from services.cowork_agent.registry.agent_registry import all_agents, get_active_agent
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.atomic_write import (
     CorruptDocumentError,
     write_json_atomic,
     write_json_owned,
 )
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.reader import read_json
 from services.runtime_lifecycle.registry import cli_installed
 
 logger = logging.getLogger(__name__)

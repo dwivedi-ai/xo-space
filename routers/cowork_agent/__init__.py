@@ -18,14 +18,11 @@ from .chat import router as chat_router
 from .config import router as config_router
 from .connectors.composio import router as composio_router
 from .files import router as files_router
-from .fts import router as fts_router
 from .connectors.gdrive import router as gdrive_router
 from .connectors.github_cli import router as github_cli_router
 from .connectors.github_pat import router as github_pat_router
 from .connectors.magicpath import router as magicpath_router
 from .connectors.composio_mcp_proxy import router as mcp_proxy_router
-from .misc import router as misc_router
-from .onboarding import router as onboarding_router
 from .remote_control import router as remote_control_router
 from .doctor import router as doctor_router
 from .runtime_config import router as runtime_config_router
@@ -38,7 +35,6 @@ from .skills import router as skills_router
 from .terminal import router as terminal_router
 from .usage import router as usage_router
 from .connectors.vercel import router as vercel_router
-from .workspace_memory import router as workspace_memory_router
 from .bff import bff_routers
 from .coworker import coworker_routers
 from .opentelemetry import router as opentelemetry_router
@@ -69,13 +65,9 @@ all_routers: list[APIRouter] = [
     runtime_lifecycle_legacy.router(),
     remote_control_router,
     files_router,
-    workspace_memory_router,
     secrets_router,
     usage_router,
-    fts_router,
     skills_router,
-    misc_router,
-    onboarding_router,
     doctor_router,
     runtime_config_router,
     gdrive_router,

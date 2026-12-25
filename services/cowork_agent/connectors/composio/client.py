@@ -203,17 +203,6 @@ def _owned_ids() -> set[str]:
     return {_attr(it, "id") for it in items if _attr(it, "id")}
 
 
-def set_alias(connected_account_id: str, alias: Optional[str]) -> Optional[str]:
-    byo_key.require()
-    if connected_account_id not in _owned_ids():
-        raise ComposioNotFound("No such connected account for this user.")
-    try:
-        _sdk().connected_accounts.update(connected_account_id, alias=alias or "")
-    except Exception as exc:  # noqa: BLE001
-        raise _raise(exc) from exc
-    return alias
-
-
 def disconnect(connected_account_id: str) -> None:
     byo_key.require()
     if connected_account_id not in _owned_ids():

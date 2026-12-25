@@ -18,6 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from app.core.paths import SCHEMA_DIR
 from services.doctor.reading import MAX_WALK_ENTRIES
 
 STATE, WORKSPACE, PROJECT = "state", "workspace", "project"
@@ -61,8 +62,6 @@ _FAIL_WHEN_UNUSABLE = frozenset({IRREPLACEABLE, OVERWRITTEN_NEXT, LIVE_STATE, RE
 REFUSED = "refused"    # it refuses the file
 IGNORED = "ignored"    # it reads the file anyway
 REPLACED = "replaced"  # it replaces the file with a fresh one
-
-SCHEMA_DIR = Path(__file__).resolve().parents[1] / "cowork_agent" / "visualizer" / "schema"
 
 V1 = frozenset({1})
 
@@ -130,7 +129,7 @@ SPECS: tuple[Spec, ...] = (
     _s("projects/offsets.json", READ_POSITION, versions=V1, **_IGN),
     _s("projects/*-offsets.json", READ_POSITION),  # an adapter's own shape; exempt
     _s("projects/timeline*.jsonl", HISTORY),
-    _s("projects/*/workitems/claims.json", LIVE_STATE, versions=V1, optional=True),
+    _s("projects/*/workitems/claims.json", OPAQUE),  # retired; older versions wrote it
     _s("projects/*/sessions/sessions-augment.json", OVERWRITTEN_NEXT,
        schema_file="sessions-augment.schema.json", **_IGN),
     _s("projects/*/sessions/sessionslist.d/*.json", IRREPLACEABLE),  # keyed by session; exempt
@@ -157,6 +156,7 @@ SPECS: tuple[Spec, ...] = (
     _s("engine/xo.db*", OPAQUE),
     _s("run/**", OPAQUE),  # the engine lock and live sessions' folders
     _s("logs/**", OPAQUE),
+    _s("install/**", OPAQUE),  # the xo-space command's own state and database backups
     _s("upkeep/**", OPAQUE),
     _s(".locks/*", OPAQUE),
     _s("quarantine/**", OPAQUE),
@@ -170,7 +170,7 @@ SPECS: tuple[Spec, ...] = (
          schema_newer=IGNORED, schema_older=IGNORED, stamp_optional=True),
     Spec(PROJECT, "todos.json", IRREPLACEABLE, "todos.schema.json",
          schema_newer=REFUSED, schema_older=IGNORED, stamp_optional=True),
-    Spec(PROJECT, "workitems.json", IRREPLACEABLE, "workitems.schema.json", stamp_optional=True),
+    Spec(PROJECT, "workitems.json", OPAQUE),  # retired; older versions wrote it
     Spec(PROJECT, "peers.json", IRREPLACEABLE, "peers.schema.json", stamp_optional=True),
     Spec(PROJECT, "agent.json", IRREPLACEABLE, "agent.schema.json",
          schema_newer=IGNORED, schema_older=IGNORED, stamp_optional=True),

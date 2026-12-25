@@ -276,7 +276,7 @@ def _identity_finding(ctx: Context, leftover: Leftover, project: Project,
                   ev("History last written", moment(tree.newest, ctx.now) if tree.newest is not None
                      else "unknown (too large or partly unreadable)"),
                   ev("Size", taken), ev("Named from", source)],
-        consequence=("Its earlier sessions, usage totals, timeline and work-item claims are hidden: new activity is "
+        consequence=("Its earlier sessions, usage totals and timeline are hidden: new activity is "
                      "recorded under its current id instead."),
         self_repair="Nothing: the server never links earlier history again by itself.",
         next_step=next_step, problem_key=f"identity:{key}")

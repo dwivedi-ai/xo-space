@@ -8,11 +8,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from services.cowork_agent import coder_identity
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.atomic_write import (
     CorruptDocumentError,
     write_json_owned,
 )
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.reader import read_json
 
 logger = logging.getLogger(__name__)
 

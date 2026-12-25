@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from routers.cowork_agent.bff import inbox as inbox_routes
+from services.cowork_agent.project_sharing import status as sharing_status
 from services.inbox import service
 
 ITEM = {"id": "deadbeef", "ts": "2026-09-10T12:00:00Z", "source": "api", "kind": "note", "title": "t",
@@ -23,6 +24,9 @@ def client() -> TestClient:
 
 
 class InboxRoutesTests(unittest.TestCase):
+    def setUp(self) -> None:
+        sharing_status.reset()   # an earlier test's sharing news would arrive in this inbox
+
     def test_list_validates_status_in_the_handler_and_limit_by_query(self) -> None:
         with patch.object(service, "list_items", return_value=LISTING) as li:
             r = client().get("/api/inbox?status=bogus")

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from services.cowork_agent import coder_identity
-from services.cowork_agent.visualizer.atomic_write import ChangeGate
+from services.storage.atomic_write import ChangeGate
 
 # ── Write-on-change baseline (docs/syncplan.md §10, T26) ─────────────────────
 #: One entry per project; a project that is deleted leaves its entry behind.

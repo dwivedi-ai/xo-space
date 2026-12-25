@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from services.cowork_agent.engine import sessions_io as session_index
-from services.cowork_agent.visualizer.atomic_write import write_json_atomic
-from services.cowork_agent.visualizer.flock import locked
+from services.storage.atomic_write import write_json_atomic
+from services.storage.flock import locked
 from services.cowork_agent.visualizer.ingest.events import (
     Event,
     FileTouched,
@@ -18,7 +18,7 @@ from services.cowork_agent.visualizer.ingest.events import (
     TaskStatusChanged,
     ToolUseObserved,
 )
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.reader import read_json
 from services.cowork_agent.visualizer.todo_status import (
     TODO_STATUSES,
     VALID_TODO_STATUSES,

@@ -25,7 +25,7 @@ from services import background, xo_structure
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.registry.agent_registry import all_agents, local_agents
 from services.cowork_agent.project_layout import runtime_dir_for_project, xo_dir
-from services.cowork_agent.visualizer.atomic_write import write_json_atomic
+from services.storage.atomic_write import write_json_atomic
 from services.cowork_agent.visualizer.ingest import jsonl_tail
 from services.cowork_agent.visualizer.ingest.events import (
     TaskCreated,

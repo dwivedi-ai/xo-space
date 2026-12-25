@@ -34,8 +34,6 @@ websockets>=13.0
 # for a container without /usr/share/zoneinfo.
 tzdata>=2024.1
 
-# Optional: For production deployment
-gunicorn>=21.2.0
 python-multipart>=0.0.20
 
 # Read the size and main colour of pictures (services/media_info.py).

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import html
-import json
 import logging
 from typing import Any, Optional
 
@@ -16,6 +15,7 @@ from services.cowork_agent.connectors.composio import client as composio_client
 from services.cowork_agent.connectors.composio import service as composio_service
 from services.cowork_agent.connectors.composio import space_scope
 from services.cowork_agent.connectors.composio.identity import get_composio_user
+from utils.page_script import script_json
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -140,10 +140,6 @@ class ConnectBody(BaseModel):
 
 class DisconnectBody(BaseModel):
     connected_account_id: str
-
-
-class AliasBody(BaseModel):
-    alias: Optional[str] = None
 
 
 @router.get("/api/connectors/composio/toolkits")
@@ -340,21 +336,6 @@ class ScopeBody(BaseModel):
     connected_account_ids: Optional[list[str]] = None
 
 
-@router.get("/api/connectors/composio/{toolkit}/scope")
-async def get_toolkit_scope(
-    toolkit: str,
-    user_id: str = Depends(get_composio_user),
-) -> JSONResponse:
-    _require_key()
-    entry = space_scope.load().get(toolkit) or {}
-    return JSONResponse({
-        "toolkit": toolkit,
-        "workspace_enabled": bool(entry.get("enabled")),
-        "pinned_account_ids": list(entry.get("connected_account_ids") or []),
-        "max_accounts_per_toolkit": composio_service.max_accounts_per_toolkit(),
-    })
-
-
 @router.put("/api/connectors/composio/{toolkit}/scope")
 async def put_toolkit_scope(
     toolkit: str,
@@ -447,54 +428,6 @@ async def list_toolkit_accounts(
     })
 
 
-@router.put("/api/connectors/composio/{toolkit}/accounts/{connected_account_id}/alias")
-async def put_account_alias(
-    toolkit: str,
-    connected_account_id: str,
-    body: AliasBody,
-    user_id: str = Depends(get_composio_user),
-) -> JSONResponse:
-    """Label one connected account, or clear its label with a null/empty alias.
-
-    The alias is what an agent passes as a tool call's `account` parameter, so
-    it is checked for uniqueness within the toolkit before the write.
-    """
-    _require_key()
-    try:
-        accounts = await _blocking(composio_service.list_toolkit_accounts, user_id, toolkit)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-    if not any(
-        row.get("connected_account_id") == connected_account_id for row in accounts
-    ):
-        raise HTTPException(
-            status_code=404,
-            detail="No such connected account for this user and toolkit.",
-        )
-
-    try:
-        alias = composio_service.normalize_alias(body.alias)
-        if alias:
-            await _blocking(
-                composio_service.assert_alias_free,
-                user_id, toolkit, alias, except_account_id=connected_account_id,
-            )
-        stored = await _blocking(composio_service.set_alias, connected_account_id, alias)
-    except composio_service.AliasInUseError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
-
-    # The alias is resolved inside the session, so the session must see it.
-    await _blocking(composio_service.sync_session, user_id)
-    return JSONResponse({
-        "connected_account_id": connected_account_id,
-        "alias": stored,
-    })
-
-
 @router.get("/api/connectors/composio/{toolkit}/tools")
 async def list_toolkit_tools(
     toolkit: str,
@@ -512,18 +445,6 @@ async def list_toolkit_tools(
 
 class PrefsBody(BaseModel):
     actions: dict[str, bool]
-
-
-@router.get("/api/connectors/composio/{toolkit}/prefs")
-async def get_toolkit_prefs(
-    toolkit: str,
-    user_id: str = Depends(get_composio_user),
-) -> JSONResponse:
-    _require_key()
-    from services.cowork_agent.connectors.composio import action_prefs as composio_action_prefs
-    return JSONResponse(
-        {"actions": composio_action_prefs.get_toolkit_prefs(toolkit)}
-    )
 
 
 @router.put("/api/connectors/composio/{toolkit}/prefs")
@@ -572,15 +493,14 @@ async def composio_callback(
 
 def _callback_html(payload: dict[str, Any], ok: bool) -> str:
     # Everything interpolated below can originate in a query parameter the
-    # provider redirect controls, so it is untrusted. HTML text is escaped, and
-    # `<` is escaped in the JSON so a payload cannot close the <script> element
-    # it is embedded in (JSON alone does not escape "</script>").
+    # provider redirect controls, so it is untrusted: HTML text is escaped, and
+    # the script's payload goes through script_json.
     title = html.escape("Connected" if ok else "Authorization failed")
     heading = html.escape("You're connected." if ok else "Authorization failed")
     sub = html.escape(
         "You can close this window." if ok else str(payload.get("error", ""))
     )
-    payload_json = json.dumps(payload).replace("<", "\\u003c")
+    payload_json = script_json(payload)
     return f"""<!DOCTYPE html>
 <html><head><title>{title}</title>
 <style>

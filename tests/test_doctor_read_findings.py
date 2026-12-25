@@ -128,13 +128,13 @@ class ReadFindingTests(DoctorSandbox):
                             encoding="utf-8")
         xo = self.projects / "sample-project" / ".xo"
         stamp(self.state / "inbox" / "inbox.json", 9)   # ignored: newer → WARN
-        stamp(xo / "workitems.json", 0)                 # refused: older (reads only 1) → FAIL
+        stamp(xo / "peers.json", 0)                     # refused: older (reads only 1) → FAIL
         stamp(xo / "todos.json", 1)                     # ignored when older → nothing
         found = {f["subject"]: f for f in self.problems() if f["id"] == "schema.unsupported"}
         self.assertEqual(found["inbox/inbox.json"]["level"], "WARN")
         self.assertIn("newer xo-space", found["inbox/inbox.json"]["observed"])
-        self.assertEqual(found["sample-project/.xo/workitems.json"]["level"], "FAIL")
-        self.assertIn("older than this xo-space", found["sample-project/.xo/workitems.json"]["observed"])
+        self.assertEqual(found["sample-project/.xo/peers.json"]["level"], "FAIL")
+        self.assertIn("older than this xo-space", found["sample-project/.xo/peers.json"]["observed"])
         self.assertNotIn("sample-project/.xo/todos.json", found)
 
     def test_an_unstamped_todos_file_is_accepted(self) -> None:

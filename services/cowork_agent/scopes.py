@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Optional, Union
+from typing import Optional, Union
 
 from services.cowork_agent import project_layout
 from services.cowork_agent.engine import sessions_io as session_index
 from services.cowork_agent.registry import agent_env
 from services.cowork_agent.visualizer import peers_store
-from services.cowork_agent.visualizer import reader as visualizer_reader
+from services.storage import reader as visualizer_reader
 from services.cowork_agent.visualizer import todos_store
-from services.cowork_agent.visualizer import workitem_claims
-from services.cowork_agent.visualizer import workitems_store
 from services.cowork_agent.visualizer import state as watcher_state
 
 logger = logging.getLogger(__name__)
@@ -189,52 +186,10 @@ class VisualizerScope(_XoReader):
         # field existed, nothing could set it.
         return todos_store.delete_todo(self._todos_path(), todo_id, **kwargs)
 
-    # ── Workitems CRUD (delegates to visualizer.workitems_store) ──────
-    # The sibling of the todos block above and deliberately the same shape:
-    # ``workitems.json`` is the other authored document in the synced tier, the
-    # routes are its only writer, and the store it delegates to raises the same
-    # ``(code, message)`` error type.
-
-    def _workitems_path(self):
-        # Path stays behind the handle so route files never import pathlib (P2
-        # grep stays clean), same as ``_todos_path``.
-        return self._xo_root / "workitems.json"
-
-    def create_workitem(self, **kwargs) -> dict:
-        return workitems_store.create_workitem(self._workitems_path(), **kwargs)
-
-    def get_workitem(self, workitem_id: str, **kwargs):
-        return workitems_store.get_workitem(
-            self._workitems_path(), workitem_id, **kwargs
-        )
-
-    def list_workitems(self, **kwargs) -> list[dict]:
-        return workitems_store.list_workitems(self._workitems_path(), **kwargs)
-
-    def update_workitem(self, workitem_id: str, **kwargs) -> dict:
-        return workitems_store.update_workitem(
-            self._workitems_path(), workitem_id, **kwargs
-        )
-
-    def delete_workitem(self, workitem_id: str, **kwargs) -> bool:
-        return workitems_store.delete_workitem(
-            self._workitems_path(), workitem_id, **kwargs
-        )
-
-    def adopt_workitem(self, **kwargs) -> tuple[dict, bool]:
-        """Track a GitHub issue. Returns ``(record, created)``."""
-        return workitems_store.adopt_workitem(self._workitems_path(), **kwargs)
-
-    def unadopt_workitem(self, workitem_id: str, **kwargs) -> dict:
-        """Stop mirroring the issue, keep the workitem."""
-        return workitems_store.unadopt_workitem(
-            self._workitems_path(), workitem_id, **kwargs
-        )
-
     # ── Peers CRUD (delegates to visualizer.peers_store) ──────────────
-    # The third authored document in the synced tier, and the same shape as the
-    # two blocks above: the routes are its only writer and the store raises the
-    # same ``(code, message)`` error type.
+    # The other authored document in the synced tier, and the same shape as the
+    # todos block above: the routes are its only writer and the store raises a
+    # ``(code, message)`` error.
 
     def _peers_path(self):
         # Path stays behind the handle so route files never import pathlib (P2
@@ -261,7 +216,6 @@ class VisualizerScope(_XoReader):
         return peers_store.delete_peer(self._peers_path(), user_id, **kwargs)
 
     # ── The GitHub mirror (runtime tier; read-only here) ──────────────
-    # The other half of the read-time projection (§5.3).
 
     def read_github_mirror(self) -> Optional[dict]:
         """The project's GitHub issue mirror, or ``None``."""
@@ -270,8 +224,7 @@ class VisualizerScope(_XoReader):
             return github_mirror.read_mirror(self.project_id)
         except Exception:
             logger.warning(
-                "could not read the github mirror for project %s; adopted "
-                "workitems will render stale", self.project_id, exc_info=True,
+                "could not read the github mirror for project %s", self.project_id, exc_info=True,
             )
             return None
 
@@ -285,101 +238,6 @@ class VisualizerScope(_XoReader):
         if ref is None or not ref.is_github_com:
             return None
         return ref.slug
-
-    # ── Workitem claims (runtime tier; derived in_progress) ───────────
-    # The third tier this handle spans, and the one that must not be confused
-    # with the second: ``workitems.json`` is authored state in the SYNCED root,
-    # while a claim is machine-local, disposable runtime state (workitems-plan
-    # §5.4, rule R-TIER).
-
-    def _claims_path(self, *, create: bool = False):
-        root = self._runtime_root
-        if root is None and create:
-            # The runtime home is resolved once at construction and can
-            # legitimately be ``None`` (a project whose pid has not been minted
-            # yet).
-            root = project_layout.runtime_dir_for_project(
-                self.project_id, create=True
-            )
-        if root is None:
-            return None
-        return workitem_claims.claims_path_for(root)
-
-    def read_claims(self) -> dict:
-        """Every claim on this project's workitems, or ``{}``."""
-        path = self._claims_path()
-        if path is None:
-            return {}
-        return workitem_claims.read_claims_quiet(path)
-
-    def claim_workitem(self, workitem_id: str, **kwargs) -> dict:
-        path = self._claims_path(create=True)
-        if path is None:
-            raise workitem_claims.WorkitemClaimsError(
-                "scope_unavailable",
-                "this project has no runtime home, so a claim cannot be "
-                "recorded; it is created on first write and could not be.",
-            )
-        return workitem_claims.claim_workitem(path, workitem_id, project_id=self.project_id, **kwargs)
-
-    def release_workitem(self, workitem_id: str) -> bool:
-        path = self._claims_path()
-        if path is None:
-            return False
-        return workitem_claims.release_workitem(path, workitem_id, project_id=self.project_id)
-
-    def release_workitem_quiet(self, workitem_id: str) -> bool:
-        """The implicit release — closing or deleting a workitem."""
-        path = self._claims_path()
-        if path is None:
-            return False
-        return workitem_claims.release_workitem_quiet(path, workitem_id, project_id=self.project_id)
-
-    def in_progress_workitem_ids(self) -> frozenset[str]:
-        """The workitems an agent is working **right now**, derived."""
-        try:
-            claims = self.read_claims()
-            if not claims:
-                return frozenset()
-            live = workitem_claims.live_session_ids(self.read_activity())
-            found = workitem_claims.in_progress_ids(claims, live_sessions=live)
-            if len(found) < len(claims):
-                # Presence rows carry the runtime's *native* session id, but a
-                # claim may name the composite cowork key instead
-                # (``links.session_ids`` uses that form, and so does the plan's
-                # own example).
-                widened = self._live_session_handles(live)
-                if widened != live:
-                    found = workitem_claims.in_progress_ids(
-                        claims, live_sessions=widened
-                    )
-            return found
-        except Exception:
-            logger.warning(
-                "could not derive in_progress for project %s; reporting none",
-                self.project_id, exc_info=True,
-            )
-            return frozenset()
-
-    def _live_session_handles(self, live: frozenset[str]) -> frozenset[str]:
-        """``live`` plus every alternate handle for the same sessions."""
-        if not live:
-            return live
-        try:
-            rows = self.read_sessionslist()
-        except Exception:
-            return live
-        widened = set(live)
-        for key, row in rows.items():
-            if not isinstance(row, dict):
-                continue
-            native = row.get("nativeSessionId")
-            if native in live or key in live or row.get("sessionId") in live:
-                widened.add(key)
-                for handle in (native, row.get("sessionId")):
-                    if isinstance(handle, str) and handle:
-                        widened.add(handle)
-        return frozenset(widened)
 
 
 class WorkspaceVisualizerScope(_XoReader):
@@ -405,112 +263,6 @@ class WorkspaceVisualizerScope(_XoReader):
         )
         return doc if isinstance(doc, dict) else {}
 
-    def read_projects(self) -> Optional[dict]:
-        """``<XO root>/.xo/projects.json`` — the projects registry."""
-        doc = visualizer_reader.read_json(self._xo_root / "projects.json")
-        if doc is None:
-            doc = visualizer_reader.read_json(self._xo_root / "workspace.json")
-        return doc
-
-    def read_workspace(self) -> Optional[dict]:
-        """
-        Deprecated alias for :meth:`read_projects`. ``workspace.json`` was
-        renamed to ``projects.json`` and reshaped (syncplan §5.2).
-        """
-        return self.read_projects()
-
-    # ── The workspace rollup (workitems-plan §7.3, W9) ────────────────
-
-    def rollup_workitems(
-        self,
-        *,
-        assignees: Optional[Iterable[str]] = None,
-        status: Optional[str] = None,
-    ) -> "WorkitemRollup":
-        """Every project's workitems, **projected first and filtered after**."""
-        from services.cowork_agent.visualizer import workitem_projection
-        from services.cowork_agent.visualizer.workspace_index import (
-            list_project_pids,
-        )
-
-        wanted: Optional[frozenset[str]] = None
-        if assignees is not None:
-            wanted = frozenset(
-                value.casefold()
-                for value in assignees
-                if isinstance(value, str) and value
-            )
-
-        # One scan, both identities: the keys are the directory names
-        # ``list_project_ids`` would return and the values are the pids.
-        pids = list_project_pids()
-        rows: list[dict] = []
-        skipped: list[dict] = []
-        for project_id in sorted(pids):
-            pid = pids.get(project_id)
-            try:
-                project = VisualizerScope(project_id)
-                stored = project.list_workitems()
-            except Exception as exc:
-                skipped.append({
-                    "project_id": project_id,
-                    "pid": pid,
-                    "code": getattr(exc, "code", None) or "unavailable",
-                    # The store's text names the absolute path.
-                    "detail": str(exc),
-                })
-                continue
-            issues = workitem_projection.mirror_issues(
-                project.read_github_mirror()
-            )
-            matched = [
-                record
-                for record in workitem_projection.project_workitems(
-                    stored, issues=issues
-                )
-                if _workitem_matches(record, assignees=wanted, status=status)
-            ]
-            if not matched:
-                continue
-            live = project.in_progress_workitem_ids()
-            for record in matched:
-                record["_project_id"] = project_id
-                record["_pid"] = pid
-                record["_in_progress"] = record.get("id") in live
-                rows.append(record)
-        return WorkitemRollup(rows=rows, projects=len(pids), skipped=skipped)
-
-
-@dataclass(frozen=True)
-class WorkitemRollup:
-    """What :meth:`WorkspaceVisualizerScope.rollup_workitems` answers."""
-
-    rows: list[dict]
-    projects: int
-    skipped: list[dict]
-
-
-def _workitem_matches(
-    record: dict, *, assignees: Optional[frozenset[str]], status: Optional[str],
-) -> bool:
-    """The rollup's predicate, applied to a **projected** record."""
-    if status is not None and record.get("status") != status:
-        return False
-    if assignees is None:
-        return True
-    found = {
-        value.casefold()
-        for key in ("assignees", "github_assignees")
-        for value in record.get(key) or []
-        if isinstance(value, str) and value
-    }
-    single = record.get("assignee")
-    if isinstance(single, str) and single:
-        # The projection fills ``assignees`` from it, so this is belt and
-        # braces — and it is what keeps the predicate correct on a record that
-        # never went through the projection at all.
-        found.add(single.casefold())
-    return bool(found & assignees)
 
 
 # ── Resolver ──────────────────────────────────────────────────────────────────

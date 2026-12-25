@@ -29,6 +29,3 @@ DEFAULT_OPENCLAW_WORKSPACE = _OPENCLAW.workspace_dir
 # ── API config ───────────────────────────────────────────────────────────────
 
 OPENCLAW_API_URL = _OPENCLAW.api_url
-OPENCLAW_GATEWAY_TOKEN = _OPENCLAW.api_token
-OPENCLAW_MODEL = _OPENCLAW.api_model
-OPENCLAW_MODEL_CAPABILITIES: dict = dict(_OPENCLAW.model_capabilities)

@@ -39,6 +39,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Literal, Optional
 
 import httpx
 
+from app.core.paths import LEGACY_SERVICES_DIR
 from utils.commands import run
 
 from .oauth_lock import (
@@ -58,12 +59,9 @@ log = logging.getLogger(__name__)
 # survive a redeploy and a checkout carries no secrets. The path is rclone's
 # own default (`rclone config file`), so a remote this API configures is also
 # visible to `rclone` typed in a terminal, with no --config to remember.
-# Pre-move location: `services/rclone.conf`, four dirnames up from this file.
+# Pre-move location: `services/rclone.conf` in the checkout.
 # Any file left there is moved here at import (_migrate_legacy_config).
-_LEGACY_CONFIG_DIR = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-)
-_LEGACY_RCLONE_CONFIG = os.path.join(_LEGACY_CONFIG_DIR, "rclone.conf")
+_LEGACY_RCLONE_CONFIG = str(LEGACY_SERVICES_DIR / "rclone.conf")
 
 RCLONE_CONFIG_PATH = os.path.expanduser(
     os.getenv("RCLONE_CONFIG") or str(Path.home() / ".config" / "rclone" / "rclone.conf")
@@ -121,12 +119,12 @@ _NAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 # rclone CLI helpers (provider-agnostic)
 # ---------------------------------------------------------------------------
 
-async def _rclone_cli(*args: str, timeout: int = 30) -> str:
+async def _rclone_cli(*args: str, timeout: int = 30, log_output: bool = True) -> str:
     """Run an ``rclone`` CLI command and return stdout. Raises RuntimeError on
     non-zero exit. Always passes ``--config`` so commands target our project's
-    rclone.conf."""
+    rclone.conf. ``log_output=False`` keeps what it prints out of the command log."""
     full_args = ("rclone",) + args + ("--config", RCLONE_CONFIG_PATH)
-    res = await run(list(full_args), timeout=timeout, separate_stderr=True)
+    res = await run(list(full_args), timeout=timeout, separate_stderr=True, log_output=log_output)
     if res.binary_missing:
         raise RuntimeError("rclone binary not found in PATH")
     if res.timed_out:
@@ -249,7 +247,7 @@ async def _rc_post(endpoint: str, body: dict | None = None, timeout: int = 15) -
 
     if ep == "config/get":
         name = body.get("name", "")
-        out = await _rclone_cli("config", "dump", timeout=timeout)
+        out = await _rclone_cli("config", "dump", timeout=timeout, log_output=False)
         try:
             dump = json.loads(out) if out.strip() else {}
         except json.JSONDecodeError as exc:

@@ -14,9 +14,5 @@ alike, so nothing generic about files lives under either.
 * :mod:`paths`         ``quirq_state_dir`` and ``legacy_state_dir``: the
                        machine-local state roots.
 
-The former paths (``services.cowork_agent.visualizer.flock``,
-``.atomic_write``, ``.reader`` and ``services.cowork_agent.local_state``)
-alias these modules in ``sys.modules``, so an import or a patch through
-either path reaches the same object. Nothing is re-exported here on purpose:
-import the module you need.
+Nothing is re-exported here on purpose: import the module you need.
 """

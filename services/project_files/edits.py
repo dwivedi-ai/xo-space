@@ -56,8 +56,6 @@ LIST_MAX = 200
 #: Changes of one path by one writer closer than this are one version.
 MERGE_WINDOW_S = 10.0
 
-#: What a record says happened.
-KINDS = ("edit", "create", "delete", "rename", "restore", "undo")
 #: Who made a change.
 UI, AGENT, DISK = "ui", "agent", "disk"
 #: The id prefixes: ``v_`` now, ``e_`` for the person's saves logged before.

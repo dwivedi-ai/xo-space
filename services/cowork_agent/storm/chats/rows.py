@@ -31,11 +31,6 @@ from services.cowork_agent.storm.store import scrub
 ID_HEX = 16
 WORKSPACE = "workspace"
 PROJECT = "project"
-THREAD_STATES = ("working", "waiting", "stalled", "needs_reply", "needs_approval", "done", "failed", "stopped",
-                 "resolved", "paused")
-HOP_KINDS = ("forward", "relay", "brief", "ask", "status", "answer")
-
-
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:ID_HEX]}"
 

@@ -1,7 +1,7 @@
 # Contributing to xo-space
 
 Thanks for helping. `xo-space` is the open-source local control plane for AI
-coding agents — Claude Code, Codex, OpenClaw, Hermes, Antigravity, and Grok
+coding agents — Claude Code, Codex, OpenCode, OpenClaw, Hermes, Antigravity, and Grok
 Build — plus the Space UI that shows what those agents did to your
 projects. This guide is the short path from "I found something" to "it's
 merged". The engineering detail lives in [DEVELOPING.md](DEVELOPING.md); this
@@ -138,7 +138,7 @@ the clone itself your workspace and puts state in `./.quirq` — both are
 gitignored. To boot a specific backend:
 
 ```bash
-AGENT_NAME=claude_code venv/bin/python server.py   # or codex, openclaw, hermes, antigravity
+AGENT_NAME=claude_code venv/bin/python server.py   # or codex, opencode, grok_build, openclaw, hermes, antigravity
 ```
 
 The server runs its boot hooks (`config/agents/<name>/setup.sh`,
@@ -152,7 +152,8 @@ These are the invariants the architecture depends on. They are enforced in
 review, and some by tests.
 
 1. **The modularity invariant.** Core code never names a specific agent
-   (`claude_code`, `codex`, `openclaw`, `hermes`, `antigravity`). Agent-specific
+   (`claude_code`, `codex`, `opencode`, `grok_build`, `openclaw`, `hermes`,
+   `antigravity`). Agent-specific
    code lives in exactly two trees: `services/cowork_agent/adapters/<name>/`
    and `config/agents/<name>/`. Everything else
    resolves the active agent from `AGENT_NAME` through one seam,
@@ -198,10 +199,10 @@ DEVELOPING.md §2 has the full, annotated map.
 ### Adding a runtime ("drop two folders")
 
 No core edits. `config/agents/<name>/manifest.json` + `capabilities.json`, and
-`services/cowork_agent/adapters/<name>/adapter.py` with a `BaseAgentAdapter`
-subclass implementing `run`, `stream`, `adapter_name`. Add only the optional
-capability modules you need (`usage.py`, `models.py`, `sessions.py`,
-`routes.py`); the rest degrade to empty/501. Boot it with
+`services/cowork_agent/adapters/<name>/` with a `runtime/` package that
+implements the runtime contract (`adapters/contract.py`) and a `lifecycle/`
+package for install and sign-in. Add only the optional capabilities you need
+(`usage`, `sessions`, `models_status`, …); the rest degrade to empty/501. Boot it with
 `AGENT_NAME=<name>` and run the validation below. Walkthrough: DEVELOPING.md §4.
 
 ### Changing the Space UI
@@ -226,7 +227,7 @@ venv/bin/python -m unittest discover -s tests -t .
 
 # 2. Import gate: the app must build under every runtime, and route counts
 #    differ by design — read them, don't assert them.
-for a in claude_code codex openclaw hermes antigravity grokbot; do
+for a in claude_code codex opencode grok_build openclaw hermes antigravity; do
   AGENT_NAME=$a venv/bin/python -c "import server; print('$a', len(server.app.openapi()['paths']))"
 done
 
@@ -253,7 +254,7 @@ detailed guide changes in the docs repo:
 
 | Change | Also update |
 |---|---|
-| the adapter contract, session model, `.xo` layout, `/xo/*.json` views | `DEVELOPING.md` and the relevant architecture or Observability guide in the docs repo |
+| the runtime contract, session model, `.xo` layout, `/xo/*.json` views | `DEVELOPING.md` and the relevant architecture or Observability guide in the docs repo |
 | `install.sh`, roots, `.env` handling | `INSTALLATION.md` and the installation / first Space guides in the docs repo |
 | what a first-time user sees | `INSTALLATION.md` "Your first run", the README quick start, and the first Space guide in the docs repo must agree |
 | what leaves the machine | README "What leaves your machine" — keep the heading verbatim; `install.sh` prints a pointer to it |

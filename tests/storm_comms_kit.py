@@ -71,7 +71,8 @@ class CommsTestCase(unittest.IsolatedAsyncioTestCase):
         scheduler.reset_state()
         self.commits = Commits()
         self.queue = ReviewQueue(Conversation())
-        self.server = uvicorn.Server(uvicorn.Config(app(), host="127.0.0.1", port=0, log_level="warning",
+        application = app()
+        self.server = uvicorn.Server(uvicorn.Config(application, host="127.0.0.1", port=0, log_level="warning",
                                                    lifespan="off"))
         self.serving = asyncio.create_task(self.server.serve())
         while not self.server.started:
@@ -79,7 +80,9 @@ class CommsTestCase(unittest.IsolatedAsyncioTestCase):
         self.port = self.server.servers[0].sockets[0].getsockname()[1]
         os.environ["PORT"] = str(self.port)            # both restored by the kit's env patch
         os.environ["AGENT_NAME"] = AGENT
-        self.http = httpx.AsyncClient(base_url=f"http://127.0.0.1:{self.port}")
+        # In process: a call waits for its answer, not for a socket's read timeout. The port is for the agents.
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=application, raise_app_exceptions=False),
+                                      base_url=f"http://127.0.0.1:{self.port}")
         self.chats: storm_chats.Chats | None = None
 
     async def asyncTearDown(self) -> None:

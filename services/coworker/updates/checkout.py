@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from services import supervised
 from services.errors import ServiceError
 from services.git_safe import git_sync, parse_heads
 from services.git_safe import status as parse_status
@@ -83,6 +84,9 @@ def _where(root: Path) -> tuple[str, str]:
     """The checkout's branch and commit; a ServiceError saying what to do
     when it can't update itself."""
     if not (root / ".git").exists():
+        if supervised.on():
+            raise ServiceError("not_a_checkout", "This Space came as a download and isn't updated from here. "
+                                                 "Run `xo-space update` in a terminal.", status=409)
         raise ServiceError("not_a_checkout", f"Space can't update itself: {root} isn't a git checkout. "
                                              "Install Space again with its installer.", status=409)
     _must(root, "open the checkout", "rev-parse", "--git-dir")

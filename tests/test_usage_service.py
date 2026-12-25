@@ -397,11 +397,11 @@ class MergedTests(_ServiceTest):
         self.assertEqual(damaged.read_bytes(), b"bad data" * 100)
 
     def test_project_answer_survives_an_unrelated_session_change(self) -> None:
-        from services.cowork_agent.adapters import usage_common
+        from services.cowork_agent.adapters.openclaw.usage import views
         _write(self.claude / "p" / "one.jsonl", [_reply(_at(0, 9), "first", 10, 2)])
         self.service.reader.refresh(self.runtimes)
         selected = Usage(self.service.store, self.runtimes, {("claude_code", "one")})
-        with mock.patch.object(usage_common, "summary_card", side_effect=AssertionError("recounted calls")):
+        with mock.patch.object(views, "summary_card", side_effect=AssertionError("recounted calls")):
             self.assertEqual(selected.summary_card(window=DAY)["totalTokens"], 12)
             _write(self.claude / "p" / "two.jsonl", [_reply(_at(0, 10), "second", 2, 2)])
             self.service.reader.refresh(self.runtimes)
@@ -528,15 +528,9 @@ class MergedTests(_ServiceTest):
             scope = views.Scope("project", {key: row})
         scope.native_rows = {key: row}
         scope.native_stats = rollup([])
-        detail = views.one_session(scope, "local")
-        self.assertEqual((detail.sessionId, detail.sessionFile, detail.messageCounts.total),
-                         (key, "local.jsonl", 4))
-        self.assertEqual(views.one_session(scope, "stored").totalTokens, 20)
-        self.assertEqual(json.loads(views.summary(scope, 5, None, None).body)["totalTokens"], 31)
-        self.assertEqual(views.sessions(scope).count, 2)
-        self.assertEqual(views.summary_card(scope, 5).totalTokens, 20)
-        self.assertEqual(views.analytics(scope, 5, None, None).stats.totalTokens, 20)
-        self.assertEqual(views.dashboard(scope, 5)["total_sessions"], 2)
+        result = json.loads(views.summary(scope, 5, None, None).body)
+        self.assertEqual((result["totalTokens"], result["sessionCount"]), (31, 2))
+        self.assertEqual({s["sessionId"]: s["totalTokens"] for s in result["sessions"]}, {"stored": 20, key: 11})
 
     def test_indexed_sessions_without_records_remain_visible(self) -> None:
         from routers.cowork_agent.bff import _usage_views as views
@@ -548,7 +542,7 @@ class MergedTests(_ServiceTest):
         rows = {f"{rt}:project:web:{native}": {
             "backend": rt, "nativeSessionId": native, "messageCount": 4,
             "usage": {"input_tokens": 7}, "lastActivity": 1700000000000, "_project_id": "project",
-        } for rt, native in (("claude_code", "stored"), ("claude_code", "empty"), ("grokbot", "bot"))}
+        } for rt, native in (("claude_code", "stored"), ("claude_code", "empty"), ("retired_agent", "bot"))}
         for project in ("project", None):
             with mock.patch.object(telemetry, "runtimes", return_value=self.runtimes), \
                     mock.patch.object(telemetry, "project_sessions", return_value={next(iter(keep)): "project"}), \
@@ -556,23 +550,17 @@ class MergedTests(_ServiceTest):
                 scope = views.Scope(project, rows)
             with mock.patch.object(scope.usage, "list_sessions", side_effect=AssertionError("must not aggregate")):
                 self.assertEqual(len(scope.native_rows), 2)
-            listed = views.sessions(scope, with_project=project is None)
-            self.assertEqual(listed.count, 3)
-            self.assertEqual({s.sessionId for s in listed.sessions}, set(rows))
-            self.assertEqual(sum(s.totalTokens for s in listed.sessions), 34)
-            for item in listed.sessions:
-                if not item.sessionId.endswith(":stored"):
-                    self.assertEqual((item.messageCount, item.lastActivity), (4, 1700000000000))
-            for native in ("empty", "bot"):
-                detail = views.one_session(scope, native)
-                self.assertEqual(detail.totalTokens, 7)
-            self.assertEqual(json.loads(views.summary(scope, 5, None, None).body)["sessionCount"], 3)
-            scope.native_rows["grokbot:project:web:bot"]["messageCount"] = 5
+            result = json.loads(views.summary(scope, 5, None, None).body)
+            self.assertEqual(result["sessionCount"], 3)
+            self.assertEqual({s["sessionId"] for s in result["sessions"]}, set(rows))
+            self.assertEqual(sum(s["totalTokens"] for s in result["sessions"]), 34)
+            for item in result["sessions"]:
+                if not item["sessionId"].endswith(":stored"):
+                    self.assertEqual((item["messageCounts"]["total"], item["lastActivity"]), (4, 1700000000000))
+            scope.native_rows["retired_agent:project:web:bot"]["messageCount"] = 5
             changed = json.loads(views.summary(scope, 5, None, None).body)
             self.assertEqual(changed["sessionCount"], 3)
             self.assertEqual(changed["messageCounts"]["total"], 10)
-            self.assertEqual(views.dashboard(scope, 5)["total_sessions"], 3)
-            self.assertEqual(views.sessions(scope, agent_id="different").count, 0)
 
     def test_index_runtime_metadata_does_not_duplicate_a_stored_session(self) -> None:
         from routers.cowork_agent.bff import _usage_views as views
@@ -585,16 +573,16 @@ class MergedTests(_ServiceTest):
             rows = {"claude_code:project:web:a": {
                 "backend": backend, "nativeSessionId": "shared", "_project_id": "project"}}
             if collision:
-                rows["grokbot:project:web:b"] = {
-                    "backend": "grokbot", "nativeSessionId": "shared", "_project_id": "project"}
+                rows["retired_agent:project:web:b"] = {
+                    "backend": "retired_agent", "nativeSessionId": "shared", "_project_id": "project"}
             with mock.patch.object(telemetry, "runtimes", return_value=self.runtimes), \
                     mock.patch.object(telemetry, "project_sessions", return_value={next(iter(keep)): "project"}), \
                     mock.patch.object(telemetry, "usage", return_value=Usage(self.service.store, self.runtimes, keep)):
                 scope = views.Scope("project", rows)
-                listed = views.sessions(scope)
-                self.assertEqual(listed.count, 2 if collision else 1)
-                self.assertEqual({s.sessionId for s in listed.sessions}, set(rows))
-                self.assertEqual(sum(s.totalTokens for s in listed.sessions), 20)
+                result = json.loads(views.summary(scope, 5, None, None).body)
+                self.assertEqual(result["sessionCount"], 2 if collision else 1)
+                self.assertEqual({s["sessionId"] for s in result["sessions"]}, set(rows))
+                self.assertEqual(sum(s["totalTokens"] for s in result["sessions"]), 20)
 
     def test_project_and_space_summary_accept_empty_windows(self) -> None:
         from types import SimpleNamespace
@@ -615,11 +603,6 @@ class MergedTests(_ServiceTest):
                 self.assertEqual(result["sessionCount"], 0)
                 self.assertEqual(result["sessions"], [])
                 self.assertEqual(result["sessionId"], "all-projects" if workspace else "all")
-                analytics = views.analytics(scope, days, start, end)
-                empty = views.native_views.analytics({}, {}, days or 5)
-                self.assertEqual(analytics.costAndTokens, empty.costAndTokens)
-                self.assertEqual(analytics.messages, empty.messages)
-                self.assertEqual(analytics.performance, empty.performance)
 
     def test_sync_since_date_skips_old_sessions_and_filters_entries_at_midnight(self) -> None:
         from services.telemetry.query import Totals

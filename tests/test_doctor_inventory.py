@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -82,10 +82,10 @@ class StampRequiredTests(unittest.TestCase):
             "inbox/inbox.json", "scheduler/jobs.json", "scheduler/state.json", "connections/accounts.json",
             "connections/*/config.json", "connections/*/state.json", "sharing/*.json",
             "settings/onboarding.json", "usage/*.json", "projects/offsets.json",
-            "projects/*/workitems/claims.json", "projects/*/sessions/sessions-augment.json",
+            "projects/*/sessions/sessions-augment.json",
             "cache/heartbeat.json", "cache/sessions/sessions-augment.json",
             "cache/activity/workspace.json", "cache/activity/projects/*.json",
-            "project.json", "todos.json", "workitems.json", "peers.json", "agent.json",
+            "project.json", "todos.json", "peers.json", "agent.json",
         })
         for spec in inventory.SPECS:
             if spec.stamp_optional:
@@ -106,6 +106,11 @@ class StampRequiredTests(unittest.TestCase):
     def test_files_left_by_older_versions_are_known_and_never_judged(self) -> None:
         for name in ("settings/theme.json", "settings/branding.json", "cache/graph.json", "cache/dashboard.json"):
             self.assertEqual(inventory.spec_for(inventory.STATE, name).behaviour, inventory.OPAQUE)
+
+    def test_the_retired_work_item_files_are_known_and_never_opened(self) -> None:
+        for base, rel in ((inventory.PROJECT, "workitems.json"),
+                          (inventory.STATE, "projects/p/workitems/claims.json")):
+            self.assertEqual(inventory.spec_for(base, rel).klass, inventory.UNPARSED)
 
     def test_legacy_class_follows_the_behaviour(self) -> None:
         self.assertFalse(inventory.spec_for(inventory.STATE, "projects/p/stats.json").parsed)
@@ -163,18 +168,28 @@ class WalkFilesTests(unittest.TestCase):
             finally:
                 blocked.chmod(0o755)
 
-    def test_many_files_in_one_folder_walk_quickly(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for i in range(20_000):
-                (root / f"f{i}.json").touch()
-            start = time.perf_counter()
-            files, truncated, unreadable = inventory.walk_files(root)
-            elapsed = time.perf_counter() - start
-            self.assertEqual(len(files), 20_000)
-            self.assertFalse(truncated)
-            self.assertEqual(unreadable, [])
-            self.assertLess(elapsed, 1.0, f"walk_files took {elapsed:.2f}s for 20,000 files")
+    def test_twice_the_files_in_one_folder_is_twice_the_work(self) -> None:
+        """Counted in calls, not seconds: a busy machine is slower, not wrong."""
+        def calls(count: int) -> int:
+            made = 0
+
+            def profile(_frame, event, _arg) -> None:
+                nonlocal made
+                made += event in ("call", "c_call")
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for i in range(count):
+                    (root / f"f{i}.json").touch()
+                before = sys.getprofile()
+                sys.setprofile(profile)
+                try:
+                    files, truncated, unreadable = inventory.walk_files(root)
+                finally:
+                    sys.setprofile(before)
+            self.assertEqual((len(files), truncated, unreadable), (count, False, []))
+            return made
+        calls(1)                                                # what only a first walk does
+        self.assertLess(calls(4_000), 2.1 * calls(2_000))
 
 
 if __name__ == "__main__":

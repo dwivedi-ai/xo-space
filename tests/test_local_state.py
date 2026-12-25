@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from services.cowork_agent import local_state, xo_cowork_state
-from services.cowork_agent.visualizer import flock
+from services.storage import paths as local_state
+from services.storage import flock
 from services.cowork_agent.visualizer.ingest.jsonl_tail import OffsetStore
 
 
@@ -19,30 +19,6 @@ class LocalStateTests(unittest.TestCase):
                 local_state.quirq_state_dir(),
                 Path("/mounted/quirq"),
             )
-
-    def test_onboarding_state_migrates_to_quirq_without_rewriting_legacy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            quirq_dir = root / ".quirq"
-            quirq_file = quirq_dir / "state.json"
-            legacy_file = root / ".xo-cowork" / "state.json"
-            legacy_file.parent.mkdir(parents=True)
-            original = {
-                "onboarding_completed": True,
-                "onboarding_completed_at": "2026-07-25T00:00:00Z",
-            }
-            legacy_file.write_text(json.dumps(original), encoding="utf-8")
-
-            with (
-                patch.object(xo_cowork_state, "STATE_DIR", quirq_dir),
-                patch.object(xo_cowork_state, "STATE_FILE", quirq_file),
-                patch.object(xo_cowork_state, "LEGACY_STATE_FILE", legacy_file),
-            ):
-                loaded = xo_cowork_state.get_state()
-
-            self.assertEqual(loaded, original)
-            self.assertEqual(json.loads(quirq_file.read_text(encoding="utf-8")), {**original, "schema": 1})
-            self.assertEqual(json.loads(legacy_file.read_text(encoding="utf-8")), original)
 
     def test_jsonl_offsets_migrate_to_quirq_on_flush(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

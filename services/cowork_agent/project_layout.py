@@ -10,10 +10,11 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from app.core.paths import PROJECT_TEMPLATE_DIR, resolved_root, xo_projects_root
 from services.cowork_agent.helpers import normalize_agent_id
 from services.storage.layout import cache_dir, projects_dir
-from services.cowork_agent.local_state import quirq_state_dir
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.paths import quirq_state_dir
+from services.storage.atomic_write import (
     CorruptDocumentError,
     write_json_atomic,
     write_json_owned,
@@ -24,9 +25,6 @@ logger = logging.getLogger(__name__)
 # ── Template source ────────────────────────────────────────────────────────────
 
 _SKIP_NAMES = {".git"}
-
-
-_BUNDLED_TEMPLATE = Path(__file__).parent / "project_template"
 
 
 def _template_dir() -> Path:
@@ -40,7 +38,7 @@ def _template_dir() -> Path:
         t = Path(raw).expanduser().resolve()
         if t.is_dir():
             return t
-    return _BUNDLED_TEMPLATE
+    return PROJECT_TEMPLATE_DIR
 
 
 def _copy_template(src: Path, dst: Path) -> None:
@@ -59,46 +57,7 @@ def _copy_template(src: Path, dst: Path) -> None:
 # ── Roots ─────────────────────────────────────────────────────────────────────
 
 
-# Memo for the realpath walk inside :func:`xo_projects_root`. Keyed on
-# everything the resolution depends on, so an env change is a miss, not a stale
-# hit.
-_ROOT_RESOLUTION_CACHE: dict[tuple[str, str, str], Path] = {}
-_ROOT_RESOLUTION_CACHE_MAX = 64
-
-
-def _resolved_root(raw: str) -> Path:
-    """``Path(raw).expanduser().resolve()``, with the realpath walk memoized."""
-    expanded = Path(raw).expanduser()
-    if not expanded.is_absolute():
-        return expanded.resolve()
-    key = (raw, os.environ.get("HOME", ""), os.environ.get("USERPROFILE", ""))
-    hit = _ROOT_RESOLUTION_CACHE.get(key)
-    if hit is not None:
-        return hit
-    resolved = expanded.resolve()
-    # Bounded: a long-lived process only ever sees one or two roots; a test
-    # suite churns through temp dirs.
-    if len(_ROOT_RESOLUTION_CACHE) >= _ROOT_RESOLUTION_CACHE_MAX:
-        _ROOT_RESOLUTION_CACHE.clear()
-    _ROOT_RESOLUTION_CACHE[key] = resolved
-    return resolved
-
-
-def xo_projects_root() -> Path:
-    """User-facing projects directory.
-
-    Sourced from ``XO_PROJECTS_ROOT`` env var; defaults to the home directory
-    (``~``). Created on read so callers never have to guard for first-run.
-    """
-    raw = (os.getenv("XO_PROJECTS_ROOT", "") or "").strip() or "~"
-    root = _resolved_root(raw)
-    # Create-on-read is a contract other callers depend on, so the check stays
-    # on every call — but it is now a single stat instead of a mkdir that fails
-    # with EEXIST *plus* the is_dir() stat pathlib does to decide whether
-    # EEXIST was acceptable.
-    if not root.is_dir():
-        root.mkdir(parents=True, exist_ok=True)
-    return root
+# ``xo_projects_root`` is defined in ``app/core/paths.py``.
 
 
 def workspace_xo_dir() -> Path:
@@ -131,7 +90,7 @@ def workspace_timeline_path() -> Path:
 
 def xo_runtime_root() -> Path:
     """Per-project runtime home, ``~/.quirq/projects/`` by default."""
-    return _resolved_root(str(quirq_state_dir())) / projects_dir().name
+    return resolved_root(str(quirq_state_dir())) / projects_dir().name
 
 
 # The runtime key is a single path segment joined straight into the runtime
@@ -176,11 +135,6 @@ def runtime_dir(pid: str) -> Path:
     return target
 
 
-def runtime_sessions_dir(pid: str) -> Path:
-    """Per-project runtime sessions dir ``~/.quirq/projects/<pid>/sessions/``."""
-    return runtime_dir(pid) / "sessions"
-
-
 # ── Name → runtime key resolution (the one place that reads project.json) ──────
 
 
@@ -205,11 +159,6 @@ def runtime_key(name: str) -> str:
 def project_runtime_dir(name: str) -> Path:
     """Runtime directory for a project given its folder name."""
     return runtime_dir(runtime_key(name))
-
-
-def project_runtime_sessions_dir(name: str) -> Path:
-    """Runtime sessions directory for a project given its folder name."""
-    return runtime_sessions_dir(runtime_key(name))
 
 
 # ── The T19 runtime tier: resolution, sub-paths, and the read-through ─────────
@@ -312,20 +261,6 @@ def runtime_dir_for_project(name: str, *, create: bool = False) -> Path | None:
             target.mkdir(parents=True, exist_ok=True)
         except OSError:
             logger.warning("project %s: could not create runtime dir %s", dirname, target)
-            return None
-    return target
-
-
-def runtime_sessions_dir_for_project(name: str, *, create: bool = False) -> Path | None:
-    """``~/.quirq/projects/<key>/sessions/``, or ``None`` to skip."""
-    root = runtime_dir_for_project(name)
-    if root is None:
-        return None
-    target = root / RUNTIME_SESSIONS_SUBDIR
-    if create:
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-        except OSError:
             return None
     return target
 
@@ -453,24 +388,8 @@ def xo_dir(name: str) -> Path:
     return project_dir(name) / ".xo"
 
 
-def memory_dir(name: str) -> Path:
-    return xo_dir(name) / "memory"
-
-
-def state_dir(name: str) -> Path:
-    return xo_dir(name) / "state"
-
-
-def artifacts_dir(name: str) -> Path:
-    return xo_dir(name) / "artifacts"
-
-
 def skills_dir(name: str) -> Path:
     return xo_dir(name) / "skills"
-
-
-def context_dir(name: str) -> Path:
-    return xo_dir(name) / "context"
 
 
 def project_metadata_path(name: str) -> Path:

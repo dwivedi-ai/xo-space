@@ -17,10 +17,12 @@ here, so every project on every machine carries the same ``.xo/``:
     .xo/                 committed with the project; travels through git and backups
     ├── project.json     identity: pid, name, owner, created_at, display name
     ├── todos.json       session-scoped todos           (todo API writes it)
-    ├── workitems.json   durable work items             (workitems API)
     ├── peers.json       who the project is shared with (peers API)
     ├── .gitignore       "worktrees/", and nothing else XO writes  (storm's worktrees)
     └── worktrees/       one git checkout per thread: never in git, never in a backup
+
+Older versions also made ``workitems.json``. Existing ones are left alone and
+nothing reads them.
 
 ``agent.json`` is the one optional member: an adapter writes it when a folder
 is attached to an agent backend, and its presence is the signal.
@@ -59,7 +61,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from services.cowork_agent import project_layout
-from services.cowork_agent.visualizer import peers_store, todos_store, workitems_store
+from services.cowork_agent.visualizer import peers_store, todos_store
 from services.cowork_agent.visualizer.sinks import project_json
 from services.storage.atomic_write import create_json_exclusive
 from services.storage.reader import read_json
@@ -70,14 +72,16 @@ XO_DIRNAME = ".xo"
 
 PROJECT = "project.json"
 TODOS = "todos.json"
-WORKITEMS = "workitems.json"
 PEERS = "peers.json"
+#: Made by older versions: never created, read or removed now, but still XO's
+#: own file wherever a project has one.
+WORKITEMS = "workitems.json"
 
 #: Every project's ``.xo/``, in creation order. ``.xo/`` travels through git,
 #: so nothing here ignores it: an ignored file is one git may overwrite
 #: silently on a merge. The one exception is ``worktrees/`` (below): thread
 #: checkouts, which must never be committed or backed up.
-CANONICAL_FILES: tuple[str, ...] = (PROJECT, TODOS, WORKITEMS, PEERS)
+CANONICAL_FILES: tuple[str, ...] = (PROJECT, TODOS, PEERS)
 
 #: XO's thread checkouts inside ``.xo/`` (``.xo/worktrees/thread-<ts>/``),
 #: kept out of git by :data:`XO_GITIGNORE`, which holds ``worktrees/``.
@@ -107,7 +111,7 @@ _WORKSPACE_RECORDS = ("space.json", "projects.json")
 
 
 def empty_documents() -> dict[str, dict]:
-    """The three store-owned documents, empty, as each store first writes one.
+    """The two store-owned documents, empty, as each store first writes one.
 
     Built from each store's own constants, so the schema a new project starts
     on cannot drift from the schema its store reads and writes. ``updated_at``
@@ -119,12 +123,6 @@ def empty_documents() -> dict[str, dict]:
             "schema": todos_store.TODOS_SCHEMA,
             "updated_at": None,
             "sessions": {},
-        },
-        WORKITEMS: {
-            "$schema": workitems_store._SCHEMA_REF,
-            "schema": workitems_store.WORKITEMS_SCHEMA,
-            "updated_at": None,
-            "items": {},
         },
         PEERS: {
             "$schema": peers_store._SCHEMA_REF,

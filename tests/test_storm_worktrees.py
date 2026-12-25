@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from services.cowork_agent.storm.worktrees import git as wgit
+from services import git_safe as wgit
 from services.cowork_agent.storm.worktrees import trees
 from tests.storm_worktrees_kit import branches, git_env, head, repo, sh, worktree_paths
 

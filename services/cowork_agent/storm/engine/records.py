@@ -17,6 +17,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
+from app.db.repositories import sessions as sessions_db, turns as turns_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm.engine.ports import Writes
 from services.cowork_agent.storm.review import request_sha256
@@ -60,13 +61,13 @@ class Ids:
 def fence(w: Writes, session_id: str, epoch: int) -> None:
     """Compare-and-set on the epoch: every write for an attached process
     starts here."""
-    row = w.execute("SELECT epoch FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    row = sessions_db.epoch_row(w, session_id)
     if row is None or row[0] != epoch:
         raise StaleEpoch(session_id, epoch, row[0] if row else None)
 
 
 def set_status(w: Writes, ids: Ids, status: str, epoch: int, data: Mapping[str, Any] | None = None) -> None:
-    w.execute("UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?", (status, w.now, ids.session_id))
+    sessions_db.set_status(w, ids.session_id, status, w.now)
     w.append("session", {"status": status, **(data or {})}, **ids.columns(epoch=epoch))
 
 
@@ -75,8 +76,7 @@ def end_retired_waits(w: Writes, session_ids: Iterable[str] | None = None) -> li
     ``queued`` go cold, saying so: nothing admits a retired session, so its
     wait has ended (its queued work moved to its successor, or was
     dropped). Returns their ids."""
-    rows = w.execute("SELECT id, chat_id, thread_ts, epoch FROM sessions WHERE status = 'queued' "
-                     "AND retired_at IS NOT NULL ORDER BY id").fetchall()
+    rows = sessions_db.retired_still_queued(w)
     wanted = None if session_ids is None else set(session_ids)
     ended = []
     for session_id, chat_id, thread_ts, epoch in rows:
@@ -93,14 +93,9 @@ def native_never_submitted(conn: sqlite3.Connection, session_id: str, native_id:
     history, and any submission attempt remain ambiguous and must never be
     silently replaced.
     """
-    if conn.execute("SELECT 1 FROM turns WHERE session_id = ? LIMIT 1", (session_id,)).fetchone():
+    if turns_db.session_has_turn(conn, session_id):
         return False
-    row = conn.execute(
-        "SELECT json_extract(data, '$.native_input') FROM events WHERE session_id = ? "
-        "AND type IN ('session', 'native.input') "
-        "AND json_extract(data, '$.native_id') = ? AND (json_extract(data, '$.native_input') IS NOT NULL "
-        "OR json_extract(data, '$.reason') = 'attached') "
-        "ORDER BY seq DESC LIMIT 1", (session_id, native_id)).fetchone()
+    row = turns_db.last_native_input(conn, session_id, native_id)
     return row is not None and row[0] == "never_submitted"
 
 
@@ -117,13 +112,11 @@ def ensure_turn(w: Writes, ids: Ids, turn_id: str, origin: str, epoch: int, *,
     an input started names its wakes (``wakes``), so a client ties the turn
     to its message when it starts; ``turn.finished`` names every wake the
     turn took."""
-    inserted = w.execute(
-        "INSERT INTO turns (id, session_id, epoch, origin, status, started_at) VALUES (?, ?, ?, ?, 'running', ?) "
-        "ON CONFLICT (id) DO NOTHING", (turn_id, ids.session_id, epoch, origin, w.now)).rowcount == 1
+    inserted = turns_db.start(w, turn_id=turn_id, session_id=ids.session_id, epoch=epoch, origin=origin, now=w.now)
     if inserted:
         w.append("turn.started", {"origin": origin, **({"wakes": list(wakes)} if wakes else {})},
                  **ids.columns(turn_id=turn_id, epoch=epoch))
-    elif w.execute("SELECT session_id FROM turns WHERE id = ?", (turn_id,)).fetchone()[0] != ids.session_id:
+    elif turns_db.session_of(w, turn_id)[0] != ids.session_id:
         raise TurnIdTaken(f"turn id {turn_id} already belongs to another session")
     return inserted
 
@@ -139,7 +132,7 @@ def take_wakes(w: Writes, wake_ids: Iterable[str], turn_id: str, *, ended: "Turn
     message is never consumed by a turn that crashed before it took it.
     Returns the state (``taken`` | ``consumed`` | ``handed_back``) and the
     wakes dropped at the redelivery bound."""
-    status = w.execute("SELECT status FROM turns WHERE id = ?", (turn_id,)).fetchone()[0]
+    status = turns_db.status(w, turn_id)[0]
     wake_ids = list(wake_ids)
     if status == "running":
         note, counts, state = None, False, "taken"
@@ -150,9 +143,8 @@ def take_wakes(w: Writes, wake_ids: Iterable[str], turn_id: str, *, ended: "Turn
         note = None if status in ("finished", "stopped") else crash_note
         counts, state = True, "consumed" if status in ("finished", "stopped") else "handed_back"
     done = w.now if state == "consumed" else None
-    w.tx.conn.executemany(
-        "UPDATE wakes SET state = ?, turn_id = ?, taken_at = ?, done_at = ? WHERE id = ? AND state = 'queued'",
-        [("consumed" if state == "consumed" else "taken", turn_id, w.now, done, wake_id) for wake_id in wake_ids])
+    sessions_db.give_wakes_to_turn(w.tx.conn, wake_ids, state="consumed" if state == "consumed" else "taken",
+                                   turn_id=turn_id, taken_at=w.now, done_at=done)
     if state == "consumed":
         scrub(w.tx, wake_ids)
     if state != "handed_back":
@@ -188,20 +180,17 @@ def finish_turn(w: Writes, ids: Ids, end: TurnEnd, epoch: int) -> list[str]:
     transaction. Returns the wakes dropped."""
     usage = dataclasses.asdict(end.usage) if end.usage else None
     cost = end.usage.cost_usd if end.usage else None
-    w.execute("UPDATE turns SET status = ?, ended_at = ?, stop_reason = ?, error_class = ?, usage = json(?), "
-              "cost_usd = ?, cost_source = ?, wall_ms = ?, wait_person_ms = ?, steps = ?, tool_calls = ?, "
-              "peak_rss_kb = ?, rate_limit = json(?) WHERE id = ?",
-              (end.status, w.now, end.stop_reason, end.error_class, _dumps(usage), cost,
-               "reported" if cost is not None else None, end.wall_ms, end.wait_person_ms, end.steps,
-               end.tool_calls, end.peak_rss_kb, _dumps(end.rate_limit), end.turn_id))
+    turns_db.finish(w, end.turn_id, status=end.status, ended_at=w.now, stop_reason=end.stop_reason,
+                    error_class=end.error_class, usage=_dumps(usage), cost_usd=cost,
+                    cost_source="reported" if cost is not None else None, wall_ms=end.wall_ms,
+                    wait_person_ms=end.wait_person_ms, steps=end.steps, tool_calls=end.tool_calls,
+                    peak_rss_kb=end.peak_rss_kb, rate_limit=_dumps(end.rate_limit))
     wakes, requeued, dropped = [], [], []
     if end.hand_back is not None:
         requeued, dropped = hand_back(w.tx, end.turn_id, end.hand_back, now=w.now, counts=end.counts)
     else:
-        wakes = [r[0] for r in w.execute("SELECT id FROM wakes WHERE turn_id = ? AND state = 'taken' ORDER BY rowid",
-                                         (end.turn_id,)).fetchall()]
-        w.execute("UPDATE wakes SET state = 'consumed', done_at = ? WHERE turn_id = ? AND state = 'taken'",
-                  (w.now, end.turn_id))
+        wakes = [r[0] for r in sessions_db.taken_wake_ids(w, end.turn_id)]
+        sessions_db.consume_taken_wakes(w, end.turn_id, w.now)
         scrub(w.tx, wakes)
     w.append("turn.finished", {
         "status": end.status, "stop_reason": end.stop_reason, "error_class": end.error_class, "error": end.error,
@@ -236,10 +225,7 @@ def event_data(event: c.Event) -> dict[str, Any]:
 def usage_totals(w: "Writes | sqlite3.Connection", session_id: str) -> dict[str, int]:
     """The session's tokens over every turn, as today's session-index row
     carries them."""
-    row = w.execute(
-        "SELECT coalesce(sum(json_extract(usage, '$.input')), 0), coalesce(sum(json_extract(usage, '$.output')), 0),"
-        " coalesce(sum(json_extract(usage, '$.cache_write')), 0), coalesce(sum(json_extract(usage, '$.cache_read')), 0)"
-        " FROM turns WHERE session_id = ?", (session_id,)).fetchone()
+    row = turns_db.token_totals(w, session_id)
     return {"input_tokens": row[0], "output_tokens": row[1], "cache_creation_input_tokens": row[2],
             "cache_read_input_tokens": row[3]}
 

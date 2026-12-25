@@ -11,17 +11,17 @@ Dispatch (no backend is named here — everything resolves through
   installed adapter's ``agents`` capability in registry order; the first whose
   hook returns non-None handles the request.
 
-The per-backend logic (openclaw.json mutation, hermes profile CLI, claude_code
-project records) lives in ``adapters/<name>/agents.py``.
+The per-backend logic (changing a config file, calling a CLI, keeping a project
+record) lives in ``adapters/<name>/agents.py``. So do the fields of a PATCH
+that only one backend takes: its ``PatchFields``.
 """
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 
-from services.cowork_agent.registry.agent_registry import get_active_agent
-from services.cowork_agent.registry.adapter_registry import list_adapters
-from services.cowork_agent.adapters.loader import try_load_capability
+from services.cowork_agent.registry.agent_registry import all_agents, get_active_agent
+from services.cowork_agent.adapters.loader import list_capability_providers, load_capability, try_load_capability
 from services.cowork_agent.helpers import normalize_agent_id
 
 router = APIRouter()
@@ -43,18 +43,26 @@ class CreateAgentBody(BaseModel):
     backend: str | None = Field(None, max_length=80)
 
 
-class UpdateAgentBody(BaseModel):
-    """PATCH /api/agents/{id} — only fields present in the JSON body are applied."""
-
+class _CommonAgentFields(BaseModel):
     name: str | None = Field(None, max_length=200)
     description: str | None = Field(None, max_length=4000)
     workspace: str | None = Field(None, max_length=2048)
     model: str | None = Field(None, max_length=400)
-    identity_name: str | None = Field(None, max_length=200)
-    identity_emoji: str | None = Field(None, max_length=32)
-    # Hermes-only today: writes to ``<profile>/SOUL.md``. OpenClaw uses
-    # ``identity_*`` for the same role; claude_code doesn't take it.
-    system_prompt: str | None = Field(None, max_length=64_000)
+
+
+def _own_fields() -> dict:
+    """Each backend's own PATCH fields (``PatchFields`` in its ``agents`` module): name -> (type, field)."""
+    fields: dict = {}
+    for name in list_capability_providers("agents"):
+        own = getattr(load_capability("agents", agent=name), "PatchFields", None)
+        for field, info in (own.model_fields if own else {}).items():
+            fields[field] = (info.annotation, info)
+    return fields
+
+
+UpdateAgentBody = create_model(
+    "UpdateAgentBody", __base__=_CommonAgentFields, __module__=__name__,
+    __doc__="PATCH /api/agents/{id} — only fields present in the JSON body are applied.", **_own_fields())
 
 
 # ── Ownership resolution ──────────────────────────────────────────────────────
@@ -67,7 +75,7 @@ def get_agent_detail(agent_id: str) -> dict | None:
     returns the first non-None result (an id is owned by one backend in
     practice). Returns None if no backend recognizes it.
     """
-    for name in list_adapters():
+    for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("agents", agent=name)
         getter = getattr(mod, "get_detail", None) if mod else None
         if getter:
@@ -118,9 +126,9 @@ def get_agent(agent_id: str):
 @router.delete("/api/agents/{agent_id}")
 def delete_agent(agent_id: str):
     """Delete an agent, resolved to whichever backend owns the id. Backends
-    without a delete contract (openclaw / claude_code today) return None, so an
+    without a delete contract return None, so an
     unknown id falls through to a generic 404."""
-    for name in list_adapters():
+    for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("agents", agent=name)
         deleter = getattr(mod, "delete", None) if mod else None
         if deleter:
@@ -135,7 +143,7 @@ def delete_agent(agent_id: str):
 
 @router.patch("/api/agents/{agent_id}")
 def patch_agent(agent_id: str, body: UpdateAgentBody):
-    for name in list_adapters():
+    for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("agents", agent=name)
         patcher = getattr(mod, "patch", None) if mod else None
         if patcher:

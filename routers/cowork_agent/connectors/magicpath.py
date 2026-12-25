@@ -21,6 +21,9 @@ port forwarding cannot offer. The user pastes the code back into the same
 endpoint. /callback is retained for setups that do forward the port (the
 redirect then auto-completes login).
 
+/callback finishes a sign-in started here (the bootstrap), once and within
+``SIGN_IN_WAIT_SECONDS``. Pasting the code needs no started sign-in.
+
 /callback ordering invariant: when MagicPath's web flow does redirect, it goes
 to ``http://localhost:<port>/callback?code=<JWT>`` — the same path as the Vercel
 OAuth callback (connectors/vercel.py). This router must be mounted BEFORE
@@ -43,6 +46,7 @@ import logging
 import os
 import re
 import shutil
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -88,6 +92,8 @@ VERSION_TIMEOUT_SECONDS = 10
 
 _setup_lock = asyncio.Lock()
 _session_lock = asyncio.Lock()  # serialises login/logout (both rewrite the CLI session)
+SIGN_IN_WAIT_SECONDS = 600
+_sign_in_started: float | None = None  # time.monotonic() of the bootstrap /callback may finish
 _JWT_RE = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
 
 
@@ -188,7 +194,19 @@ async def _whoami(cli: str) -> dict | None:
 
 async def _exchange_code(cli: str, code: str) -> CommandResult:
     # No log_path, and callers must not log argv/output: both carry the code.
-    return await run([cli, "login", "--code", code], timeout=LOGIN_TIMEOUT_SECONDS)
+    return await run([cli, "login", "--code", code], timeout=LOGIN_TIMEOUT_SECONDS, log_output=False)
+
+
+def _expect_sign_in(started: float | None) -> None:
+    global _sign_in_started
+    _sign_in_started = started
+
+
+def _take_sign_in() -> bool:
+    """Whether a sign-in started here still waits for its code; it waits no longer."""
+    started = _sign_in_started
+    _expect_sign_in(None)
+    return started is not None and time.monotonic() - started <= SIGN_IN_WAIT_SECONDS
 
 
 def _step_error(result: CommandResult, failure_slug: str) -> str:
@@ -322,6 +340,7 @@ async def magicpath_login(body: LoginBody | None = None) -> JSONResponse:
         # that works when this API runs on a remote workspace with no port
         # forward. `port` stays in the response for shape compatibility;
         # /callback still handles redirects for setups that do forward the port.
+        _expect_sign_in(time.monotonic())
         return JSONResponse({
             "login_url": f"{WEB_URL}/auth/cli",
             "port": LOGIN_PORT,
@@ -367,6 +386,7 @@ async def magicpath_login(body: LoginBody | None = None) -> JSONResponse:
                 "detail": "MagicPath rejected the authorization code (it may be expired or already used).",
                 "suggestion": "POST this endpoint again with no code to get a fresh login link, then retry.",
             })
+        _expect_sign_in(None)
         user = await _whoami(cli)
     return JSONResponse({"ok": True, "user": user})
 
@@ -431,6 +451,13 @@ async def magicpath_or_vercel_callback(
         return _callback_page(
             "MagicPath login busy",
             "Another MagicPath login or logout is in progress. Close this tab and retry in a moment.",
+            status_code=409,
+        )
+    if not _take_sign_in():
+        return _callback_page(
+            "MagicPath login not expected",
+            "No MagicPath sign-in started in this Space is waiting for a code: none was started, it was more than "
+            f"{SIGN_IN_WAIT_SECONDS // 60} minutes ago, or Space restarted since. Start the sign-in again in Space.",
             status_code=409,
         )
     async with _session_lock:

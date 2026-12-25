@@ -9,13 +9,14 @@ routes, which never return plaintext values from list operations.
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
+from routers.cowork_agent.bff.read_host import require_key_host_or_coder
 from routers.page_guard import refuse_pages
 from services.cowork_agent.registry.agent_env import load_env_entries, save_env_entries
 
 router = APIRouter()
 
 
-@router.get("/api/secrets/env", dependencies=[Depends(refuse_pages)])
+@router.get("/api/secrets/env", dependencies=[Depends(require_key_host_or_coder), Depends(refuse_pages)])
 async def get_env_secrets():
     """Return the active secrets store as a list of key-value entries."""
     try:

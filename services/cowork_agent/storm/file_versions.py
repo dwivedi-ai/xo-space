@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+from app.db.repositories import files as files_db, turns as turns_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.storm.store import StoredEvent
@@ -127,13 +128,7 @@ class FileVersions:
 
     async def _read_running(self, turn_id: str | None) -> dict[str, _Turn]:
         engine = self._engine()
-
-        def read(conn) -> list[tuple]:
-            sql = ("SELECT t.id, t.session_id, s.chat_id, s.thread_ts, s.spec, t.started_at FROM turns t "
-                   "JOIN sessions s ON s.id = t.session_id WHERE t.status = 'running'")
-            return conn.execute(sql + (" AND t.id = ?" if turn_id else ""),
-                                (turn_id,) if turn_id else ()).fetchall()
-        rows = await engine.store.read(read)
+        rows = await engine.store.read(lambda conn: turns_db.running_turns_with_spec(conn, turn_id))
         out: dict[str, _Turn] = {}
         for tid, session_id, chat_id, thread_ts, spec, started_at in rows:
             try:
@@ -175,8 +170,7 @@ class FileVersions:
             return
         await asyncio.sleep(SETTLE_S)
         engine = self._engine()
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT started_at FROM turns WHERE id = ?", (event.turn_id,)).fetchone())
+        row = await engine.store.read(lambda conn: turns_db.turn_started_at(conn, event.turn_id))
         started = parse_ts(row[0]) if row and row[0] else None
         since = started or datetime.now(timezone.utc)
         ended = parse_ts(event.ts) or datetime.now(timezone.utc)
@@ -197,8 +191,7 @@ class FileVersions:
         def known(conn) -> dict[str, str]:
             found = {}
             for name in names:
-                row = conn.execute("SELECT id FROM chats WHERE kind = 'project' AND retired_at IS NULL AND "
-                                   "project_name = ?", (name,)).fetchone()
+                row = files_db.live_project_chat(conn, name)
                 if row:
                     found[name] = row[0]
             return found

@@ -19,10 +19,9 @@ import os
 import shutil
 from pathlib import Path
 
+from app.core.paths import BUNDLED_SKILLS_DIR
 from services.cowork_agent.registry.agent_registry import all_agents, get_active_agent
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_SOURCE_DIR = _REPO_ROOT / ".agents" / "skills"
 GLOBAL_SKILLS_DIR = Path.home() / ".agents" / "skills"
 
 # Skills to install globally so any agent in any project can invoke them.
@@ -54,7 +53,7 @@ def install_xo_skills() -> None:
         active_name = None
 
     for skill_name in BUNDLED_SKILLS:
-        source = _SOURCE_DIR / skill_name
+        source = BUNDLED_SKILLS_DIR / skill_name
         if not source.is_dir() or not (source / "SKILL.md").is_file():
             print(f"⚠️ bundled skill source missing or invalid: {source}")
             continue

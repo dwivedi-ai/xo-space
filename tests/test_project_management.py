@@ -115,14 +115,19 @@ class ProjectManagementTests(unittest.IsolatedAsyncioTestCase):
             (self.project / ".git" / "config").write_text("[broken")
             await self.assert_blocked("sharing_unavailable")
 
-    async def test_roster_and_sharing_are_independent_even_when_roster_claims_owner(self):
+    async def test_people_on_the_roster_are_named_and_block_nothing(self):
         self.git()
-        self.peers([{"user_id": "other-user", "role": "owner"}])
-        await self.assert_blocked("project_collaborators")
-        self.peers([{"user_id": "user-own", "role": "owner"}])
-        self.assertTrue((await service.removal_status("demo"))["can_remove"])
-        self.user.return_value = SwarmResult(ok=False, status=503)
-        await self.assert_blocked("project_collaborators")
+        self.peers([{"user_id": "user-own", "role": "owner"}, {"user_id": "other-user", "role": "collaborator"}])
+        status = await service.removal_status("demo")
+        self.assertEqual((status["can_remove"], status["blockers"]), (True, []))
+        self.assertEqual([peer["user_id"] for peer in status["peers"]], ["other-user"])
+        self.user.return_value = SwarmResult(ok=False, status=503)      # without XO: one's own entry is listed too
+        status = await service.removal_status("demo")
+        self.assertTrue(status["can_remove"])
+        self.assertEqual([peer["user_id"] for peer in status["peers"]], ["user-own", "other-user"])
+        await service.remove_project("demo", "demo")
+        self.assertFalse(self.project.exists())
+        self.members.assert_not_awaited()
 
     async def test_malformed_roster_fails_closed(self):
         self.peers([{"user_id": "peer", "role": "unknown"}])

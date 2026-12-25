@@ -58,17 +58,13 @@ ALLOWED = (
 #: Not exceptions: a count may only fall, and a file not listed may name none.
 PREDATING: dict[tuple[str, str], int] = {
     # The app: each CLI's path, Claude's auth debug.
-    ("server.py", "claude"): 18,
-    ("server.py", "claude_code"): 4,
+    ("server.py", "claude"): 8,
     ("server.py", "codex"): 9,
     # /providers/status: the Claude CLI's auth probe, beyond the OAuth keys §6 names.
     ("services/cowork_agent/providers_status_lib.py", "claude"): 16,
     # Reading Claude Code's native JSONL in core.
     ("services/cowork_agent/engine/messages.py", "claude"): 1,
     ("services/cowork_agent/helpers.py", "claude"): 1,
-    # The legacy ~/claude-cowork folder (CLAUDE_COWORK_ROOT): the product's old name, not the agent.
-    ("services/cowork_agent/registry/settings.py", "claude"): 3,
-    ("routers/cowork_agent/chat.py", "claude"): 2,
     # Plugin packaging: each CLI's plugin folder and instructions file.
     ("plugins/quirq/scripts/package_plugin.py", "claude"): 1,
     ("plugins/quirq/scripts/package_plugin.py", "codex"): 1,

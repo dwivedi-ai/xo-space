@@ -15,7 +15,7 @@ edit here.
 - Keep business logic in focused clients/services (thin route handlers).
 - Preserve request/response contracts unless explicitly asked to change.
 - Routes that serve the xo-cowork frontend live under `routers/cowork_agent/`, with shared helpers under `services/cowork_agent/`.
-- Placement rule of thumb: only functions specific to running an agent go under `services/cowork_agent/`. Anything a person uses as much as the agent does (the Inbox, connections polling, the swarm client) is a property of the Space and is a top-level package under `services/` (`services/inbox/`, `services/connections/`, `services/swarm_api/`, and `services/project_files/`: reading, diffing, saving and undoing a project's files, which an agent engine only reads from). Add-ons that exist only for the xo-coworker UI go in `services/coworker/` (routes under `/api/coworker/` in `routers/cowork_agent/coworker/`), reusing the core's primitives without copying them, so Space's core stays small. Judge by the consumer, not the dependency: connections depend on Composio, which the agent also uses, and still belong at the top level. What those packages share is Space-level too: `services/storage/` (the file primitives, moved out of the agent tree; the old `cowork_agent/visualizer/{flock,atomic_write,reader}` and `cowork_agent/local_state` import paths still resolve to the same modules), `services/timestamps.py`, `services/errors.py` (`ServiceError`, the base of every typed service failure), `services/periodic.py` (`run_forever`, the shared poll loop), `services/git_safe.py` (XO's own git runner: no hooks, fsmonitor or transports; the old `storm/worktrees/git` path still resolves to it) and `routers/cowork_agent/bff/errors.py` (`http_error`, `ForbidExtra`). `services/connections` never imports the inbox; the inbox registers a new-events listener with it. See DEVELOPING.md section 7.
+- Placement rule of thumb: only functions specific to running an agent go under `services/cowork_agent/`. Anything a person uses as much as the agent does (the Inbox, connections polling, the swarm client) is a property of the Space and is a top-level package under `services/` (`services/inbox/`, `services/connections/`, `services/swarm_api/`, and `services/project_files/`: reading, diffing, saving and undoing a project's files, which an agent engine only reads from). Add-ons that exist only for the xo-coworker UI go in `services/coworker/` (routes under `/api/coworker/` in `routers/cowork_agent/coworker/`), reusing the core's primitives without copying them, so Space's core stays small. Judge by the consumer, not the dependency: connections depend on Composio, which the agent also uses, and still belong at the top level. What those packages share is Space-level too: `services/storage/` (the file primitives), `services/timestamps.py`, `services/errors.py` (`ServiceError`, the base of every typed service failure), `services/periodic.py` (`run_forever`, the shared poll loop), `services/git_safe.py` (XO's own git runner: no hooks, fsmonitor or transports) and `routers/cowork_agent/bff/errors.py` (`http_error`, `ForbidExtra`). `services/connections` never imports the inbox; the inbox registers a new-events listener with it. See DEVELOPING.md section 7.
 - Every external command runs through `utils/commands/` (`run` / `run_spec` over an argv list, `safe_arg`
   for untrusted values). No `shell=True`, no command strings; `tests/test_command_executor.py` enforces
   it and holds the migration backlog.
@@ -37,10 +37,13 @@ edit here.
 - **Agent-specific code lives in exactly two trees:**
   `services/cowork_agent/adapters/<name>/` and `config/agents/<name>/`. Nowhere
   else may name an agent (`openclaw`/`hermes`/`claude_code`) in code.
-- Adapters are **auto-discovered** (`registry/adapter_registry.py`); there is no
-  registry dict. Adding an agent = drop those folders, zero core edits.
+- Agents are **auto-discovered** from `config/agents/<name>/manifest.json`
+  (`registry/agent_registry.py`), and capabilities from the modules under
+  `adapters/<name>/` (`adapters/loader.py`); there is no registry dict. Adding
+  an agent = drop those folders, zero core edits.
 - The one sanctioned core agent-literal is the `opencode` **safe-boot default**
-  in `registry/agent_registry.py` (deliberate: boots with no env configured).
+  in `registry/agent_registry.py` (deliberate: boots with no env configured, and
+  when `AGENT_NAME` names an agent that doesn't exist).
 - Full engineering guide: `DEVELOPING.md`.
 
 ## Coding standards

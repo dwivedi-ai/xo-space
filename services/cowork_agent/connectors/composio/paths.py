@@ -12,12 +12,11 @@ import os
 import shutil
 from pathlib import Path
 
+from app.core.paths import LEGACY_DATA_DIR
+
 log = logging.getLogger(__name__)
 
 _DEFAULT_STORE_DIR = Path.home() / ".config" / "composio"
-
-# connectors/composio/ → connectors/ → cowork_agent/ → services/ → repo root.
-_CHECKOUT_DATA_DIR = Path(__file__).resolve().parents[4] / "data"
 
 
 def store_dir() -> Path:
@@ -28,7 +27,7 @@ def store_dir() -> Path:
 
 def legacy_checkout_path(name: str) -> Path:
     """Where ``name`` used to sit, back when these stores lived in the checkout."""
-    return _CHECKOUT_DATA_DIR / name
+    return LEGACY_DATA_DIR / name
 
 
 def migrate_legacy(

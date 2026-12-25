@@ -12,7 +12,7 @@ from time import monotonic
 from services.cowork_agent import scopes
 from services.cowork_agent.engine import sessions_io as session_index
 from services.cowork_agent.project_layout import workspace_sessions_dir, xo_projects_root
-from services.cowork_agent.visualizer.atomic_write import ChangeGate
+from services.storage.atomic_write import ChangeGate
 from services.cowork_agent.visualizer.workspace_index import list_project_ids
 from services.storage.reader import merge_sessionslist
 

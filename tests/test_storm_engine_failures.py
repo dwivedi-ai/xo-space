@@ -28,7 +28,7 @@ from services.cowork_agent.storm.engine.specs import spec_to_json
 from services.cowork_agent.storm.engine.ports import Writes, iso
 from services.cowork_agent.storm.store import EngineLock, StoreFailed
 from services.timestamps import now_iso
-from tests.fakes import claude, expect
+from tests.fakes import claude, expect, install
 from tests.storm_engine_kit import AGENT, SID, Desk, Kit, message
 from utils.commands import process_start_ticks
 
@@ -1029,6 +1029,45 @@ class ReReviewTests(Case):
         await engine.deliver(sid, message(2))
         await kit.until(lambda: len(kit.runs()) == MAX_FAILED_STARTS + 1)
 
+    async def die_at_start(self, runs: list[list[dict]]) -> None:
+        """A message to a CLI whose n-th process plays ``runs[n]``; returns an hour after it gave up."""
+        kit = self.kit
+        kit.scenario([])
+        answers = [claude.version(), claude.auth_status()]
+        kit.fake = install("claude", kit.root / "bin", {"runs": runs, "argv": answers})
+        engine = await kit.boot()
+        sid = await kit.session()
+        await engine.deliver(sid, message(1))
+        for _ in range(120):
+            kit.clock.advance(60)
+            await asyncio.sleep(0.02)
+            if session_events(kit, sid, "start_failed"):
+                break
+        await kit.until(lambda: session_events(kit, sid, "start_failed"))
+        for _ in range(60):
+            kit.clock.advance(60)
+            await asyncio.sleep(0.005)
+
+    async def test_a_failed_start_counts_before_the_session_can_start_again(self) -> None:
+        """Whatever other tasks do meanwhile: the count never waits for one."""
+        spawn, wait = engine_module.Engine._spawn, 200
+
+        def late(engine, coro, name):
+            async def later() -> None:
+                for _ in range(wait):
+                    await asyncio.sleep(0)
+                await coro
+            return spawn(engine, later() if name.startswith("storm-start-failed") else coro, name)
+        with unittest.mock.patch.object(engine_module.Engine, "_spawn", late):
+            await self.die_at_start([[*claude.initialize(), {"exit": 1}]] * 8)
+        self.assertEqual(len(self.kit.runs()), engine_module.MAX_FAILED_STARTS)
+
+    async def test_a_cli_that_takes_the_message_and_ends_without_a_word_counts_as_a_failed_start(self) -> None:
+        dies = [*claude.initialize(), {"exit": 1}]
+        takes = [*claude.initialize(), claude.user_message(), {"exit": 1}]
+        await self.die_at_start([dies, dies, takes, dies, dies, dies, dies, dies])
+        self.assertEqual(len(self.kit.runs()), engine_module.MAX_FAILED_STARTS)
+
     async def test_a_failed_turn_whose_process_then_exits_is_not_taken_for_a_crash(self) -> None:
         """S2: the crash signal is the runtime's Error(process_died), not the
         order the pump happens to read events in."""
@@ -1263,14 +1302,14 @@ class LiveFindingsTests(Case):
         await engine.deliver(sid, message(1, "Run touch parked2.txt"))
         await kit.recorder.seen("session", session_id=sid, status="waiting_on_person")
         (item, ask), = desk.opened
-        with self.assertLogs("services.cowork_agent.storm.engine.engine", level="ERROR"):
+        with self.assertLogs("services.cowork_agent.storm.engine.decisions", level="ERROR"):
             await storm_engine.shutdown()
         self.assertEqual(kit.rows("SELECT state, parked FROM review_items"), [("open", 0)])
         kit.scenario(started(claude.tool_call(SID, "t2", "Bash", TOUCH),
                              claude.can_use_tool("p2", "Bash", TOUCH, tool_use_id="t2"),
                              claude.permission_answer("p2", "allow"), claude.tool_result(SID, "t2", "done"),
                              *claude.text_turn(SID, "created it", message_id="m2"), claude.idle(SID)))
-        with self.assertLogs("services.cowork_agent.storm.engine.engine", level="ERROR"):
+        with self.assertLogs("services.cowork_agent.storm.engine.decisions", level="ERROR"):
             engine = await kit.boot(desk=desk)
             async with kit.pacing():
                 await kit.until(lambda: f"decision:{sid}" in engine._timers)

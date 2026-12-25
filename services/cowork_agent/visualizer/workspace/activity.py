@@ -6,8 +6,8 @@ import json
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from services.cowork_agent.visualizer.atomic_write import ChangeGate
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.atomic_write import ChangeGate
+from services.storage.reader import read_json
 from services.cowork_agent.visualizer.state import (
     project_activity_path,
     workspace_activity_path,

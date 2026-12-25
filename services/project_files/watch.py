@@ -129,6 +129,7 @@ class Watch:
         from watchfiles import Change, awatch
 
         delay = RETRY_S[0]
+        arrived: set[str] = set()                # new in the batch before: made in one, written in the next
         while not watched.stop.is_set():
             events.publish(events.RESCAN, watched.project_id,
                            {"project_id": watched.project_id, "worktree": None, "reason": "restart"})
@@ -140,7 +141,8 @@ class Watch:
                         events.publish(events.RESCAN, watched.project_id,
                                        {"project_id": watched.project_id, "worktree": None, "reason": "overflow"})
                         continue
-                    added = {path for change, path in batch if change == Change.added}
+                    new = {path for change, path in batch if change == Change.added}
+                    added, arrived = new | arrived, new
                     paths = sorted({path for _change, path in batch})
                     try:
                         overflow = await asyncio.to_thread(self.process, watched.project_id, watched.root, paths, added)
@@ -198,7 +200,7 @@ class Watch:
             if st is None:
                 for inner in edits.live_under(project_id, rel):
                     found.setdefault(inner, False)       # a folder that went at once
-            found[rel] = found.get(rel, False) or path in added
+            found[rel] = found.get(rel, False) or _appeared(path, prefix, added)
         if len(found) > OVERFLOW_PATHS:
             return True
         items = sorted(found.items())
@@ -251,6 +253,15 @@ def _safely(fn: Callable[[str], bool], project_id: str) -> bool:
         return bool(fn(project_id))
     except Exception:  # noqa: BLE001 - a broken predicate keeps nothing alive
         return False
+
+
+def _appeared(path: str, prefix: str, added: set[str]) -> bool:
+    """The path or a folder it is in is one of ``added``: a file written in a new folder is new, whatever the event said."""
+    while path.startswith(prefix):
+        if path in added:
+            return True
+        path = os.path.dirname(path)
+    return False
 
 
 def _direct(root: Path, rel: str) -> bool:

@@ -2,6 +2,7 @@
   "name": "claude_code",
   "boot_rank": 1,
   "binary": "claude",
+  "health_cli": {"key": "claude_cli", "env": "CLAUDE_CLI_PATH", "hosted_path": "/home/coder/.local/bin/claude"},
   "account_kind": "anthropic",
   "lifecycle": {
     "install": {"command": ["sh", "-c", "curl -fsSL https://claude.ai/install.sh | bash"], "needs": ["curl", "bash"]},
@@ -24,9 +25,6 @@
   "cwd": "~",
   "project_config_paths": [".claude/**", ".mcp.json"],
   "cli_timeout_seconds": 300,
-  "api": {
-    "session_header": ""
-  },
   "model_prefix": "claude_code",
   "inherited_env": {"names": ["CLAUDECODE"], "prefixes": ["CLAUDE_CODE_"]},
   "mcp": {
@@ -46,9 +44,6 @@
     "max_output": 16384
   },
   "runtime_setup": {
-    "extra_mounts": [
-      "~/claude-cowork"
-    ],
     "session_globs": [
       "projects/**/*.jsonl",
       "sessions/*.json"

@@ -14,8 +14,7 @@ from pathlib import Path
 
 # Defined once, below the services layer, so utils/ code (the command
 # scheduler) can share it without importing services/. This module stays the
-# documented entry point for service code (it was
-# services/cowork_agent/local_state.py; that path still imports).
+# documented entry point for service code.
 from utils.runtime_env import quirq_state_dir  # noqa: F401  (re-export)
 
 

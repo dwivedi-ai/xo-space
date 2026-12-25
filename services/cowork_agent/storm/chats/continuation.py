@@ -48,7 +48,7 @@ from services.cowork_agent.storm.chats.envelope import escape_text
 from services.cowork_agent.storm.engine import Wake, Writes
 from services.cowork_agent.storm.presets import Intelligence
 from services.cowork_agent.storm.worktrees import trees
-from services.cowork_agent.storm.worktrees.git import git, git_out
+from services.git_safe import git, git_out
 from services.errors import ServiceError
 
 log = logging.getLogger(__name__)

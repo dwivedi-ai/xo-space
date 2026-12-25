@@ -346,7 +346,7 @@ def _parse_structured(fmt: str, text: str) -> dict:
 
 def _dump_structured(fmt: str, doc: dict) -> str:
     if fmt == "json":
-        # ensure_ascii=False, matching visualizer/atomic_write.write_json_atomic.
+        # ensure_ascii=False, matching storage/atomic_write.write_json_atomic.
         # These configs are the agent's own and full of prose: escaping every em
         # dash would rewrite thousands of untouched lines on each token refresh,
         # burying the one line that actually changed.

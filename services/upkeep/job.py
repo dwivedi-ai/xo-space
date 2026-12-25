@@ -9,8 +9,8 @@ import os
 import shutil
 import sys
 import time
-from pathlib import Path
 
+from app.core.paths import REPO_ROOT as REPO
 from services.doctor import storage_shape as shape
 from services.periodic import run_forever
 from services.storage.paths import quirq_state_dir
@@ -24,7 +24,6 @@ EVERY_S = shape.DAY_S
 #: After a run that has more to do; any other ending waits for the next day.
 AGAIN_S = 3600
 MORE = ("enough for one run", "the machine is busy")
-REPO = Path(__file__).resolve().parents[2]
 
 _next_s = float(EVERY_S)
 

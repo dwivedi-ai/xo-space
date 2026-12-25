@@ -10,32 +10,14 @@ from typing import Optional
 
 from ._visualizer_presenter import zero_filled_dates
 from ._visualizer_models import (
-    AnalyticsStats,
     DailyBreakdownEntry,
-    DailyCostEntry,
-    CostAndTokensEntry,
     MessageCounts,
-    MessagesEntry,
-    ModelUsageEntry,
     ModelUsageWithTotals,
-    PerformanceEntry,
     SessionCostSummary,
-    SessionListItem,
     TokenTotals,
     ToolUsage,
     ToolUsageEntry,
-    UsageAnalyticsResponse,
-    UsageSummaryCardResponse,
 )
-
-
-def date_from_ms(epoch_ms: Optional[int]) -> Optional[str]:
-    if not epoch_ms:
-        return None
-    return (
-        datetime.fromtimestamp(epoch_ms / 1000, tz=timezone.utc)
-        .strftime("%Y-%m-%d")
-    )
 
 
 def rolling_key_for(days: int) -> str:
@@ -46,24 +28,9 @@ def provider_for_model(stats: dict, model: str) -> str:
     return stats["providers"].get(model, "")
 
 
-def row_total_tokens(usage: dict) -> int:
-    return (
-        int(usage.get("input_tokens", 0) or 0)
-        + int(usage.get("output_tokens", 0) or 0)
-        + int(usage.get("cache_read_input_tokens", 0) or 0)
-        + int(usage.get("cache_creation_input_tokens", 0) or 0)
-    )
-
-
 def by_day_from_stats(stats: dict) -> dict[str, dict]:
     bd = stats.get("by_day")
     return bd if isinstance(bd, dict) else {}
-
-
-def tokens_from_stats(stats: dict, days: int) -> int:
-    rolling = (stats.get("rolling") or {}).get(rolling_key_for(days)) or {}
-    t = rolling.get("tokens") or {}
-    return int(t.get("input", 0) or 0) + int(t.get("output", 0) or 0)
 
 
 def _by_model_from_stats(stats: dict, days: int) -> dict[str, dict]:
@@ -94,23 +61,6 @@ def model_call_counts_from_by_day(by_day: dict[str, dict], dates: list[str]) -> 
                 continue
             counts[str(model)] = counts.get(str(model), 0) + int(entry.get("count", 0) or 0)
     return counts
-
-
-def model_usage_entries(stats: dict, days: int) -> list[ModelUsageEntry]:
-    by_day = by_day_from_stats(stats)
-    counts = model_call_counts_from_by_day(by_day, zero_filled_dates(days))
-    entries = [
-        ModelUsageEntry(
-            model=model,
-            provider=provider_for_model(stats, model),
-            calls=int(counts.get(model, 0)),
-            tokens=t["input"] + t["output"],
-            cost=0.0,
-        )
-        for model, t in _by_model_from_stats(stats, days).items()
-    ]
-    entries.sort(key=lambda e: e.tokens, reverse=True)
-    return entries
 
 
 def model_usage_with_totals(stats: dict, days: int) -> list[ModelUsageWithTotals]:
@@ -156,104 +106,6 @@ def tool_usage_from_stats(stats: dict, days: int) -> ToolUsage:
     tools.sort(key=lambda t: t.count, reverse=True)
     total = sum(t.count for t in tools)
     return ToolUsage(totalCalls=total, uniqueTools=len(tools), tools=tools)
-
-
-def performance_entry_for_day(date: str, day: dict) -> PerformanceEntry:
-    lat = (day.get("latency") or {}) if isinstance(day, dict) else {}
-    count = int(lat.get("count", 0) or 0)
-    if count <= 0:
-        return PerformanceEntry(date=date, avgMs=0, p95Ms=0, minMs=0, maxMs=0)
-    sample = sorted(int(x) for x in (lat.get("p95_sample") or []))
-    if sample:
-        idx = max(0, int(0.95 * (len(sample) - 1)))
-        p95 = sample[idx]
-    else:
-        p95 = 0
-    avg = int(int(lat.get("sum_ms", 0) or 0) / count)
-    return PerformanceEntry(
-        date=date,
-        avgMs=avg,
-        p95Ms=p95,
-        minMs=int(lat.get("min_ms", 0) or 0),
-        maxMs=int(lat.get("max_ms", 0) or 0),
-    )
-
-
-def avg_latency_ms_from_by_day(by_day: dict[str, dict]) -> int:
-    total_sum = 0
-    total_count = 0
-    for day in by_day.values():
-        if not isinstance(day, dict):
-            continue
-        lat = day.get("latency") or {}
-        if not isinstance(lat, dict):
-            continue
-        c = int(lat.get("count", 0) or 0)
-        if c <= 0:
-            continue
-        total_sum += int(lat.get("sum_ms", 0) or 0)
-        total_count += c
-    return int(total_sum / total_count) if total_count else 0
-
-
-def cost_and_tokens_for_dates(by_day: dict[str, dict], dates: list[str]) -> list[CostAndTokensEntry]:
-    out: list[CostAndTokensEntry] = []
-    for d in dates:
-        day = by_day.get(d) or {}
-        tk = (day.get("tokens") or {}) if isinstance(day, dict) else {}
-        out.append(CostAndTokensEntry(
-            date=d,
-            tokens=int(tk.get("input", 0) or 0) + int(tk.get("output", 0) or 0),
-            cost=0.0,
-        ))
-    return out
-
-
-def messages_for_dates(by_day: dict[str, dict], dates: list[str]) -> list[MessagesEntry]:
-    out: list[MessagesEntry] = []
-    for d in dates:
-        day = by_day.get(d) or {}
-        msgs = (day.get("messages") or {}) if isinstance(day, dict) else {}
-        out.append(MessagesEntry(
-            date=d,
-            total=int(msgs.get("total", 0) or 0),
-            user=int(msgs.get("user", 0) or 0),
-            assistant=int(msgs.get("assistant", 0) or 0),
-            toolCalls=int(msgs.get("toolCalls", 0) or 0),
-        ))
-    return out
-
-
-def performance_for_dates(by_day: dict[str, dict], dates: list[str]) -> list[PerformanceEntry]:
-    return [performance_entry_for_day(d, by_day.get(d) or {}) for d in dates]
-
-
-def _bucket_daily_cost(
-    sessionslist: dict[str, dict], *, days: int
-) -> list[DailyCostEntry]:
-    buckets: dict[str, dict[str, int | float]] = {}
-    for row in sessionslist.values():
-        d = date_from_ms(row.get("updatedAt"))
-        if d is None:
-            continue
-        b = buckets.setdefault(d, {"cost": 0.0, "tokens": 0, "messages": 0})
-        usage = row.get("usage") or {}
-        b["tokens"] += int(usage.get("input_tokens", 0) or 0)
-        b["tokens"] += int(usage.get("output_tokens", 0) or 0)
-        b["messages"] += int(row.get("messageCount", 0) or 0)
-
-    out: list[DailyCostEntry] = []
-    for date_str in zero_filled_dates(days):
-        b = buckets.get(date_str, {"cost": 0.0, "tokens": 0, "messages": 0})
-        out.append(
-            DailyCostEntry(
-                date=date_str,
-                cost=round(float(b["cost"]), 6),
-                tokens=int(b["tokens"]),
-                messages=int(b["messages"]),
-            )
-        )
-    return out
 
 
 def _message_counts_for_row(row: dict) -> MessageCounts:
@@ -357,21 +209,6 @@ def _activity_dates(first_ms: Optional[int], last_ms: Optional[int]) -> list[str
     return [(start + timedelta(days=i)).isoformat() for i in range(n + 1)]
 
 
-def list_item(composite_key: str, row: dict, *, project_id: Optional[str]) -> SessionListItem:
-    usage = row.get("usage") or {}
-    native = row.get("nativeSessionId") or ""
-    return SessionListItem(
-        sessionId=composite_key,
-        sessionFile=f"{native}.jsonl" if native else "",
-        messageCount=int(row.get("messageCount", 0) or 0),
-        totalTokens=row_total_tokens(usage),
-        totalCost=0.0,
-        firstActivity=row.get("firstActivity"),
-        lastActivity=row.get("lastActivity") or row.get("updatedAt"),
-        projectId=project_id,
-    )
-
-
 def session(composite_key: str, row: dict, stats: dict, workspace: bool) -> SessionCostSummary:
     usage = row.get("usage") or {}
     inp = int(usage.get("input_tokens", 0) or 0)
@@ -418,184 +255,6 @@ def session(composite_key: str, row: dict, stats: dict, workspace: bool) -> Sess
         messageCounts=_message_counts_for_row(row),
         toolUsage=_tool_usage_for_session(stats, native),
         modelUsage=[] if workspace else _model_usage_for_session(stats, native),
-    )
-
-
-def _response_time_stats_from_by_day(by_day: dict[str, dict]) -> dict:
-    pool: list[int] = []
-    sum_ms = 0
-    count = 0
-    min_ms_overall: Optional[int] = None
-    max_ms_overall = 0
-    for day in by_day.values():
-        if not isinstance(day, dict):
-            continue
-        lat = day.get("latency") or {}
-        if not isinstance(lat, dict):
-            continue
-        c = int(lat.get("count", 0) or 0)
-        if c <= 0:
-            continue
-        count += c
-        sum_ms += int(lat.get("sum_ms", 0) or 0)
-        dmin = int(lat.get("min_ms", 0) or 0)
-        dmax = int(lat.get("max_ms", 0) or 0)
-        if dmin > 0 and (min_ms_overall is None or dmin < min_ms_overall):
-            min_ms_overall = dmin
-        if dmax > max_ms_overall:
-            max_ms_overall = dmax
-        sample = lat.get("p95_sample") or []
-        if isinstance(sample, list):
-            pool.extend(int(x) for x in sample if isinstance(x, (int, float)))
-    if count == 0:
-        return {"avg": 0.0, "median": 0.0, "p95": 0.0,
-                "min": 0.0, "max": 0.0, "count": 0}
-    avg_s = (sum_ms / count) / 1000.0
-    pool.sort()
-    if pool:
-        median_s = pool[len(pool) // 2] / 1000.0
-        p95_s = pool[max(0, int(0.95 * (len(pool) - 1)))] / 1000.0
-    else:
-        median_s = 0.0
-        p95_s = 0.0
-    return {
-        "avg":    round(avg_s, 3),
-        "median": round(median_s, 3),
-        "p95":    round(p95_s, 3),
-        "min":    round((min_ms_overall or 0) / 1000.0, 3),
-        "max":    round(max_ms_overall / 1000.0, 3),
-        "count":  count,
-    }
-
-
-def dashboard(sessionslist, stats, days):
-    rolling = (stats.get("rolling") or {}).get(rolling_key_for(days)) or {}
-    roll_tokens = rolling.get("tokens") or {}
-    tot_in = int(roll_tokens.get("input", 0) or 0)
-    tot_out = int(roll_tokens.get("output", 0) or 0)
-    tot_cr = tot_cw = 0
-    tot_msg = 0
-    for row in sessionslist.values():
-        usage = row.get("usage") or {}
-        tot_cr += int(usage.get("cache_read_input_tokens", 0) or 0)
-        tot_cw += int(usage.get("cache_creation_input_tokens", 0) or 0)
-        tot_msg += int(row.get("messageCount", 0) or 0)
-
-    total_sessions = len(sessionslist)
-    total_tokens_sum = tot_in + tot_out + tot_cr + tot_cw
-    avg_tokens_per_session = (
-        round(total_tokens_sum / total_sessions, 2) if total_sessions else 0.0
-    )
-
-    by_model_raw = rolling.get("by_model") or {}
-    by_day = by_day_from_stats(stats)
-    model_dates = zero_filled_dates(days)
-    model_call_counts = model_call_counts_from_by_day(by_day, model_dates)
-    by_model: list[dict] = []
-    for model, t in by_model_raw.items():
-        if not isinstance(t, dict):
-            continue
-        m_in = int(t.get("input", 0) or 0)
-        m_out = int(t.get("output", 0) or 0)
-        if m_in + m_out <= 0:
-            continue  # skip <synthetic> and other zero-token rows
-        by_model.append({
-            "model_id": str(model),
-            "provider_id": provider_for_model(stats, str(model)),
-            "total_cost": 0.0,  # no pricing table
-            "total_tokens": {
-                "input": m_in,
-                "output": m_out,
-                "reasoning": 0,
-                "cache_read": 0,
-                "cache_write": 0,
-            },
-            "message_count": int(model_call_counts.get(str(model), 0)),
-        })
-    by_model.sort(key=lambda m: m["total_tokens"]["input"] + m["total_tokens"]["output"], reverse=True)
-
-    session_rows: list[dict] = []
-    for composite_key, row in sessionslist.items():
-        usage = row.get("usage") or {}
-        total = row_total_tokens(usage)
-        first = row.get("firstActivity") or row.get("updatedAt")
-        time_created = (
-            datetime.fromtimestamp(first / 1000, tz=timezone.utc).isoformat()
-            if isinstance(first, int) and first > 0 else ""
-        )
-        session_rows.append({
-            "session_id": composite_key,
-            "title": row.get("_project_id") or composite_key,
-            "total_cost": 0.0,
-            "total_tokens": total,
-            "message_count": int(row.get("messageCount", 0) or 0),
-            "time_created": time_created,
-        })
-    session_rows.sort(key=lambda s: s["total_tokens"], reverse=True)
-    by_session = session_rows[:10]
-
-    by_day = by_day_from_stats(stats)
-    daily: list[dict] = []
-    for d in zero_filled_dates(days):
-        day = by_day.get(d) or {}
-        tk = (day.get("tokens") or {}) if isinstance(day, dict) else {}
-        msgs = (day.get("messages") or {}) if isinstance(day, dict) else {}
-        daily.append({
-            "date": d,
-            "cost": 0.0,
-            "tokens": int(tk.get("input", 0) or 0) + int(tk.get("output", 0) or 0),
-            "messages": int(msgs.get("total", 0) or 0),
-        })
-
-    rt_stats = _response_time_stats_from_by_day(by_day)
-
-    return {
-        "total_cost": 0.0,
-        "total_tokens": {
-            "input": tot_in,
-            "output": tot_out,
-            "reasoning": 0,
-            "cache_read": tot_cr,
-            "cache_write": tot_cw,
-        },
-        "total_sessions": total_sessions,
-        "total_messages": tot_msg,
-        "avg_tokens_per_session": avg_tokens_per_session,
-        "avg_response_time": rt_stats["avg"],
-        "by_model": by_model,
-        "by_session": by_session,
-        "daily": daily,
-        "response_time": rt_stats,
-    }
-
-
-def card(sessionslist, tokens, days):
-    return UsageSummaryCardResponse(
-        days=days, totalCost=0.0, totalTokens=tokens,
-        totalMessages=sum(row.get('messageCount') or 0 for row in sessionslist.values()),
-        dailyCost=_bucket_daily_cost(sessionslist, days=days),
-    )
-
-
-def analytics(sessionslist, stats, window_days):
-    total_tokens = tokens_from_stats(stats, window_days)
-    total_messages = sum(int(r.get("messageCount", 0) or 0) for r in sessionslist.values())
-
-    dates = zero_filled_dates(window_days)
-    by_day = by_day_from_stats(stats)
-
-    return UsageAnalyticsResponse(
-        stats=AnalyticsStats(
-            totalCost=0.0,
-            totalTokens=total_tokens,
-            totalMessages=total_messages,
-            avgLatencyMs=avg_latency_ms_from_by_day(by_day),
-        ),
-        costAndTokens=cost_and_tokens_for_dates(by_day, dates),
-        messages=messages_for_dates(by_day, dates),
-        performance=performance_for_dates(by_day, dates),
-        toolUsage=tool_usage_from_stats(stats, window_days),
-        modelUsage=model_usage_entries(stats, window_days),
     )
 
 

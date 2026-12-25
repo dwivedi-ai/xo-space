@@ -21,6 +21,8 @@ import shutil
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence
 
+from app.db.repositories import files as files_db, sessions as sessions_db, turns as turns_db
+from app.db.repositories import worktrees as worktrees_db
 from services.cowork_agent import project_layout
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm.engine import Engine, Writes
@@ -40,7 +42,7 @@ GITIGNORE_TEXT = "# XO Space: copies of what threads shared, kept out of git\n*\
 #: The tool kinds whose successful calls wrote a file (for ``after_turn``).
 WRITE_KINDS = ("create_file", "edit_file")
 #: The sources a person's list shows: what a thread handed over on purpose.
-LISTED_SOURCES = ("share", "result", "deploy")
+LISTED_SOURCES = files_db.LISTED_SOURCES
 #: A gone file (``gone_at``) leaves the list this long after, unless pinned.
 GONE_KEPT_DAYS = 30
 #: Code, by file name: never an artifact, even shared or submitted. HTML is a
@@ -66,8 +68,6 @@ EVENT = "made"
 _MD_LINK = re.compile(r"\[([^\]\n]{1,200})\]\((https?://[^\s)]+)\)")
 _URL = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
 _TRAILING = ".,;:!?*_~'\""
-_COLUMNS = ("id, seq, chat_id, thread_ts, message_id, turn_id, kind, source, path, url, name, title, mime, bytes, "
-            "copy_path, created_at, updated_at, pinned_at, gone_at")
 
 _running: "Made | None" = None
 
@@ -197,18 +197,11 @@ class Made:
         engine = self._engine()
 
         def read(conn) -> tuple[str | None, list[tuple], tuple | None]:
-            spec = conn.execute("SELECT spec FROM sessions WHERE id = ?", (event.session_id,)).fetchone()
+            spec = sessions_db.session_spec(conn, event.session_id)
             cwd = json.loads(spec[0]).get("cwd") if spec else None
-            steps = conn.execute(
-                "SELECT type, json_extract(data, '$.call_id'), json_extract(data, '$.kind'), "
-                "json_extract(data, '$.target'), json_extract(data, '$.status'), json_extract(data, '$.size') "
-                "FROM events WHERE turn_id = ? AND type IN ('step.tool', 'step.tool_done') ORDER BY seq",
-                (event.turn_id,)).fetchall()
-            reply = conn.execute(
-                "SELECT m.id FROM messages m JOIN turns t ON t.id = ? WHERE m.chat_id = ? AND m.thread_ts IS ? "
-                "AND m.author_kind = 'agent' AND m.author_session_id = ? AND m.created_at >= t.started_at "
-                "ORDER BY m.seq DESC LIMIT 1",
-                (event.turn_id, event.chat_id, event.thread_ts, event.session_id)).fetchone()
+            steps = turns_db.tool_steps_of_turn(conn, event.turn_id)
+            reply = turns_db.reply_since_turn_start(conn, event.turn_id, event.chat_id, event.thread_ts,
+                                                    event.session_id)
             return cwd, steps, reply
         cwd, steps, reply = await engine.store.read(read)
         started: dict[str, tuple[str, str]] = {}
@@ -252,12 +245,7 @@ class Made:
         rows, and a link a reply carried that its thread's result summary
         names (not a loopback address) is promoted. No row's time changes."""
         def read(conn) -> tuple[list[tuple], list[tuple]]:
-            submitted = conn.execute(
-                "SELECT k.chat_id, k.thread_ts, json_extract(s.spec, '$.cwd'), r.artifacts, r.summary, r.created_at "
-                "FROM results r JOIN tasks k ON k.id = r.task_id LEFT JOIN sessions s ON s.id = r.submitted_by "
-                "WHERE k.thread_ts IS NOT NULL ORDER BY r.created_at").fetchall()
-            linked = conn.execute("SELECT id, chat_id, thread_ts, url FROM made WHERE source = 'reply'").fetchall()
-            return submitted, linked
+            return files_db.submitted_results(conn), files_db.made_by_replies(conn)
         submitted, linked = await self._engine().store.read(read)
         rows: dict[tuple[str, str], tuple[str, str | None, dict[str, Any]]] = {}
         named: dict[tuple[str, str], set[str]] = {}
@@ -275,14 +263,14 @@ class Made:
 
         def write(w: Writes) -> None:
             for (chat_id, id_), (at, thread_ts, item) in rows.items():
-                before = w.execute("SELECT source FROM made WHERE id = ?", (id_,)).fetchone()
+                before = files_db.made_source(w, id_)
                 if before is None:
-                    if w.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone() is not None:
+                    if files_db.chat_exists(w, chat_id):
                         _insert(w, id_, 0, chat_id, thread_ts, None, None, item, at)
                 elif before[0] not in LISTED_SOURCES:
-                    w.execute("UPDATE made SET source = 'result' WHERE id = ?", (id_,))
+                    files_db.set_made_result(w, id_)
             for id_ in promote:
-                w.execute("UPDATE made SET source = 'result' WHERE id = ? AND source = 'reply'", (id_,))
+                files_db.promote_made_reply(w, id_)
         await self._engine().write(write)
 
     # ── copies before a worktree goes ────────────────────────────────────
@@ -297,10 +285,8 @@ class Made:
             return
         project = where[0]
         prefix = os.path.normpath(str(tree)) + os.sep
-        rows = await engine.store.read(lambda conn: conn.execute(
-            "SELECT id, path FROM made WHERE chat_id = ? AND source IN ('share', 'result') AND copy_path IS NULL "
-            "AND path LIKE ? "
-            "ESCAPE '\\'", (chat_id, _like_prefix(prefix))).fetchall())
+        rows = await engine.store.read(
+            lambda conn: files_db.made_without_copy(conn, chat_id, _like_prefix(prefix)))
         copied: list[tuple[str, str]] = []
         for id_, path in rows:
             rel = path[len(prefix):]
@@ -315,7 +301,7 @@ class Made:
 
         def write(w: Writes) -> None:
             for id_, target in copied:
-                w.execute("UPDATE made SET copy_path = ? WHERE id = ?", (target, id_))
+                files_db.set_made_copy(w, id_, target)
             _announce(w, [i for i, _ in copied], chat_id, thread_ts)
         await engine.write(write)
 
@@ -334,18 +320,10 @@ class Made:
         gone_before = clock_iso(now - GONE_KEPT_DAYS * 86400)
 
         def read(conn) -> tuple[list[tuple], dict[str, dict]]:
-            found = conn.execute(
-                f"SELECT {_COLUMNS} FROM made m WHERE chat_id = :chat AND (:thread IS NULL OR thread_ts = :thread) "
-                f"AND {_SHOWN} AND (pinned_at IS NOT NULL OR (source IN {LISTED_SOURCES} "
-                "AND (gone_at IS NULL OR gone_at >= :gone_before))) AND (:since IS NULL OR updated_at >= :since) "
-                "AND (:before IS NULL OR updated_at < :before) "
-                "AND (:pinned IS NULL OR (pinned_at IS NOT NULL) = :pinned) "
-                "ORDER BY updated_at DESC, seq DESC LIMIT :limit",
-                {"chat": chat["id"], "thread": thread, "since": since, "before": before,
-                 "pinned": None if pinned is None else int(pinned), "limit": limit,
-                 "gone_before": gone_before}).fetchall()
-            git = {t: json.loads(s) for t, s in conn.execute(
-                "SELECT thread_ts, state FROM thread_git WHERE chat_id = ?", (chat["id"],)).fetchall()}
+            found = files_db.list_made(conn, chat["id"], thread=thread, since=since, before=before,
+                                       pinned=None if pinned is None else int(pinned), limit=limit,
+                                       gone_before=gone_before)
+            git = {t: json.loads(s) for t, s in worktrees_db.git_states_of_chat(conn, chat["id"])}
             return found, git
         found, git = await engine.store.read(read)
         located = await asyncio.to_thread(lambda: [_located(_view(r), git) for r in found])
@@ -354,7 +332,7 @@ class Made:
         if changed:                                 # a file found gone, or back: the list says so from now
             def mark(w: Writes) -> None:
                 for id_, gone_at in changed:
-                    w.execute("UPDATE made SET gone_at = ? WHERE id = ?", (gone_at, id_))
+                    files_db.set_made_gone(w, id_, gone_at)
             await engine.write(mark)
             when = dict(changed)
             located = [{**i, "gone_at": when[i["id"]]} if i["id"] in when else i for i in located]
@@ -364,10 +342,10 @@ class Made:
         """Take an item off the chat's list (the file itself stays); sharing
         or submitting it again brings it back."""
         def write(w: Writes) -> bool:
-            row = w.execute("SELECT thread_ts FROM made WHERE id = ? AND chat_id = ?", (made_id, chat["id"])).fetchone()
+            row = files_db.made_thread(w, made_id, chat["id"])
             if row is None:
                 return False
-            w.execute("DELETE FROM made WHERE id = ?", (made_id,))
+            files_db.delete_made(w, made_id)
             w.append(EVENT, {"items": [], "removed": [made_id]}, chat_id=chat["id"], thread_ts=row[0])
             return True
         if not await self._engine().write(write):
@@ -378,19 +356,18 @@ class Made:
         engine = self._engine()
 
         def write(w: Writes) -> tuple | None:
-            row = w.execute("SELECT pinned_at FROM made WHERE id = ? AND chat_id = ?", (made_id, chat["id"])).fetchone()
+            row = files_db.made_pinned(w, made_id, chat["id"])
             if row is None:
                 return None
             if (row[0] is not None) != pinned:
-                w.execute("UPDATE made SET pinned_at = ? WHERE id = ?", (w.now if pinned else None, made_id))
+                files_db.set_made_pinned(w, made_id, w.now if pinned else None)
                 _announce(w, [made_id], chat["id"], _rows(w, [made_id])[0][3])
             return _rows(w, [made_id])[0]
         row = await engine.write(write)
         if row is None:
             raise MadeRefused("made_not_found", f"This chat has no made item {made_id!r}.", status=404)
-        git = await engine.store.read(lambda conn: {t: json.loads(s) for t, s in conn.execute(
-            "SELECT thread_ts, state FROM thread_git WHERE chat_id = ? AND thread_ts IS ?",
-            (chat["id"], row[3])).fetchall()})
+        git = await engine.store.read(lambda conn: {
+            t: json.loads(s) for t, s in worktrees_db.git_states_of_thread(conn, chat["id"], row[3])})
         return await asyncio.to_thread(_located, _view(row), git)
 
     # ── plumbing ─────────────────────────────────────────────────────────
@@ -418,14 +395,13 @@ def write_items(w: Writes, chat_id: str, thread_ts: str | None, items: list[dict
                 turn_id: str | None = None, message_id: str | None = None, tie_turn: bool = False) -> list[str]:
     """Record ``items`` as the chat's Made rows in ``w``'s transaction, with
     one ``made`` event for what changed; returns the changed ids."""
-    if w.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone() is None:
+    if not files_db.chat_exists(w, chat_id):
         return []
     seq = 0                         # the seq of this transaction's event, set once it is appended
     changed: list[str] = []
     for item in items:
         id_ = _key_of(chat_id, item)
-        before = w.execute("SELECT source, message_id, turn_id, bytes, mime, title FROM made WHERE id = ?",
-                           (id_,)).fetchone()
+        before = files_db.made_before(w, id_)
         if before is None:
             _insert(w, id_, seq, chat_id, thread_ts, message_id, turn_id, item, w.now)
             changed.append(id_)
@@ -434,14 +410,11 @@ def write_items(w: Writes, chat_id: str, thread_ts: str | None, items: list[dict
         after = (source, before[1] or message_id, turn_id or before[2],
                  item["bytes"] if item["bytes"] is not None else before[3], item["mime"] or before[4],
                  item.get("title") or before[5])
-        w.execute("UPDATE made SET source = ?, message_id = ?, turn_id = ?, bytes = ?, mime = ?, title = ?, "
-                  "seq = ?, updated_at = ?, gone_at = NULL, thread_ts = coalesce(thread_ts, ?) WHERE id = ?",
-                  (*after, seq, w.now, thread_ts, id_))
+        files_db.update_made(w, id_, after, seq, w.now, thread_ts)
         changed.append(id_)
     if tie_turn and message_id:     # what the turn shared before its reply now points at the reply
-        for (id_,) in w.execute("SELECT id FROM made WHERE turn_id = ? AND message_id IS NULL",
-                                (turn_id,)).fetchall():
-            w.execute("UPDATE made SET message_id = ? WHERE id = ?", (message_id, id_))
+        for (id_,) in files_db.made_of_turn_without_message(w, turn_id):
+            files_db.set_made_message(w, id_, message_id)
             changed.append(id_)
     if changed:
         _announce(w, sorted(set(changed)), chat_id, thread_ts)
@@ -491,9 +464,9 @@ def _key_of(chat_id: str, item: Mapping[str, Any]) -> str:
 
 def _insert(w: Writes, id_: str, seq: int, chat_id: str, thread_ts: str | None, message_id: str | None,
             turn_id: str | None, item: Mapping[str, Any], at: str) -> None:
-    w.execute(f"INSERT INTO made ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL)",
-              (id_, seq, chat_id, thread_ts, message_id, turn_id, item["kind"], item["source"], item.get("path"),
-               item.get("url"), item["name"], item.get("title"), item["mime"], item["bytes"], at, at))
+    files_db.insert_made(w, id_, seq, chat_id, thread_ts, message_id, turn_id, item["kind"], item["source"],
+                         item.get("path"), item.get("url"), item["name"], item.get("title"), item["mime"],
+                         item["bytes"], at)
 
 
 def _loopback(url: str) -> bool:
@@ -512,21 +485,12 @@ def _announce(w: Writes, ids: list[str], chat_id: str, thread_ts: str | None) ->
     """One ``made {items}`` event for the rows the transaction changed; their
     ``seq`` becomes its seq."""
     seq = w.append(EVENT, {"items": [_view(r) for r in _rows(w, ids)]}, chat_id=chat_id, thread_ts=thread_ts)
-    marks = ", ".join("?" * len(ids))
-    w.execute(f"UPDATE made SET seq = ? WHERE id IN ({marks})", (seq, *ids))
-
-
-#: SQL: a ``made`` row (``m``) not of a deleted thread (``chats/deletion.py``):
-#: hidden from the person's list until the purge removes it.
-_SHOWN = ("NOT EXISTS (SELECT 1 FROM threads d WHERE d.chat_id = m.chat_id AND d.ts = m.thread_ts "
-          "AND d.deleted_at IS NOT NULL)")
+    files_db.set_made_seq(w, ids, seq)
 
 
 def _rows(conn, ids: Iterable[str]) -> list[tuple]:
     ids = list(ids)
-    marks = ", ".join("?" * len(ids))
-    return conn.execute(f"SELECT {_COLUMNS} FROM made WHERE id IN ({marks}) ORDER BY updated_at DESC, seq DESC",
-                        ids).fetchall() if ids else []
+    return files_db.made_rows(conn, ids) if ids else []
 
 
 def _view(row: Sequence[Any]) -> dict[str, Any]:

@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 async def resolve_user(request: Request) -> str | None:
     """The Composio user id for this request, or None when no key is configured.
 
-    The soft paths (chat, ``/api/tools``) read None as "run without Composio tools".
+    The soft path (chat) reads None as "run without Composio tools".
     """
     if not byo_key.configured():
         return None

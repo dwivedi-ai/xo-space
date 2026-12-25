@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Route-parity guard for the agent-modular broker."""
+"""Route-parity guard for the agent-modular broker, and for the routes other programs call.
+
+``promised_routes.csv`` lists those routes; one with an ``agent`` is only that
+agent's. A route leaves the list only once nothing calls it any more."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
@@ -30,7 +34,15 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     mod = try_load_capability("routes")
     router = getattr(mod, "router", None) if mod else None
     own = sorted({r.path for r in getattr(router, "routes", [])}) if router is not None else []
-print(json.dumps({"paths": sorted(server.app.openapi()["paths"]), "own": own}))
+    paths = server.app.openapi()["paths"]
+    calls = {f"{method.upper()} {path}" for path, methods in paths.items() for method in methods}
+    todo = [server.app]
+    while todo:                     # sockets aren't in the API description
+        item = todo.pop()
+        if type(item).__name__ == "APIWebSocketRoute":
+            calls.add(f"WS {item.path}")
+        todo += getattr(getattr(item, "original_router", item), "routes", None) or []
+print(json.dumps({"paths": sorted(paths), "own": own, "calls": sorted(calls)}))
 """
 
 
@@ -47,6 +59,12 @@ def is_runtime(agent: str) -> bool:
     """A manifest with a ``boot_rank`` runs storm threads; one without is an exception."""
     manifest = json.loads((REPO / "config" / "agents" / agent / "manifest.json").read_text(encoding="utf-8"))
     return manifest.get("boot_rank") is not None
+
+
+def promised(agent: str) -> set[str]:
+    """``METHOD path`` of every route other programs call on a Space with this agent."""
+    with open(REPO / "scripts" / "promised_routes.csv", encoding="utf-8", newline="") as rows:
+        return {f"{row['method']} {row['path']}" for row in csv.DictReader(rows) if row["agent"] in ("", agent)}
 
 
 def probe(agent: str, roots: Path) -> dict:
@@ -112,6 +130,10 @@ def main() -> int:
 
     for a in agents:
         expected = core | own[a]
+        gone = sorted(promised(a) - set(data[a]["calls"]))
+        if gone:
+            failures.append(f"{a}: {len(gone)} route(s) that other programs call are gone:\n    "
+                            + "\n    ".join(gone))
         missing = expected - sets[a]
         extra = sets[a] - expected
         if missing:

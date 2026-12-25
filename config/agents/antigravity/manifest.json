@@ -23,9 +23,6 @@
   "project_config_paths": [".agents/**"],
   "inherited_env": {"names": ["XO_AGY_SOCKET"]},
   "cli_timeout_seconds": 300,
-  "api": {
-    "session_header": ""
-  },
   "model_prefix": "antigravity",
   "model_capabilities": {
     "function_calling": true,

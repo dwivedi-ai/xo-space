@@ -21,6 +21,7 @@ import os
 import shutil
 import datetime
 
+from app.core.paths import LEGACY_DATA_DIR
 from services.cowork_agent.registry.agent_registry import get_active_agent
 from services import telemetry
 from services.storage.layout import usage_dir
@@ -34,8 +35,6 @@ from services.storage.layout import usage_dir
 # claude_code) lands on a fresh path with no watermark, which correctly
 # triggers a full backfill for the new agent rather than reusing the
 # previous agent's truncation point.
-_REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
 
 def _default_watermark_path() -> str:
     return str(usage_dir() / f"{get_active_agent().name}.json")
@@ -43,7 +42,7 @@ def _default_watermark_path() -> str:
 
 def _legacy_watermark_path() -> str:
     """Earlier releases kept the watermark inside the checkout; adopted on first read."""
-    return os.path.join(_REPO_DIR, "data", get_active_agent().name, "usage_sync_state.json")
+    return str(LEGACY_DATA_DIR / get_active_agent().name / "usage_sync_state.json")
 
 
 def _sync_state_file() -> str:

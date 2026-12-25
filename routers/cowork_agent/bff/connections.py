@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 from pydantic import StrictBool, StrictInt, StrictStr
 
 from services.connections import service
@@ -93,13 +93,5 @@ async def poll_connection_now(toolkit: str) -> dict:
 async def refresh_connection_account(toolkit: str) -> dict:
     try:
         return await service.refresh_account(_toolkit_or_404(toolkit))
-    except service.ConnectionsError as exc:
-        raise http_error(exc)
-
-
-@router.get("/api/connections/{toolkit}/events")
-def list_connection_events(toolkit: str, limit: int = Query(50, ge=1, le=500)) -> dict:
-    try:
-        return {"toolkit": toolkit, "events": service.events(_toolkit_or_404(toolkit), limit=limit)}
     except service.ConnectionsError as exc:
         raise http_error(exc)

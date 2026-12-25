@@ -1,21 +1,15 @@
-"""claude's adapter class: its name, its manifest, and the auth rules every
+"""claude's sign-in: where its credentials are, and the auth rules every
 spawned ``claude`` runs with (``cli_env()`` for the ``/providers/status``
 probe, ``apply_auth`` for storm's runtime and remote control).
-
-Its plain chat runs on storm's runtime (``runtime/``); the flagged
-``AgentDispatcher`` chat path it had is gone (storm PR 19, sedc 09 #5).
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
-from services.cowork_agent.adapters.base import BaseAgentAdapter
 
 
 def config_dir() -> Path | None:
@@ -29,15 +23,11 @@ def config_file() -> Path:
     return (config_dir() or Path.home()) / ".claude.json"
 
 
-class ClaudeCodeAdapter(BaseAgentAdapter):
-
-    @property
-    def adapter_name(self) -> str:
-        return "claude_code"
+class ClaudeCodeAdapter:
 
     def __init__(self, config: dict[str, Any]):
-        super().__init__(config)
-        self.commands = self.load_commands()
+        self.config = config
+        self.commands = json.loads((Path(__file__).parents[4] / "config/agents/claude_code/manifest.json").read_text())
 
     def cli_env(self) -> dict[str, str]:
         """The environment the ``auth status`` probe behind ``/providers/status``
@@ -111,22 +101,3 @@ class ClaudeCodeAdapter(BaseAgentAdapter):
                 return True
         return False
 
-    async def health(self) -> dict[str, Any]:
-        cli = self.config.get("cli_path") or "claude"
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                cli, "--version",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=5)
-            version = stdout.decode().strip()
-            return {"ok": True, "version": version}
-        except Exception as exc:
-            return {"ok": False, "error": str(exc)}
-
-
-# Stable discovery alias — the dynamic loader resolves
-# services.cowork_agent.adapters.<AGENT_NAME>.adapter.Adapter, so every
-# adapter module exposes its class under this name.
-Adapter = ClaudeCodeAdapter

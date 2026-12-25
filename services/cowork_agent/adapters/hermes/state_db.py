@@ -19,8 +19,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,25 +29,6 @@ from services.cowork_agent.adapters.hermes.paths import HERMES_DIR, HERMES_PROFI
 
 _DEFAULT_PROFILE = "default"
 _TITLE_FALLBACK = "Untitled Session"
-
-# ── In-flight exchange cache ──────────────────────────────────────────────────
-#
-# Hermes commits messages to state.db ~3-10 s after the chat stream ends. In
-# that window the frontend refetches /api/messages/<sid> and gets an empty
-# list — the just-completed chat appears to vanish until the user types
-# something else (which forces another refetch after commit lag passes).
-#
-# We bridge that gap with a small in-memory cache: the hermes adapter calls
-# ``register_inflight_exchange`` when a stream completes; ``load_hermes_session_records``
-# falls back to the cache if state.db has fewer records than the cache holds.
-# Entries expire ``_INFLIGHT_TTL`` seconds after the last write — well past
-# any realistic commit lag — so the cache never serves stale data once
-# state.db owns the truth.
-
-_INFLIGHT_TTL = 60.0  # seconds
-_inflight_lock = threading.Lock()
-_inflight_records: dict[str, list[dict[str, Any]]] = {}
-_inflight_expires_at: dict[str, float] = {}
 
 
 def _profile_state_dbs() -> list[tuple[str, Path]]:
@@ -214,22 +193,13 @@ def load_hermes_session_records(session_id: str) -> list[dict[str, Any]]:
       role=assistant → ``{message: {role: assistant, content: [thinking?, text?, toolCall*], model, stopReason}}``
       role=tool      → ``{message: {role: toolResult, toolCallId, content: [{type:text, text:...}], isError: False}}``
       role=session_meta → skipped
-
-    During the 3-10 s window between stream end and state.db commit we
-    fall back to the in-flight cache so the frontend doesn't see an empty
-    chat. Once state.db has *at least as many records* as the cache, the
-    cache yields and state.db wins.
     """
     if not session_id:
         return []
 
     profile = find_hermes_profile(session_id)
-    cached = _get_inflight_records(session_id)
-
     if profile is None:
-        # State.db doesn't know about this session yet (commit hasn't even
-        # created the sessions row). Serve the in-flight cache if we have one.
-        return cached
+        return []
 
     db_path = HERMES_DIR / "state.db" if profile == _DEFAULT_PROFILE else HERMES_PROFILES_DIR / profile / "state.db"
 
@@ -252,7 +222,7 @@ def load_hermes_session_records(session_id: str) -> list[dict[str, Any]]:
                 (session_id,),
             ).fetchall()
     except sqlite3.Error:
-        return cached
+        return []
 
     records: list[dict[str, Any]] = []
     for row in rows:
@@ -260,76 +230,7 @@ def load_hermes_session_records(session_id: str) -> list[dict[str, Any]]:
         if record is not None:
             records.append(record)
 
-    # State.db has caught up if it has at least as many message records as
-    # the cache; otherwise the commit is still in flight and we serve cached.
-    if cached and len(records) < len(cached):
-        return cached
     return records
-
-
-def register_inflight_exchange(
-    session_id: str,
-    user_text: str,
-    assistant_text: str,
-    *,
-    model: str | None = None,
-) -> None:
-    """Record a just-completed user/assistant exchange for ``session_id``.
-
-    Called by the hermes adapter as soon as a stream ends. Bridges the
-    commit-lag window so ``/api/messages`` doesn't return an empty list
-    for a chat that *just* happened. Records expire after ``_INFLIGHT_TTL``
-    seconds — longer than any observed commit lag, short enough that stale
-    cache entries can't outlive state.db's truth.
-    """
-    if not session_id or (not user_text and not assistant_text):
-        return
-
-    now = time.time()
-    new_records: list[dict[str, Any]] = []
-    if user_text:
-        new_records.append({
-            "type": "message",
-            "id": f"inflight_{session_id}_user_{int(now * 1000)}",
-            "timestamp": _epoch_to_iso(now),
-            "message": {
-                "role": "user",
-                "content": [{"type": "text", "text": user_text}],
-            },
-        })
-    if assistant_text:
-        new_records.append({
-            "type": "message",
-            "id": f"inflight_{session_id}_asst_{int(now * 1000)}",
-            "timestamp": _epoch_to_iso(now + 0.001),
-            "message": {
-                "role": "assistant",
-                "content": [{"type": "text", "text": assistant_text}],
-                "model": model,
-                "stopReason": "stop",
-            },
-        })
-
-    with _inflight_lock:
-        _inflight_records.setdefault(session_id, []).extend(new_records)
-        _inflight_expires_at[session_id] = now + _INFLIGHT_TTL
-        # Opportunistically GC expired entries while we hold the lock.
-        for sid in list(_inflight_expires_at):
-            if _inflight_expires_at[sid] < now:
-                _inflight_records.pop(sid, None)
-                _inflight_expires_at.pop(sid, None)
-
-
-def _get_inflight_records(session_id: str) -> list[dict[str, Any]]:
-    """Return a copy of cached records for ``session_id``, or [] if none/expired."""
-    now = time.time()
-    with _inflight_lock:
-        expires = _inflight_expires_at.get(session_id, 0.0)
-        if expires < now:
-            _inflight_records.pop(session_id, None)
-            _inflight_expires_at.pop(session_id, None)
-            return []
-        return list(_inflight_records.get(session_id, []))
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────────

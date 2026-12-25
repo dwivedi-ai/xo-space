@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from services.cowork_agent.storm.worktrees.git import (
+from services.git_safe import (
     Entry,
     GitFailed,
     git,

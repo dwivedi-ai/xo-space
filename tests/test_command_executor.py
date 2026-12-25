@@ -180,6 +180,7 @@ class RunSpecTests(unittest.TestCase):
                 "sk-live-secret\n"
                 "AUTHORIZATION: basic abc123\n"
                 "Authorization: token github_pat_secretvalue\n"
+                "https://someone:url-secretvalue@git.example.com/a/b.git http://localhost:5002/a@b\n"
                 "--token=gho_secretvalue"
             ),
             duration_seconds=0.1,
@@ -202,7 +203,9 @@ class RunSpecTests(unittest.TestCase):
         self.assertIn("--token [REDACTED]", entry)
         self.assertIn("--code=[REDACTED]", entry)
         self.assertIn("Authorization: token [REDACTED]", entry)
+        self.assertIn("https://someone:[REDACTED]@git.example.com/a/b.git http://localhost:5002/a@b", entry)
         for secret in (
+            "url-secretvalue",
             "abc123",
             "ghp_secretvalue",
             "gho_secretvalue",
@@ -604,7 +607,7 @@ class OneExecutorTests(unittest.TestCase):
        `os.system` / `os.popen`, the `os.exec*` / `os.spawn*` / `posix_spawn`
        family, or `pty.spawn` outside the runner's own docstring.
     2. Direct `subprocess` / `create_subprocess_exec` calls are allowed only in
-       `utils/commands/__init__.py` and in the files listed in MIGRATION_BACKLOG. That
+       the runner's own files (RUNNER) and in the files listed in MIGRATION_BACKLOG. That
        list may only shrink: converting a file to `utils.commands` means
        removing it here. Adding a new direct call anywhere fails this test.
     3. The same for `import subprocess` / `from subprocess import ...`: a regex
@@ -613,14 +616,12 @@ class OneExecutorTests(unittest.TestCase):
     """
 
     SKIP_DIRS = {"venv", ".venv", "node_modules", ".git", "tests", "tests2", "docs", ".claude"}
-    RUNNER = "utils/commands/__init__.py"
+    RUNNER = {"utils/commands/__init__.py", "utils/commands/running.py", "utils/commands/streams.py",
+              "utils/commands/terminal.py"}
     MIGRATION_BACKLOG = {
         # streaming / PTY runtimes — need a live pipe, migrate last
-        "services/cowork_agent/adapters/antigravity/adapter.py",
-        "services/cowork_agent/adapters/claude_code/adapter.py",
         "services/cowork_agent/adapters/claude_code/remote_control.py",
         "services/cowork_agent/adapters/cli_status.py",
-        "services/cowork_agent/adapters/codex/adapter.py",
         "services/cowork_agent/adapters/hermes/agents.py",
         "services/cowork_agent/adapters/hermes/gateway_pool.py",
         "services/cowork_agent/adapters/hermes/routes.py",
@@ -644,18 +645,18 @@ class OneExecutorTests(unittest.TestCase):
             yield rel.as_posix(), (ROOT / rel).read_text(encoding="utf-8", errors="replace")
 
     def test_no_shell_anywhere(self) -> None:
-        offenders = [rel for rel, txt in self._files() if rel != self.RUNNER and self.SHELL.search(txt)]
+        offenders = [rel for rel, txt in self._files() if rel not in self.RUNNER and self.SHELL.search(txt)]
         self.assertEqual(offenders, [], "a shell path was added; build an argv and use utils.commands")
 
     def test_direct_subprocess_calls_only_in_the_runner_or_the_backlog(self) -> None:
         offenders = [rel for rel, txt in self._files()
-                     if rel != self.RUNNER and rel not in self.MIGRATION_BACKLOG and self.DIRECT.search(txt)]
+                     if rel not in self.RUNNER and rel not in self.MIGRATION_BACKLOG and self.DIRECT.search(txt)]
         self.assertEqual(offenders, [], "new code must call utils.commands.run / run_spec, not subprocess directly")
 
     def test_subprocess_is_not_imported_outside_the_runner_or_the_backlog(self) -> None:
         offenders = [rel for rel, txt in self._files()
-                     if rel != self.RUNNER and rel not in self.MIGRATION_BACKLOG and self.IMPORTS.search(txt)]
-        self.assertEqual(offenders, [], "import subprocess only in utils/commands/__init__.py (or a backlog file)")
+                     if rel not in self.RUNNER and rel not in self.MIGRATION_BACKLOG and self.IMPORTS.search(txt)]
+        self.assertEqual(offenders, [], "import subprocess only in the runner's own files (or a backlog file)")
 
     def test_backlog_entries_still_need_migrating(self) -> None:
         # A file that no longer calls subprocess directly must leave the list,

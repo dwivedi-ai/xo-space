@@ -32,11 +32,6 @@ from services.timestamps import iso
 
 log = logging.getLogger(__name__)
 
-#: The fields ``describe`` adds to a shared file's ``{path, name, type, bytes}``.
-ADDED_FIELDS = ("project_id", "relative_path", "made_id", "mtime")
-IMAGE_FIELDS = ("w", "h", "tint")
-
-
 def describe(chat_id: str, folder: str, entry: Mapping[str, Any]) -> dict[str, Any]:
     """One shared file, described (blocking: it reads the file's header)."""
     where = made.shared_path(folder, entry["path"])

@@ -25,7 +25,7 @@ from unittest import mock
 
 from services.cowork_agent.storm.review import integrity as i
 from services.cowork_agent.storm.review.integrity import CheckFailed, Watch
-from services.cowork_agent.storm.worktrees import git as worktree_git
+from services import git_safe as worktree_git
 from services.storage.atomic_write import write_json_atomic
 from tests.storm_worktrees_kit import git_env, sh
 from utils.commands import CommandResult

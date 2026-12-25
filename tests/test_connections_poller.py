@@ -749,6 +749,21 @@ class TickTests(_Base):
         self.assertEqual(self.run_(poller.poll_once()), {"configured": 1, "polled": 0, "skipped": 0, "errors": 1})
         self.assertEqual(store.read_state("gmail")["last_error"], poller.NOT_SIGNED_IN)
 
+    def test_cancellation_propagates_and_releases_the_lock(self) -> None:
+        store.write_config("gmail")
+
+        async def cancelled_here(*args, **kwargs):
+            task.cancel()                       # the session is open and waits for its answer
+            await asyncio.Event().wait()
+
+        self.mocks["call"].side_effect = cancelled_here
+        task = self.loop.create_task(poller.poll_connection("gmail"))
+        with self.assertRaises(asyncio.CancelledError):
+            self.loop.run_until_complete(task)
+        self.assertFalse(poller._lock("gmail").locked())
+        self.assertFalse((self.folder() / "events.jsonl").exists())
+        self.assertEqual(FakeSession.closed, 1, "the session is closed on cancel too")
+
     def test_loop_survives_a_failing_tick_and_stops_on_cancel(self) -> None:
         summary = {"configured": 0, "polled": 0, "skipped": 0, "errors": 0}
         once = AsyncMock(side_effect=[RuntimeError("tick boom"), summary, summary, summary, summary, summary])

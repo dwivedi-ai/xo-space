@@ -15,7 +15,7 @@ This module owns only what is OpenClaw-specific: where session transcripts live
 how one gateway record maps to a normalized usage entry (``parse_file``), and
 the ``/api/usage`` dashboard rollup. Everything that operates purely on the
 normalized entries — summaries, analytics, sessions, and the daily sync rollup —
-is shared with claude_code via :mod:`services.cowork_agent.adapters.usage_common`.
+is in ``views.py``.
 """
 from __future__ import annotations
 
@@ -25,8 +25,9 @@ import re
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Optional
 
-from services.cowork_agent.adapters import usage_common as _uc
+from services.cowork_agent.adapters.usage_common import window_to_ms
 from services.cowork_agent.engine.messages import content_blocks
+from . import views as _views
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -466,46 +467,46 @@ def dashboard(*, window: dict) -> dict:
     if days is None:
         # Explicit start/end branch: derive a synthetic days value for the
         # daily[] zero-fill in aggregate_for_dashboard.
-        _start_ms, _end_ms, derived_days = _uc.window_to_ms(window)
+        _start_ms, _end_ms, derived_days = window_to_ms(window)
         days = derived_days or 30
     return aggregate_for_dashboard(days=days, tz=tz)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Shared entries-based views — bound to this module's discovery + parser.
-# Implementations live in usage_common; the public names/signatures below are
+# Entries-based views — bound to this module's discovery + parser.
+# Implementations live in views.py; the public names/signatures below are
 # unchanged so the loader and usage_sync keep working.
 # ─────────────────────────────────────────────────────────────────────────────
 
-_SOURCE = _uc.Source(discover=lambda: get_session_files(), parse_file=parse_file)
+_SOURCE = _views.Source(discover=lambda: get_session_files(), parse_file=parse_file)
 
 
 def build_summary(session_meta: dict, entries: list) -> dict:
-    return _uc.build_summary(session_meta, entries)
+    return _views.build_summary(session_meta, entries)
 
 
 def analytics(*, window: dict) -> dict:
-    return _uc.analytics(_SOURCE, window=window)
+    return _views.analytics(_SOURCE, window=window)
 
 
 def summary(*, window: dict) -> dict:
-    return _uc.summary(_SOURCE, window=window)
+    return _views.summary(_SOURCE, window=window)
 
 
 def summary_card(*, window: dict) -> dict:
-    return _uc.summary_card(_SOURCE, window=window)
+    return _views.summary_card(_SOURCE, window=window)
 
 
 def list_sessions() -> dict:
-    return _uc.list_sessions(_SOURCE)
+    return _views.list_sessions(_SOURCE)
 
 
 def get_session(session_id: str, *, window: dict | None = None) -> dict | None:
-    return _uc.get_session(_SOURCE, session_id, window=window)
+    return _views.get_session(_SOURCE, session_id, window=window)
 
 
 def aggregate_for_sync(*, since_date: Optional[str] = None) -> dict:
-    return _uc.aggregate_for_sync(_SOURCE, since_date=since_date)
+    return _views.aggregate_for_sync(_SOURCE, since_date=since_date)
 
 
 # Canonical sync surface name (used by services/usage_sync.py).

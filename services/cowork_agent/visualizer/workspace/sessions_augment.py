@@ -9,8 +9,8 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from services.cowork_agent.project_layout import runtime_read_path, workspace_sessions_dir
-from services.cowork_agent.visualizer.atomic_write import ChangeGate
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.atomic_write import ChangeGate
+from services.storage.reader import read_json
 from services.cowork_agent.visualizer.todos_store import PROJECT_SESSION
 from services.cowork_agent.visualizer.workspace_index import (
     list_project_ids,

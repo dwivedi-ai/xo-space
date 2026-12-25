@@ -16,8 +16,8 @@ from services.cowork_agent.project_layout import (
     workspace_timeline_path,
     workspace_xo_dir,
 )
-from services.cowork_agent.visualizer.atomic_write import write_json_atomic
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.atomic_write import write_json_atomic
+from services.storage.reader import read_json
 
 logger = logging.getLogger(__name__)
 

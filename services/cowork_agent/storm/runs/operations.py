@@ -27,6 +27,7 @@ import json
 import typing
 from typing import Any, Mapping, Sequence
 
+from app.db.repositories import sessions as sessions_db, subagents as subagents_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm.engine import Engine, SessionRefused
 from services.cowork_agent.storm.engine.model import Unsupported
@@ -77,19 +78,8 @@ async def list_runs(engine: Engine, session_id: str, *, states: Sequence[str] = 
     backwards = before_seq is not None and after_seq == 0
 
     def read(conn) -> tuple[list, list, dict, dict, list]:
-        where = ["session_id = ?", "seq > ?"]
-        params: list[Any] = [session_id, after_seq]
-        if before_seq is not None:
-            where.append("seq < ?")
-            params.append(before_seq)
-        if tree:
-            where.append("parent_run_id IS NULL")
-        for column, values in (("state", states), ("kind", kinds)):
-            if values:
-                where.append(f"{column} IN ({', '.join('?' * len(values))})")
-                params.extend(values)
-        rows = conn.execute(f"SELECT {records.COLUMNS} FROM runs WHERE {' AND '.join(where)} "
-                            f"ORDER BY seq {'DESC' if backwards else 'ASC'} LIMIT ?", (*params, limit)).fetchall()
+        rows = subagents_db.page(conn, session_id, after_seq=after_seq, before_seq=before_seq, top_only=tree,
+                                 states=states, kinds=kinds, backwards=backwards, limit=limit)
         rows = rows[::-1] if backwards else rows
         below, children = _subtree(conn, [r[0] for r in rows], depth) if tree else ([], {})
         counts = records.counts(conn, [session_id], kinds=kinds)[session_id]
@@ -111,23 +101,13 @@ async def list_runs(engine: Engine, session_id: str, *, states: Sequence[str] = 
 async def get_run(engine: Engine, run_id: str) -> dict[str, Any]:
     """One run with its ancestry (ch 14 §11.1) and its children's counts."""
     def read(conn) -> tuple | None:
-        row = conn.execute(f"SELECT {records.COLUMNS} FROM runs WHERE id = ?", (run_id,)).fetchone()
+        row = subagents_db.get(conn, run_id)
         if row is None:
             return None
         run = records.view(row)
-        parents = conn.execute(
-            "WITH RECURSIVE up(id, hops) AS (SELECT ?, 0 UNION ALL SELECT r.parent_run_id, up.hops + 1 FROM runs r "
-            "JOIN up ON r.id = up.id WHERE r.parent_run_id IS NOT NULL) "
-            "SELECT r.id, r.title, r.kind, r.depth, r.state FROM runs r JOIN up ON r.id = up.id ORDER BY up.hops DESC",
-            (run["parent_run_id"],)).fetchall() if run["parent_run_id"] else []
-        where = conn.execute(
-            "SELECT s.id, s.role, s.preset, s.agent, s.status, s.chat_id, s.thread_ts, ch.kind, ch.project_pid, "
-            "ch.project_name, t.title FROM sessions s LEFT JOIN chats ch ON ch.id = s.chat_id "
-            "LEFT JOIN threads t ON t.chat_id = s.chat_id AND t.ts = s.thread_ts WHERE s.id = ?",
-            (run["session_id"],)).fetchone()
-        children = conn.execute("SELECT count(*), coalesce(sum(state = 'running'), 0), "
-                                "coalesce(sum(state = 'waiting'), 0) FROM runs WHERE parent_run_id = ?",
-                                (run_id,)).fetchone()
+        parents = subagents_db.ancestors(conn, run["parent_run_id"]) if run["parent_run_id"] else []
+        where = sessions_db.place(conn, run["session_id"])
+        children = subagents_db.child_counts(conn, run_id)
         return row, run["session_id"], parents, where, children
     found = await engine.store.read(read)
     if found is None:
@@ -143,9 +123,7 @@ async def read_transcript(engine: Engine, run_id: str, *, after: str | None = No
     """A page of the run's own transcript, oldest first, read from where its
     CLI keeps it (read-only, never cached): each item a ``TranscriptItem`` as
     JSON, a tool's output cut (``_item_view``). ``next`` continues it."""
-    found = await engine.store.read(lambda conn: conn.execute(
-        "SELECT r.session_id, r.native_run_id, r.summary, r.transcript_ref, s.native_id FROM runs r "
-        "JOIN sessions s ON s.id = r.session_id WHERE r.id = ?", (run_id,)).fetchone())
+    found = await engine.store.read(lambda conn: subagents_db.transcript_source(conn, run_id))
     if found is None:
         raise RunNotFound(run_id)
     session_id, native_run, summary, ref, session_native = found
@@ -174,8 +152,7 @@ async def stop_run(engine: Engine, run_id: str, *, by: str) -> tuple[dict[str, A
     (False: it had ended already). ``Unsupported`` (501, ``runs.stop``)
     where the runtime can't; ``run_not_live`` (409) when the store shows it
     working but no process of its session runs it."""
-    found = await engine.store.read(lambda conn: conn.execute(
-        "SELECT session_id, native_run_id FROM runs WHERE id = ?", (run_id,)).fetchone())
+    found = await engine.store.read(lambda conn: subagents_db.native_of(conn, run_id))
     if found is None:
         raise RunNotFound(run_id)
     sent = await engine.stop_run(found[0], found[1], by=by)
@@ -194,9 +171,7 @@ async def stop_all(engine: Engine, session_id: str, *, by: str) -> list[str]:
     a stop was sent to. ``Unsupported`` (501, ``runs.stop``) where the
     runtime can't stop one: the session's own Stop stops them all."""
     await engine.meta(session_id)
-    working = await engine.store.read(lambda conn: conn.execute(
-        f"SELECT id, native_run_id FROM runs WHERE session_id = ? AND state IN ({', '.join('?' * len(records.LIVE))}) "
-        "ORDER BY seq", (session_id, *records.LIVE)).fetchall())
+    working = await engine.store.read(lambda conn: subagents_db.natives_in_states(conn, session_id, records.LIVE))
     sent = set(await engine.stop_runs(session_id, [native_run for _id, native_run in working], by=by))
     return [run_id for run_id, native_run in working if native_run in sent]
 
@@ -236,10 +211,7 @@ async def _stoppable(engine: Engine, session_id: str) -> bool:
 def _live_natives(conn, session_ids: Sequence[str], kinds: Sequence[str]) -> list[tuple[str, str]]:
     if not session_ids:
         return []
-    kind_clause = f" AND kind IN ({', '.join('?' * len(kinds))})" if kinds else ""
-    return conn.execute(f"SELECT session_id, native_run_id FROM runs WHERE session_id IN "
-                        f"({', '.join('?' * len(session_ids))}) AND state IN ('running', 'waiting'){kind_clause}",
-                        (*session_ids, *kinds)).fetchall()
+    return subagents_db.live_natives(conn, session_ids, kinds)
 
 
 def _view(row: Sequence[Any], stoppable: bool, progress: Mapping[str, Progress]) -> dict[str, Any]:
@@ -257,15 +229,8 @@ def _subtree(conn, top: Sequence[str], depth: int) -> tuple[list, dict[str, tupl
     order), and every node's direct children's counts."""
     if not top:
         return [], {}
-    tree = ("WITH RECURSIVE tree(id, level) AS (SELECT id, 0 FROM runs WHERE id IN "
-            f"({', '.join('?' * len(top))}) UNION ALL SELECT r.id, tree.level + 1 FROM runs r JOIN tree "
-            "ON r.parent_run_id = tree.id WHERE tree.level + 1 < ?) ")
-    below = conn.execute(tree + f"SELECT {', '.join('runs.' + n for n in records.NAMES)} FROM runs "
-                         "JOIN tree ON tree.id = runs.id WHERE tree.level > 0 ORDER BY runs.seq",
-                         (*top, depth)).fetchall()
-    children = conn.execute(tree + "SELECT parent_run_id, count(*), sum(state = 'running'), sum(state = 'waiting') "
-                            "FROM runs WHERE parent_run_id IN (SELECT id FROM tree) GROUP BY parent_run_id",
-                            (*top, depth)).fetchall()
+    below = subagents_db.descendants(conn, top, depth)
+    children = subagents_db.tree_child_counts(conn, top, depth)
     return below, {parent: tuple(numbers) for parent, *numbers in children}
 
 

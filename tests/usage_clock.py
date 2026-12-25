@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from services.cowork_agent.adapters import usage_common
+from services.cowork_agent.adapters.openclaw.usage import views
 from services.telemetry import query
 
 
@@ -26,6 +27,6 @@ def frozen_today(stamp: str):
             return fixed.astimezone(tz) if tz else fixed.astimezone().replace(tzinfo=None)
 
     with ExitStack() as stack:
-        for module in (usage_common, query):
+        for module in (usage_common, views, query):
             stack.enter_context(mock.patch.object(module, "datetime", Frozen))
         yield

@@ -12,8 +12,8 @@ import uuid
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from services.cowork_agent.registry.agent_registry import all_agents
 from services.cowork_agent import session_transcript
-from services.cowork_agent.registry.adapter_registry import list_adapters
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.engine.sessions_io import (
     find_session_backend,
@@ -112,7 +112,7 @@ async def update_session(session_id: str, request: Request):
 
     # Ask each adapter's sessions capability to set the directory; the owning
     # backend returns a result dict, the rest return None.
-    for name in list_adapters():
+    for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("sessions", agent=name)
         fn = getattr(mod, "set_session_directory", None) if mod else None
         if fn is None:

@@ -15,7 +15,6 @@ import logging
 import sys
 import shutil
 from pathlib import Path
-from typing import Dict, Any
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
@@ -27,7 +26,7 @@ from services import background
 from dotenv import dotenv_values, load_dotenv
 import uvicorn
 from utils.local_port import LocalPortsUnavailableError, resolve_server_port
-from utils.commands import run, run_sync, spawn_detached
+from utils.commands import run, run_sync
 
 
 def _prune_blank_env_shadows(dotenv_path: Path) -> None:
@@ -152,82 +151,9 @@ from services.swarm_api import base_url as swarm_base_url
 STAGE = (os.getenv("STAGE", "beta") or "beta").strip().lower()
 IS_LOCAL_STAGE = STAGE == "local"
 
-# Resolve runtime paths using stage-aware defaults.
-def _resolve_cli_path(env_var: str, default_cmd: str, beta_default: str) -> str:
-    configured = (os.getenv(env_var, "") or "").strip()
-    if configured:
-        if IS_LOCAL_STAGE and os.path.isabs(configured) and not os.path.exists(configured):
-            print(
-                f"⚠️ {env_var} points to missing path: {configured}. "
-                f"Falling back to '{default_cmd}' from PATH."
-            )
-        elif IS_LOCAL_STAGE:
-            return configured
-        else:
-            return configured
-
-    if IS_LOCAL_STAGE:
-        discovered = shutil.which(default_cmd)
-        if discovered:
-            return discovered
-        return default_cmd
-
-    return beta_default
-
-
-# Claude Code CLI path
-CLAUDE_CLI_PATH = _resolve_cli_path(
-    env_var="CLAUDE_CLI_PATH",
-    default_cmd="claude",
-    beta_default="/home/coder/.local/bin/claude",
-)
-# Codex CLI path
-CODEX_CLI_PATH = _resolve_cli_path(
-    env_var="CODEX_CLI_PATH",
-    default_cmd="codex",
-    beta_default="codex",
-)
-
-
-def _claude_auth_debug_snapshot() -> Dict[str, Any]:
-    """
-    Return a safe, non-secret snapshot of Claude auth-related environment state.
-    """
-    claude_oauth_token = (os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "") or "").strip()
-    anthropic_api_key = (os.getenv("ANTHROPIC_API_KEY", "") or "").strip()
-    anthropic_oauth_api_key = (os.getenv("ANTHROPIC_OAUTH_API_KEY", "") or "").strip()
-
-    has_claude_oauth = bool(claude_oauth_token)
-    has_anthropic_api = bool(anthropic_api_key)
-    has_anthropic_oauth_api = bool(anthropic_oauth_api_key)
-
-    present_sources = []
-    if has_claude_oauth:
-        present_sources.append("CLAUDE_CODE_OAUTH_TOKEN")
-    if has_anthropic_oauth_api:
-        present_sources.append("ANTHROPIC_OAUTH_API_KEY")
-    if has_anthropic_api:
-        present_sources.append("ANTHROPIC_API_KEY")
-
-    if has_claude_oauth:
-        likely_source = "CLAUDE_CODE_OAUTH_TOKEN"
-    elif has_anthropic_oauth_api:
-        likely_source = "ANTHROPIC_OAUTH_API_KEY"
-    elif has_anthropic_api:
-        likely_source = "ANTHROPIC_API_KEY"
-    else:
-        likely_source = "none_detected"
-
-    return {
-        "env_presence": {
-            "CLAUDE_CODE_OAUTH_TOKEN": has_claude_oauth,
-            "ANTHROPIC_OAUTH_API_KEY": has_anthropic_oauth_api,
-            "ANTHROPIC_API_KEY": has_anthropic_api,
-        },
-        "present_sources": present_sources,
-        "multiple_sources_set": len(present_sources) > 1,
-        "likely_auth_source": likely_source,
-    }
+# The command of each agent that /health names, from the agents' manifests.
+from services.cowork_agent.registry.agent_registry import health_clis
+AGENT_CLIS = health_clis(local=IS_LOCAL_STAGE)
 
 
 # =============================================================================
@@ -314,14 +240,14 @@ async def _install_template_runtime() -> None:
 
 async def _install_default_runtime() -> None:
     """With no agent named and no Space default chosen, install the default runtime when missing; non-fatal."""
-    from services.cowork_agent.registry.agent_registry import default_runtime, named_agent, preferred_runtime
+    from services.cowork_agent.registry.agent_registry import named_agent, preferred_runtime, wanted_runtime
     from services.cowork_agent.storm.records.ledger import XO
     from services.runtime_lifecycle import jobs
 
     if _boot_installs_disabled() or named_agent() or preferred_runtime():
         return
     try:
-        job = await jobs.boot_install(default_runtime(), by=XO)
+        job = await jobs.boot_install(wanted_runtime(), by=XO)
     except Exception as exc:  # noqa: BLE001 - a missing CLI degrades its runtime, never the boot
         print(f"⚠️ installing the default runtime failed (non-fatal): {exc}")
         return
@@ -409,7 +335,7 @@ def _write_install_pointer() -> None:
     trusting them, so a stale file after an uninstall is harmless.
     """
     try:
-        from services.cowork_agent.local_state import quirq_state_dir
+        from services.storage.paths import quirq_state_dir
         from services.cowork_agent.project_layout import xo_projects_root
 
         config_home = Path(
@@ -497,16 +423,6 @@ async def lifespan(app: FastAPI):
     # The pages: say which build is served, and fetch the named one if it's missing.
     ui.start()
 
-    # Boot sweep: drop the per-turn Claude Code mcp.json folders left by
-    # versions before storm PR 19 (their chat path wrote one per turn, with
-    # the loopback Composio proxy URL, and a crash or hard kill could leave
-    # it). Storm's sessions keep theirs in their own run folder. Kept for one
-    # release.
-    tmp_root = Path(os.getenv("XO_MCP_TMP_ROOT", "/tmp/xo-cowork"))
-    if tmp_root.exists():
-        for child in tmp_root.iterdir():
-            shutil.rmtree(child, ignore_errors=True)
-
     # Bootstrap the agent runtime (OpenClaw, etc.) before serving traffic.
     # Done synchronously so the API doesn't accept requests until the
     # agent it's meant to drive is installed and configured.
@@ -523,9 +439,8 @@ async def lifespan(app: FastAPI):
     _src = get_auth_state().get("token_source", "none")
     print(f"   Chat API auth: {'enabled (' + _src + ')' if _tok else 'not set'}")
     print(f"   Stage: {STAGE}")
-    print(f"   Claude CLI: {CLAUDE_CLI_PATH}")
-    print(f"   Codex CLI: {CODEX_CLI_PATH}")
-    print("   Skills: .agents/skills + AGENTS.md (Codex-native)")
+    from services.cowork_agent.registry.agent_registry import installed_runtimes
+    print(f"   Agents installed: {', '.join(m.name for m in installed_runtimes()) or 'none'}")
     startup_auth_session_id = os.getenv("XO_AUTH_SESSION_ID", "").strip()
     startup_poll_token = os.getenv("XO_POLL_TOKEN", "").strip()
     if XO_API_KEY:
@@ -650,7 +565,7 @@ async def lifespan(app: FastAPI):
         print(f"⚠️ Tier migration skipped (non-fatal): {e}")
 
     # GitHub issue poller: refreshes the runtime issue mirror for every
-    # project with a github.com remote (docs/workitems-plan.md §6).
+    # project with a github.com remote.
     _github_poll_task = None
     try:
         from services.cowork_agent.github_poller import (
@@ -1017,23 +932,7 @@ async def health_check():
         "chat_api_url": swarm_base_url(),
         "stage": STAGE,
         "auth": get_auth_state(),
-        "claude_cli": CLAUDE_CLI_PATH,
-        "codex_cli": CODEX_CLI_PATH,
-    }
-
-
-@app.get("/debug/ai-auth")
-async def debug_ai_auth():
-    """Debug endpoint to inspect effective AI auth configuration (safe output)."""
-    snapshot = _claude_auth_debug_snapshot()
-    return {
-        "stage": STAGE,
-        "claude_cli": CLAUDE_CLI_PATH,
-        "auth_debug": snapshot,
-        "note": (
-            "Secrets are never returned. This is a best-effort hint based on server env; "
-            "CLI internals may apply their own precedence."
-        ),
+        **AGENT_CLIS,
     }
 
 
@@ -1062,39 +961,6 @@ async def gateway_restart():
         "status": "restarted" if result.returncode == 0 else "error",
         "output": result.output,
         "error": result.stderr if result.returncode != 0 else None
-    }
-
-
-@app.post("/app/restart")
-async def app_restart():
-    """Restart the XO Space API app process via cowork-api.sh."""
-    # Timestamped marker: a restart kills every in-flight subprocess (e.g. a
-    # pending auth login); correlate this line with mid-flow failures.
-    print(f"[app] restart requested at {datetime.datetime.now().isoformat()}, killing process tree")
-    script = (Path(__file__).resolve().parent / "cowork-api.sh").resolve()
-    if not script.exists() or not script.is_file():
-        raise HTTPException(status_code=404, detail="App restart script not found")
-    spawned = spawn_detached([str(script), "restart"], cwd=str(script.parent))
-    if not spawned.ok:
-        raise HTTPException(status_code=500, detail={"error": spawned.output})
-    return {
-        "status": "accepted",
-        "message": "Restart triggered in background"
-    }
-
-
-@app.post("/app/update")
-async def app_update():
-    """Pull latest code safely via cowork-update.sh in background."""
-    script = (Path(__file__).resolve().parent / "cowork-update.sh").resolve()
-    if not script.exists() or not script.is_file():
-        raise HTTPException(status_code=404, detail="App update script not found")
-    spawned = spawn_detached([str(script)], cwd=str(script.parent))
-    if not spawned.ok:
-        raise HTTPException(status_code=500, detail={"error": spawned.output})
-    return {
-        "status": "accepted",
-        "message": "Update triggered in background"
     }
 
 
