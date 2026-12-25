@@ -36,7 +36,7 @@ tzdata>=2024.1
 
 # Optional: For production deployment
 gunicorn>=21.2.0
-python-multipart>=0.0.20
+python-multipart>=0.0.37
 
 # Decode uploaded workspace logos before persisting or serving them.
 Pillow>=11.3.0
