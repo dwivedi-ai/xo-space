@@ -158,18 +158,23 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
             await self.client.get("/api/chat/runtimes")
         self.assertEqual(len(described), 1)        # health and the CLI's entry read one answer
 
-        checks, release = [], asyncio.Event()
+        checks, release, answered = [], asyncio.Event(), asyncio.Event()
 
         async def hangs(runtime):
             checks.append(runtime)
             await release.wait()
-            return await original(runtime)
-        with mock.patch.dict(os.environ, {"AGENT_NAME": AGENT}), mock.patch.object(ClaudeRuntime, "describe", hangs), \
-                mock.patch.object(health, "CHECK_WAIT_S", 0.05):
-            slow = next(r for r in (await self.client.get("/api/chat/runtimes")).json()["runtimes"] if r["name"] == AGENT)
-            again = next(r for r in (await self.client.get("/api/chat/runtimes")).json()["runtimes"] if r["name"] == AGENT)
+            try:
+                return await original(runtime)
+            finally:
+                answered.set()
+        with mock.patch.dict(os.environ, {"AGENT_NAME": AGENT}), mock.patch.object(ClaudeRuntime, "describe", hangs):
+            # A short bound only while the check hangs, where any bound runs out.
+            with mock.patch.object(health, "CHECK_WAIT_S", 0.05):
+                slow = next(r for r in (await self.client.get("/api/chat/runtimes")).json()["runtimes"] if r["name"] == AGENT)
+                again = next(r for r in (await self.client.get("/api/chat/runtimes")).json()["runtimes"] if r["name"] == AGENT)
             self.assertEqual(len(checks), 1)       # not cancelled at the bound: the second list joins the same check
             release.set()
+            await answered.wait()                  # that check goes on to its answer, however slow the machine
             done = next(r for r in (await self.client.get("/api/chat/runtimes")).json()["runtimes"] if r["name"] == AGENT)
         self.assertEqual((slow["cli"], slow["error"]["code"], slow["health"]["usable"], slow["health"]["error"]["code"]),
                          (None, "slow", False, "slow"))       # bounded: one CLI that hangs holds no one's answer
