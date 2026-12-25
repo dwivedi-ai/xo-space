@@ -28,10 +28,11 @@ class ApplyBody(ForbidExtra):
 @router.get("/api/coworker/updates/status")
 async def update_status(space_branch: str = Query("main", min_length=1, max_length=200),
                         coworker_branch: str = Query("main", min_length=1, max_length=200)) -> dict:
-    """Per repository: the installed branch and commit, the chosen branch's
-    latest commit, ``update_available`` and ``branches``; plus
-    ``update_available`` for either and ``running``. 502
-    ``github_unreachable``."""
+    """Per repository: the chosen ``branch``, its ``latest`` commit (null for
+    a branch it doesn't have), ``changed_files``, ``update_available`` and
+    ``branches``; plus ``update_available`` for either and ``running``. 502
+    ``github_unreachable``; 409 ``not_a_checkout``, ``detached_head`` or
+    ``no_origin`` when a normal install can't update itself."""
     try:
         return await updates.status(space_branch, coworker_branch)
     except ServiceError as exc:
@@ -42,8 +43,8 @@ async def update_status(space_branch: str = Query("main", min_length=1, max_leng
 async def update_apply(body: ApplyBody, request: Request) -> dict:
     """Start updating both to these branches (``main`` by default): 202
     ``{run_id}``. ``reinstall`` installs both again even where nothing
-    differs. 403 ``not_local``; 409 ``update_running``; 422
-    ``unknown_branch``; 502 ``github_unreachable``; 500
+    differs. 403 ``not_local``; 409 ``update_running``, ``local_changes`` or
+    ``diverged``, and status's own; 422 ``unknown_branch``; 502 ``github_unreachable``; 500
     ``update_not_started``."""
     if not is_local_mutation(request):
         raise HTTPException(status_code=403, detail={
