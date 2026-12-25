@@ -403,42 +403,6 @@ class ActivityResponse(_ForbidExtra):
     open_sessions: list[OpenSession]
 
 
-# ── /timeline ─────────────────────────────────────────────────────────────────
-
-
-class TimelineEvent(_ForbidExtra):
-    ts: str
-    type: str
-    # The project's pid (.xo/project.json), on every line written since the
-    # state root had folders; absent on older lines.
-    pid: Optional[str] = None
-    session_id: Optional[str] = None
-    runtime: Optional[str] = None
-    project_id: Optional[str] = None
-    user_id: Optional[str] = None
-    agent: Optional[str] = None
-    outcome: Optional[str] = None
-    todo: Optional[dict] = None
-    todo_id: Optional[str] = None
-    status: Optional[str] = None
-    path: Optional[str] = None
-    peer_user_id: Optional[str] = None
-    files: Optional[list[str]] = None
-    peers: Optional[list[str]] = None
-    workitem_id: Optional[str] = None
-    title: Optional[str] = None
-    kind: Optional[str] = None
-    issue: Optional[dict] = None
-    assignee: Optional[str] = None
-    state_reason: Optional[str] = None
-
-
-class TimelineResponse(_ForbidExtra):
-    project_id: Optional[str] = None
-    events: list[TimelineEvent]
-    next_cursor: Optional[str] = None
-
-
 # ── /workitems ────────────────────────────────────────────────────────────────
 # The wire shape of ``<project>/.xo/workitems.json`` (workitems-plan §5.1) and
 # the request bodies for the project-tier CRUD surface (§7.1).

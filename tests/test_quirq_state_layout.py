@@ -24,7 +24,6 @@ from unittest.mock import patch
 from services import usage_sync
 from services.connections import store as connections_store
 from services.cowork_agent import project_layout, runtime_config, xo_cowork_state
-from routers.cowork_agent.bff._visualizer_models import TimelineEvent
 from services.cowork_agent.connectors import token_store
 from services.cowork_agent.engine import sessions_io
 from services.cowork_agent.registry import agent_env
@@ -251,12 +250,11 @@ class ExampleSchemaTests(unittest.TestCase):
             with self.subTest(file=rel):
                 self.validate(schema_name, _documents(FIXTURE / rel)[0])
 
-    def test_timeline_lines_match_the_schema_and_the_route_model(self) -> None:
+    def test_timeline_lines_match_the_schema(self) -> None:
         for path in (FIXTURE / "projects").rglob("timeline.jsonl"):
             for line in _documents(path):
                 with self.subTest(file=_rel(path), type=line["type"]):
                     self.validate("timeline.schema.json", line)
-                    TimelineEvent(**line)
 
 
 class ExampleStoreTests(unittest.TestCase):

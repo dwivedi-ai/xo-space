@@ -40,9 +40,9 @@ into them.
 | `secrets/` | `secrets.env`, `token.json` | the Setup tab, the GitHub and Vercel connectors | credentials; uninstall keeps this folder |
 | `engine/` | `xo.db` with its `-wal` and `-shm` (SQLite; the sample is `xo.db.sql`, its text form) | storm (`services/cowork_agent/storm/store/`) | every storm conversation, thread, review item and rule; agents' own transcripts stay in their homes |
 | `run/` | `engine.lock`; `cse_<id>/`, one folder (0700) per live session | storm | nothing: boot recovery clears it |
-| `cache/` | `graph.json`, `dashboard.json`, `sessions.json`, `stats.json`, `sessions/`, `heartbeat.json`, `activity/` | the watcher | nothing: rebuilt automatically |
+| `cache/` | `ui/` (the pages Space serves), `sessions.json`, `stats.json`, `sessions/`, `heartbeat.json`, `activity/` | `services/ui_build/`; the watcher | nothing: downloaded or rebuilt automatically |
 | `logs/` | `quirq.log`, `scheduler/<id>.log` | `install.sh`, `utils/commands/` | diagnostics only |
-| `quarantine/` | `runtime-leftovers/<key>-<UTC time>/`: a `projects/<key>/` folder a person moved aside from the Quirq view | xo-doctor, only when a person confirms | nothing the doctor could still find; move a folder back to `projects/<key>` to use it again |
+| `quarantine/` | `runtime-leftovers/<key>-<UTC time>/`: a `projects/<key>/` folder a person moved aside | xo-doctor, only when a person confirms | nothing the doctor could still find; move a folder back to `projects/<key>` to use it again |
 | `.locks/` | lock sentinels | `services/storage/flock.py` | nothing |
 
 A cursor lives next to the data it advances, so a reset wipes both or neither:
@@ -95,8 +95,8 @@ from: its schema is the code's current schema, exactly.
 
 Three kinds of file have no example, on purpose:
 
-- the UI's views in `cache/` (`graph.json`, `dashboard.json`, `sessions.json`),
-  whose shape belongs to their builders;
+- the pages and the session view in `cache/` (`ui/`, `sessions.json`), whose
+  shape belongs to their builders;
 - adapter cursor files in `projects/` (`<source>-offsets.json`), whose shape
   belongs to each adapter;
 - rotated segments (`timeline.<stamp>.jsonl`, `events.<stamp>.jsonl`,

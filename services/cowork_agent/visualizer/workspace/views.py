@@ -1,4 +1,4 @@
-"""The Space data files — the three payloads ``/xo/*.json`` serves."""
+"""The Space data file behind ``/xo/sessions.json``: the merged session telemetry."""
 
 from __future__ import annotations
 
@@ -21,18 +21,15 @@ from services.cowork_agent.visualizer.reader import read_json
 
 logger = logging.getLogger(__name__)
 
-# view name -> the builder that fills it. The name is the route's, and since
-# T14 it is not necessarily the file's; see :func:`view_path`.
-VIEWS = ("space", "dashboard", "sessions")
-
-# The one view whose file is not named after it.
-_VIEW_FILENAMES = {"space": "graph.json"}
+# A view is named after its route and its file. A machine that ran an older
+# version may still hold ``graph.json`` and ``dashboard.json`` beside it:
+# nothing reads or deletes them.
+VIEWS = ("sessions",)
 
 _last_build = 0.0  # monotonic; a clock jump must not pin the views stale
 
 # ── Single-flight ─────────────────────────────────────────────────────────────
-# A rebuild is a full workspace walk plus a ``git log`` per project plus an
-# aggregate session telemetry query.
+# A rebuild is an aggregate query over every runtime's session telemetry.
 _flight_lock = threading.Lock()
 _in_flight: dict[str, "_Flight"] = {}
 
@@ -44,7 +41,7 @@ class _Flight:
 
     def __init__(self) -> None:
         self.done = threading.Event()
-        self.result: dict = {}
+        self.result: Optional[dict] = None
 
 
 def refresh_seconds() -> float:
@@ -58,12 +55,7 @@ def view_path(name: str) -> Path:
     """The file one view is written to, under ``~/.quirq/cache/``."""
     if name not in VIEWS:
         raise ValueError(f"unknown view {name!r}")
-    return workspace_runtime_dir() / _VIEW_FILENAMES.get(name, f"{name}.json")
-
-
-def graph_path() -> Path:
-    """``~/.quirq/cache/graph.json`` — the derived d3 graph."""
-    return view_path("space")
+    return workspace_runtime_dir() / f"{name}.json"
 
 
 # ── The T20 sweep of the abandoned workspace views ────────────────────────────
@@ -167,8 +159,8 @@ def sweep_abandoned(*, force: bool = False) -> list[str]:
 
 def scaffold() -> None:
     """
-    Create the three files if they are missing, so the directories always have
-    the shape the UI expects — even before the first build.
+    Create the file if it is missing, so the directory always has the shape
+    its readers expect, even before the first build.
     """
     workspace_runtime_dir().mkdir(parents=True, exist_ok=True)
     for name in VIEWS:
@@ -184,84 +176,46 @@ def _write(name: str, payload: dict) -> None:
 
 
 def build(name: str) -> Optional[dict]:
-    """Build one view and write its file. Returns the payload, or ``None``."""
-    return _build_all(only=name).get(name)
-
-
-def _build_all(only: Optional[str] = None) -> dict:
-    """Build the requested views, collapsing concurrent callers into one build."""
-    key = only or "*"
+    """Build one view and write its file. Returns the payload, or ``None``
+    when the build failed. Concurrent callers share one build."""
+    if name not in VIEWS:
+        raise ValueError(f"unknown view {name!r}")
     with _flight_lock:
-        flight = _in_flight.get(key)
-        if flight is not None:
-            leader = False
-        else:
-            flight = _Flight()
-            _in_flight[key] = flight
-            leader = True
+        flight = _in_flight.get(name)
+        leader = flight is None
+        if leader:
+            flight = _in_flight[name] = _Flight()
 
     if not leader:
         flight.done.wait()
         return flight.result
 
     try:
-        flight.result = _build_all_locked(only)
+        flight.result = _build_sessions()
         return flight.result
     finally:
         with _flight_lock:
-            _in_flight.pop(key, None)
+            _in_flight.pop(name, None)
         # Set last: a follower must not wake to a half-populated result.
         flight.done.set()
 
 
-def _build_all_locked(only: Optional[str] = None) -> dict:
+def _build_sessions() -> Optional[dict]:
     global _last_build
 
-    from services.cowork_agent.visualizer.categorized_graph import (
-        build_categorized_graph,
-    )
     from services.cowork_agent.visualizer.session_telemetry import (
         build_session_telemetry,
     )
-    from services.cowork_agent.visualizer.space_index import build_space_data
 
-    # ``_last_build`` is stamped AFTER the work, at the bottom, and only when
-    # something actually built.
-    out: dict = {}
-    space = None
-    # space is built whenever the dashboard is wanted: the projection is
-    # derived from it, and building it twice is the duplicate scan this
-    # module exists to remove.
-    if only in (None, "space", "dashboard"):
-        try:
-            space = build_space_data()
-            if only in (None, "space"):
-                _write("space", space)
-                out["space"] = space
-        except Exception:
-            logger.exception("workspace views: space build failed")
-
-    if only in (None, "dashboard"):
-        try:
-            dashboard = build_categorized_graph(source=space)
-            _write("dashboard", dashboard)
-            out["dashboard"] = dashboard
-        except Exception:
-            logger.exception("workspace views: dashboard build failed")
-
-    if only in (None, "sessions"):
-        try:
-            sessions = build_session_telemetry()
-            _write("sessions", sessions)
-            out["sessions"] = sessions
-        except Exception:
-            logger.exception("workspace views: sessions build failed")
-
-    # Partial progress counts.
-    if out:
-        _last_build = time.monotonic()
-
-    return out
+    try:
+        sessions = build_session_telemetry()
+        _write("sessions", sessions)
+    except Exception:
+        logger.exception("workspace views: sessions build failed")
+        return None
+    # Stamped after the work, and only when it built.
+    _last_build = time.monotonic()
+    return sessions
 
 
 def apply(*, force: bool = False) -> bool:
@@ -273,7 +227,7 @@ def apply(*, force: bool = False) -> bool:
     if not force and _last_build > 0.0 and (now - _last_build) < refresh_seconds():
         return False
     _last_build = now
-    _build_all()
+    build("sessions")
     return True
 
 

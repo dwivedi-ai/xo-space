@@ -158,19 +158,6 @@ ABOUT: dict[str, About] = {
         self_repair="Finishing onboarding again writes a fresh record.",
         next_step="Delete it, or leave it; only the date onboarding was first completed is lost.",
     ),
-    "settings/theme.json": About(
-        name="The Space theme setting", owner="the theme settings",
-        consequence="The theme can't be loaded or saved: both fail with an error, so it can't be fixed from the UI.",
-        self_repair="Nothing.",
-        next_step="Delete it; the default theme comes back and you can choose again.",
-    ),
-    "settings/branding.json": About(
-        name="The Space name and logo setting", owner="the branding settings",
-        consequence=("The Space's name and logo can't be loaded or saved: both fail with an error, so it can't be "
-                     "fixed from the UI."),
-        self_repair="Nothing.",
-        next_step="Delete it; the default name comes back, and the logo has to be uploaded again.",
-    ),
     "settings/time.json": About(
         name="The Space time zone setting", owner="the schedules",
         consequence=("Jobs an agent asks for without naming a time zone run in UTC. Jobs already made keep their "
@@ -287,16 +274,6 @@ ABOUT: dict[str, About] = {
         consequence="Only the liveness display is affected.",
         self_repair="The watcher writes it again on its next tick, within seconds.",
         next_step="Nothing is needed.",
-    ),
-    "cache/graph.json": About(
-        name="The workspace map", owner="the watcher",
-        consequence="The workspace map is rebuilt on request instead of served from this copy.",
-        self_repair="Rebuilt within 30 seconds.", next_step="Nothing is needed.",
-    ),
-    "cache/dashboard.json": About(
-        name="The dashboard view", owner="the watcher",
-        consequence="The dashboard is rebuilt on request instead of served from this copy.",
-        self_repair="Rebuilt within 30 seconds.", next_step="Nothing is needed.",
     ),
     "cache/sessions.json": About(
         name="The merged session telemetry", owner="the watcher",

@@ -45,15 +45,6 @@ class ApiKeyBody(BaseModel):
     api_key: str
 
 
-@router.get("/api/connectors/composio/backend")
-async def get_backend(request: Request) -> JSONResponse:
-    _guard_origin(request)
-    return JSONResponse({
-        "mode": "local" if byo_key.configured() else "inactive",
-        "key_source": byo_key.source(),
-    })
-
-
 @router.put("/api/connectors/composio/api-key")
 async def put_api_key(body: ApiKeyBody, request: Request) -> JSONResponse:
     _guard_origin(request)

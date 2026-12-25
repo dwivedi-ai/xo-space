@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from services.cowork_agent.acp import history as acp_history
-from services.cowork_agent.adapters.opencode import session_prompts, sessions, skill_roots, visualizer_source
+from services.cowork_agent.adapters.opencode import sessions, skill_roots, visualizer_source
 from services.cowork_agent.visualizer.ingest import events
 from services.cowork_agent.visualizer.ingest.jsonl_tail import OffsetStore
 from tests.fakes.opencode import db as fake
@@ -33,15 +33,6 @@ def test_sessions_resolve_and_read_the_db(home):
     assert [p["data"].get("text") for p in messages[0]["parts"]] == ["run it"]
     tool = next(p["data"] for p in messages[1]["parts"] if p["data"]["type"] == "tool")
     assert (tool["tool"], tool["state"]["status"], tool["state"]["output"]) == ("shell", "completed", "hi\n")
-
-
-def test_session_prompts_read_the_db(home):
-    fake.write_session(home, with_child=False)
-    found = session_prompts.collect_session_prompts(fake.ROOT)
-    assert found["source"] == {"id": "opencode", "label": "OpenCode"}
-    assert [(p["text"], p["responses"], p["tool_uses"]) for p in found["prompts"]] == [("run it", 1, 2)]
-    with pytest.raises(FileNotFoundError):
-        session_prompts.collect_session_prompts("ses_other")
 
 
 def test_skill_roots_follow_the_folders_opencode_loads(tmp_path, monkeypatch):

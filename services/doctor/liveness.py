@@ -42,11 +42,23 @@ def watcher_enabled() -> bool:
     return as_bool(os.getenv("QUIRQ_WATCHER_ENABLED"), default=True)
 
 
-def stale_after() -> float:
-    # Borrowed inside the function: a rename upstream must turn one check
-    # into an ERROR result, not stop the server importing the doctor router.
-    from services.cowork_agent.quirq_catalog import _stale_after_seconds  # the Quirq view's liveness rule, shared
+#: A heartbeat older than this many ticks (and than the floor) means "not ticking".
+_MISSED_TICKS_BEFORE_DEAD = 5.0
+_HEARTBEAT_STALE_FLOOR_S = 5.0
 
+
+def _stale_after_seconds(interval_seconds: object) -> float:
+    """Age past which a heartbeat means "not ticking"."""
+    try:
+        interval = float(interval_seconds)
+    except (TypeError, ValueError):
+        interval = 1.0
+    if interval <= 0:
+        interval = 1.0
+    return max(_HEARTBEAT_STALE_FLOOR_S, interval * _MISSED_TICKS_BEFORE_DEAD)
+
+
+def stale_after() -> float:
     return _stale_after_seconds(runtime_env.watcher_tick_interval_seconds())
 
 

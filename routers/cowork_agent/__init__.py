@@ -26,7 +26,6 @@ from .connectors.magicpath import router as magicpath_router
 from .connectors.composio_mcp_proxy import router as mcp_proxy_router
 from .misc import router as misc_router
 from .onboarding import router as onboarding_router
-from .quirq_state import router as quirq_state_router
 from .remote_control import router as remote_control_router
 from .doctor import router as doctor_router
 from .runtime_config import router as runtime_config_router
@@ -77,7 +76,6 @@ all_routers: list[APIRouter] = [
     skills_router,
     misc_router,
     onboarding_router,
-    quirq_state_router,
     doctor_router,
     runtime_config_router,
     gdrive_router,

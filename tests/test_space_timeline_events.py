@@ -3,8 +3,7 @@
 Todos, workitems and claims are written through the HTTP API, so their stores,
 not the watcher, emit their events. Each line lands in the project's timeline
 and, tagged with the project's folder name, in the Space timeline
-(``~/.quirq/projects/timeline.jsonl``), which the Inbox's timeline feeder and
-``GET /api/xo-projects/timeline`` read.
+(``~/.quirq/projects/timeline.jsonl``), which the Inbox's timeline feeder reads.
 """
 
 from __future__ import annotations

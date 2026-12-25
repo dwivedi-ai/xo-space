@@ -251,8 +251,8 @@ class Watcher:
                 logger.exception("activity sink failed for %s", pid)
 
         # 6. Workspace tier — re-aggregated every tick. All of these are
-        # cheap (small JSON, one iterdir) except ws_views, which walks every
-        # mapped file in the workspace and therefore throttles itself to
+        # cheap (small JSON, one iterdir) except ws_views, which queries every
+        # runtime's session telemetry and therefore throttles itself to
         # XO_VIEWS_REFRESH_S. Timeline is append-only, handled in step 4.
         try:
             projects_json.apply(project_ids)
