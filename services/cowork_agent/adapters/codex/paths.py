@@ -45,8 +45,7 @@ def codex_home() -> Path:
       3. ``~/.codex`` — hardcoded fallback for importers before the registry warms.
 
     The env read is identical to
-    ``providers_status_lib.codex_oauth_connected`` (providers_status_lib.py:105-108)
-    so the auth.json probe and the rollout reader never disagree on the root.
+    ``lifecycle.login.codex_home`` so the auth.json probe and the rollout reader never disagree on the root.
     """
     env = (os.getenv("CODEX_HOME", "") or "").strip()
     if env:
