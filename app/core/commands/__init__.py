@@ -97,15 +97,11 @@ from app.core.commands.command_log import (
 )
 from app.core.commands.processes import (
     boot_time,
-    _open_members,
-    _pidfd_exited,
     process_parent,
     process_start_ticks,
     reap_orphan,
     _session_members,
     signal_and_wait,
-    _stat_fields,
-    _stat_int,
 )
 from app.core.commands.results import CommandResult, _text  # noqa: F401
 from app.core.commands.running import (

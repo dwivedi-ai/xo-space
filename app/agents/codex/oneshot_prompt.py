@@ -19,10 +19,10 @@ import asyncio
 import json
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from app.agents.codex.runtime.env import codex_home, session_env
 from app.agents.codex.runtime.core import find_binary
+from app.agents.shared.cli_process import run_with_input
 from app.agents.shared.contract import (
     Launcher,
     OneshotRequest,
@@ -78,7 +78,7 @@ class CodexOneshot:
                 raise RuntimeFailure("cli_missing", f"the codex CLI can't be started ({binary}: "
                                                     f"{exc.strerror or exc})") from exc
             try:
-                code, lines = await asyncio.wait_for(_run(handle, req.prompt), req.timeout_s)
+                code, lines = await asyncio.wait_for(run_with_input(handle, req.prompt), req.timeout_s)
             except asyncio.TimeoutError as exc:
                 raise RuntimeFailure("timeout", f"codex didn't answer within {req.timeout_s:g} s",
                                      retryable=True) from exc
@@ -87,13 +87,6 @@ class CodexOneshot:
             finally:
                 await handle.terminate(KILL_GRACE_S)
         return result(code, lines, structured=req.output_schema is not None)
-
-
-async def _run(handle: Any, prompt: str) -> tuple[int, list[bytes]]:
-    await handle.write(prompt.encode("utf-8"))
-    await handle.close_stdin()
-    lines = [line async for line in handle.lines()]
-    return await handle.wait(), lines
 
 
 def result(code: int, lines: list[bytes], *, structured: bool) -> OneshotResult:

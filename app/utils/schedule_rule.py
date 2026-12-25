@@ -151,11 +151,12 @@ def interval(seconds: int) -> str:
     """"2 hours", "30 minutes", "day", "90 seconds": the largest unit that divides it."""
     for size, unit in ((604800, "week"), (86400, "day"), (3600, "hour"), (60, "minute")):
         if seconds % size == 0:
-            return _count(seconds // size, unit)
-    return _count(seconds, "second")
+            return count_of(seconds // size, unit)
+    return count_of(seconds, "second")
 
 
-def _count(n: int, unit: str) -> str:
+def count_of(n: int, unit: str) -> str:
+    """``day`` for one, ``3 days`` for more: what follows "every"."""
     return unit if n == 1 else f"{n} {unit}s"
 
 

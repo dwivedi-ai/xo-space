@@ -7,7 +7,7 @@ This module reads that block and writes the entry. There is no per-agent Python:
 adding an agent is adding a block.
 
 The manifest loader ignores keys it does not know and keeps the whole document on
-``AgentManifest.raw`` (``registry/agent_registry.py``), which is the same seam the
+``AgentManifest.raw`` (``app/agents/shared/registry/manifests.py``), which is the same seam the
 ``providers`` and ``channels`` recipes already use — so no registry change was
 needed to introduce this one.
 
@@ -346,7 +346,7 @@ def _parse_structured(fmt: str, text: str) -> dict:
 
 def _dump_structured(fmt: str, doc: dict) -> str:
     if fmt == "json":
-        # ensure_ascii=False, matching storage/atomic_write.write_json_atomic.
+        # ensure_ascii=False, matching app/core/storage/atomic_write.py.
         # These configs are the agent's own and full of prose: escaping every em
         # dash would rewrite thousands of untouched lines on each token refresh,
         # burying the one line that actually changed.

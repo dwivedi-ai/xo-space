@@ -16,15 +16,9 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.claude_code.models_status import ClaudeCodeStatusError
+from app.agents.shared.cli_status import no_channels_view
 
-_EMPTY_VIEW: dict[str, Any] = {"channels": []}
-
-
-def build_status_view(_: Any = None) -> dict[str, Any]:
-    """Return the empty channels envelope. Argument ignored; provided so the
-    signature matches the other adapters' `build_status_view(parsed_payload)`
-    contract."""
-    return dict(_EMPTY_VIEW)
+build_status_view = no_channels_view
 
 
 async def get_channels_status(timeout: float | None = None) -> dict[str, Any]:

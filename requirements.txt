@@ -17,14 +17,13 @@ python-dotenv>=1.0.0
 
 # HTTP Client (for external API calls)
 httpx>=0.26.0
-requests>=2.31.0
 
 # Async support
 anyio>=4.2.0
 
 # WebSocket client — the codex adapter reads remote-control status from the
 # codex app-server daemon's Unix-socket WebSocket
-# (adapters/codex/app_server_rpc.py, lazily imported). Already installed via
+# (app/agents/codex/app_server_rpc.py, lazily imported). Already installed via
 # uvicorn[standard]; declared because we import it directly. The floor is the
 # release that added websockets.asyncio.client.unix_connect.
 websockets>=13.0
@@ -40,17 +39,17 @@ python-multipart>=0.0.20
 Pillow>=11.3.0
 
 # YAML — hermes keeps its config in ~/.hermes/config.yaml, so the hermes
-# adapter (adapters/hermes/routes.py, top-level import), the config editor
+# adapter (app/agents/hermes/routes.py, top-level import), the config editor
 # (app/routers/agents/config.py) and the Composio MCP writer
-# (connectors/composio/mcp.py) all need it. It was undeclared and only ever
+# (app/integrations/composio/mcp.py) all need it. It was undeclared and only ever
 # present transitively; with a clean install AGENT_NAME=hermes did not boot at
 # all (ModuleNotFoundError: yaml). Floor at the 6.x line — the repo only calls
 # safe_load/safe_dump, so nothing here needs the 5.x FullLoader path the
 # CVE-2020-14343 advisory covers.
 PyYAML>=6.0
 
-# Model Context Protocol — local MCP server exposes composio meta-tools to
-# OpenClaw / Hermes / Claude Code so gateways don't load every action upfront.
+# Model Context Protocol SDK — the Codex plugin's own MCP server
+# (plugins/codex/mcp/server.py) and the tests use it; app/ doesn't.
 #
 # SECURITY: the >=1.2 range this originally shipped with was withdrawn in #77;
 # it admitted six advisories, the last of which (GHSA-vj7q-gjh5-988w, WebSocket
@@ -59,7 +58,7 @@ PyYAML>=6.0
 mcp>=1.28.1
 
 # Composio SDK — the connectors feature (bring-your-own-key) talks to Composio
-# directly with the user's own key (connectors/composio/client.py). Imported
+# directly with the user's own key (app/integrations/composio/client.py). Imported
 # lazily, so a missing install only affects the Composio routes, not boot. Pin to
 # the 0.18.x line: the 0.7.x range carries GHSA-3mwv-j45g-vp3w — do NOT install
 # it. Pulls in composio-client, openai, pysher, jiter and a few small transitive

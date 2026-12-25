@@ -1,4 +1,4 @@
-"""The visualizer watcher: materialises portable project metadata from the active runtime's native
+"""The activity watcher: materialises portable project metadata from the active runtime's native
 session store. Without it the endpoints keep serving whatever is already on disk.
 """
 

@@ -585,7 +585,7 @@ def layout_moves(ctx: Context) -> list[Finding]:
 
 
 def legacy_pending(ctx: Context) -> list[Finding]:
-    """Pre-T19 runtime files still inside a project's .xo/ (visualizer/migrate.py)."""
+    """Pre-T19 runtime files still inside a project's .xo/ (app/services/activity/migrate.py)."""
     from app.services.activity.migrate import _pending_sources  # pure: exists() and glob() only
 
     out: list[Finding] = []

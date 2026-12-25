@@ -27,6 +27,7 @@ from typing import Literal, Mapping
 
 from app.agents.codex.lifecycle.login import AUTH_VARS, account_fingerprint, api_key_login, identity, logged_in
 from app.agents.shared.contract import PaidUsage, RuntimeFailure, UsageSnapshot, UsageWindow
+from app.agents.shared.usage.windows import reset_time
 
 #: The account's own limit (``RateLimitSnapshot.limitId``); a snapshot of
 #: another limit (one model's own) never closes the account's pool.
@@ -169,7 +170,7 @@ class UsageGuard:
     def check(self) -> None:
         now = datetime.now(timezone.utc)
         for name, w in self._windows.items():
-            reset = _parse(w.resets_at)
+            reset = reset_time(w.resets_at)
             if w.status == "limited" and reset is not None and reset > now:
                 raise RuntimeFailure("rate_limited", f"codex's {name} limit is reached until {w.resets_at}",
                                      retryable=True, retry_at=reset)
@@ -180,15 +181,6 @@ class UsageGuard:
                           for name, w in sorted(self._windows.items())),
             plan=self._plan, overage=any(w.overage for w in self._windows.values()), updated_at=self._updated_at,
             paid=self._paid)
-
-
-def _parse(stamp: str | None) -> datetime | None:
-    if not stamp:
-        return None
-    try:
-        return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    except ValueError:
-        return None
 
 
 def _now() -> str:

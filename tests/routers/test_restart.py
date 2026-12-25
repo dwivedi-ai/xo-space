@@ -1,7 +1,6 @@
 """Restart modes, HTTP controls and the native runner surviving its parent."""
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import shlex

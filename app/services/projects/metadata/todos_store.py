@@ -32,7 +32,7 @@ PROJECT_SESSION = "_project"          # default session_id when caller doesn't p
 TODOS_SCHEMA = 2
 
 #: Value written into the document's ``$schema`` key. It is the schema's own
-#: ``$id`` (visualizer/schema/todos.schema.json), NOT a filesystem path.
+#: ``$id`` (app/core/storage/schema/todos.schema.json), NOT a filesystem path.
 _SCHEMA_REF = "xo/todos.schema.json"
 
 # The status vocabulary lives in one place — todo_status.py.

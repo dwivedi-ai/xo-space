@@ -1,4 +1,4 @@
-"""Codex (OpenAI Codex CLI) visualizer source — tails the date-nested
+"""Codex (OpenAI Codex CLI) activity source — tails the date-nested
 rollout files ``~/.codex/sessions/YYYY/MM/DD/rollout-<ISO>-<uuid>.jsonl``
 and emits normalised activity events.
 
@@ -66,7 +66,7 @@ def _uuid_from_rollout(path: Path) -> Optional[str]:
 
 
 class Source:
-    """Visualizer source for the codex backend.
+    """Activity source for the codex backend.
 
     The watcher discovers this Source through the activity_source capability.
     """

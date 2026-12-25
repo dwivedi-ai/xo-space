@@ -178,15 +178,17 @@ class ModelInfoTests(unittest.TestCase):
         self.assertEqual(c.CONTRACT_VERSION, "1.5")
 
 
+#: Every event type by the name its ``type`` carries once serialised.
+EVENT_TYPES = {cls.__name__: cls for cls in _contract_dataclasses() if issubclass(cls, c.Event)}
+
+
 class EventTests(unittest.TestCase):
-    def test_every_event_is_named_and_marked(self) -> None:
-        subclasses = {cls for cls in _contract_dataclasses() if issubclass(cls, c.Event)}
-        self.assertEqual(set(c.EVENT_TYPES.values()), subclasses)
-        self.assertEqual({n for n, cls in c.EVENT_TYPES.items() if not cls.durable}, EPHEMERAL)
+    def test_every_event_is_marked(self) -> None:
+        self.assertEqual({n for n, cls in EVENT_TYPES.items() if not cls.durable}, EPHEMERAL)
 
     def test_every_event_carries_the_envelope(self) -> None:
         envelope = {"session", "native_id", "turn_id", "run", "ts", "seq", "raw"}
-        for name, cls in c.EVENT_TYPES.items():
+        for name, cls in EVENT_TYPES.items():
             with self.subTest(name):
                 self.assertLessEqual(envelope, {f.name for f in dataclasses.fields(cls)})
 
@@ -194,7 +196,7 @@ class EventTests(unittest.TestCase):
         ev = c.ToolFinished(**ENVELOPE, call_id="k", status="denied", summary="no")
         wire = json.dumps({"type": type(ev).__name__, **dataclasses.asdict(ev)})
         data = json.loads(wire)
-        self.assertEqual(c.EVENT_TYPES[data.pop("type")](**data), ev)
+        self.assertEqual(EVENT_TYPES[data.pop("type")](**data), ev)
 
 
 class SupportTests(unittest.TestCase):

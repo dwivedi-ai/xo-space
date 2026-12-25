@@ -3,7 +3,7 @@
 Design: docs/superpowers/specs/2026-09-11-command-scheduler-design.md.
 
 An agent registers a command plus an interval and goes away. Something
-long-lived (the visualizer watcher, once per tick) calls :func:`tick`, which
+long-lived (the activity watcher, once per tick) calls :func:`tick`, which
 launches whatever is due through ``app.core.commands`` and harvests whatever
 finished. The tick is synchronous, thread-safe and idempotent: state is
 written to disk *before* a job is launched, so calling ``tick`` twice with
@@ -21,54 +21,37 @@ and, under ``<quirq state>/logs/scheduler/`` with the other logs:
                      only happens to the shared commands.log)
 
 Two files, two owners: a re-registration cannot clobber a ``next_run`` and a
-tick cannot clobber a definition. The scheduler never imports the watcher
-and never imports the visualizer package; it only takes a timestamp.
+tick cannot clobber a definition. The scheduler never imports the
+activity watcher; it only takes a timestamp.
 
 Two kinds of job (``kind``, absent meaning ``command``, so a command job's
 definition and view are exactly what they were before agent jobs). A
 ``command`` runs its ``CommandSpec`` through the executor. An ``agent`` job
 (storm design ch 10 §4.5, ch 12 §9) holds a project chat, a prompt and
-optionally the agent, model and effort its runs use; each fire opens a
-thread in that chat. ``app/utils/`` must not import ``services/``, so storm
-registers how a fire is run (``set_agent_runner``) at its boot. The runner
-hands the fire to storm's event loop and returns a future at once: the tick
-never waits for a thread to open. The fire's time is recorded in
-``state.json`` before it is handed over, and storm opens at most one thread
-per ``(job, fire time)``, so a duplicate tick, a manual run in the same
-second and a restart that hands the same fire over again open one thread.
-
-What applies to agent runs: single-flight, while a fire is being opened (a
-run's job is to open its thread; the thread then works on its own, so two
-runs' threads may work at once). Not the concurrency cap, which counts
-command processes: an agent run holds no executor slot, and storm's engine
-admits the thread's process. Until storm has registered its runner (it boots
-after the watcher's first tick), a due agent job waits, like a job held by
-the cap, and a manual run is refused (``AgentJobsUnavailable``).
-
-Storm now runs agent jobs from its own timers and registers no runner: at
-each start it copies the agent jobs found here into them and turns them off
-here (``hand_over_agent_job``), so their definitions and history stay.
+optionally the agent, model and effort its runs use, and never runs from
+here: storm runs agent jobs from its own timers. At each start it copies the
+ones it finds here into them and turns them off here
+(``hand_over_agent_job``), so their definitions and history stay. Until it
+has, a due agent job waits, like a job held by the cap, and a manual run is
+refused (``AgentJobsUnavailable``). A ``fire`` in an agent job's state is a
+run an earlier version had begun: storm finishes it when it copies the job.
 ``validate_definition`` and ``first_slot`` still give an agent job's shape
 and grid.
 
-This is the scheduling half of the command utility (the executor is the rest
-of the package). Its times, its files and the check of a definition are in the
-``scheduler_*.py`` files beside it. ``app/utils/`` sits below ``services/`` and must not import
-it; the two environment facts it shares with the services layer — the Quirq
-state root and the watcher's tick interval — come from ``app/core/environment.py``,
-which is also what ``app/core/storage/paths.py`` and the watcher use. One definition each.
+The executor is ``app/core/commands/``. The times, the files and the check of a
+definition are in ``clock.py``, ``files.py`` and ``definitions.py`` beside this
+file. The state root and the watcher's tick interval come from
+``app/core/environment.py``, which the watcher uses too. One definition each.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import os
 import threading
-from concurrent.futures import Future
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from typing import Any, Callable, Mapping, Optional
+from datetime import datetime
+from typing import Any, Mapping, Optional
 
 from app.core.commands import CommandResult, CommandSpec, run_spec_sync
 from app.services.schedules import files as scheduler_files
@@ -123,10 +106,6 @@ from app.services.schedules.definitions import (
 )
 from app.services.schedules.files import (
     RUN_EVENT_TYPE,
-    SCHEMA,
-    _chmod_private,
-    _empty_doc,
-    _run_line,
     shape_problem,
 )
 from app.services.schedules.clock import _STAMP  # noqa: F401
@@ -138,15 +117,10 @@ pass_on(__name__, {
     scheduler_times: ("now_utc",),
 })
 
-logger = logging.getLogger(__name__)
 ENV_ENABLED = "XO_SCHEDULER_ENABLED"
 ENV_MAX_CONCURRENT = "XO_SCHEDULER_MAX_CONCURRENT"
 DEFAULT_MAX_CONCURRENT = 4
 OUTPUT_TAIL_CHARS = 2000
-#: What an agent run's record keeps of the runner's outcome.
-_OUTCOME_KEYS = ("chat_id", "thread_ts", "already", "code", "reason")
-#: The statuses an agent run's record takes from the runner's outcome as they are; any other is ``failed``.
-_AGENT_STATUSES = ("ok", "skipped")
 
 
 # ── Configuration (read at call time, like the GitHub poller's switches) ─────
@@ -186,45 +160,19 @@ class _Run:
     result: Optional[CommandResult] = None
     finished_at: Optional[datetime] = None
     history_written: bool = False
-    future: Optional[Future] = None          # an agent run: its fire being opened by storm
-    fire_at: Optional[str] = None
 
     def ended(self) -> bool:
-        if self.future is not None:
-            return self.future.done()
         return self.thread is not None and not self.thread.is_alive()
 
 
-#: How an agent job's fire is run: given the job, the fire's time and its
-#: trigger, it hands the fire to storm and returns a future of the outcome
-#: (``{"status": "ok", "chat_id", "thread_ts", "already"?}``,
-#: ``{"status": "skipped", "reason"}`` while the job's previous run is still
-#: working, or ``{"status": "failed", "code", "reason"}``) without waiting for it.
-AgentRunner = Callable[[Mapping[str, Any], str, str], Future]
-
 _lock = threading.Lock()
 _running: dict[str, _Run] = {}
-_agent_runner: Optional[AgentRunner] = None
 
 
 def reset_state() -> None:
-    """Forget in-memory runs and the agent runner. For tests."""
-    global _agent_runner
+    """Forget in-memory runs. For tests."""
     with _lock:
         _running.clear()
-        _agent_runner = None
-
-
-def set_agent_runner(runner: AgentRunner) -> None:
-    """Storm's boot: how this server runs agent jobs from now on."""
-    global _agent_runner
-    with _lock:
-        _agent_runner = runner
-
-
-def _commands_running() -> int:
-    """The executor slots in use: what the concurrency cap counts."""
-    return sum(1 for run in _running.values() if run.future is None)
 
 
 def _view(job: Mapping[str, Any], entry: Optional[Mapping[str, Any]]) -> dict:
@@ -340,25 +288,6 @@ def _dropped_keys(old: Mapping[str, Any], definition: Mapping[str, Any]) -> set[
     return dropped
 
 
-def disable_job(job_id: str, *, by: Mapping[str, Any], now: Optional[datetime] = None,
-                chat: Optional[str] = None) -> dict:
-    """Disable the job at once, recording who did it (``disabled_by``).
-    Already disabled: unchanged, the first record kept. With ``chat``, only
-    an agent job still in that chat (a caller that reaches only one chat's
-    jobs checked it earlier): one moved since is unknown to that caller."""
-    now = _resolve_now(now)
-    with _lock:
-        jobs = _read_doc(scheduler_files.jobs_file())
-        job = jobs["jobs"].get(job_id)
-        if job is None or (chat is not None and job.get("chat") != chat):
-            raise UnknownJobError(job_id)
-        if job.get("enabled", True):
-            job = {**job, "enabled": False, "disabled_by": {**by, "at": stamp(now)}, "updated_at": stamp(now)}
-            jobs["jobs"][job_id] = job
-            _write_doc(scheduler_files.jobs_file(), jobs)
-        return _view(job, _harvest_for_read()["jobs"].get(job_id))
-
-
 def hand_over_agent_job(job_id: str, *, by: Mapping[str, Any], now: Optional[datetime] = None) -> dict:
     """An agent job storm has moved to its own timers (where it runs from
     now on): turned off here, recording who (``by``, unless it was off
@@ -455,22 +384,6 @@ def _launch(job: Mapping[str, Any], trigger: str, now: datetime) -> None:
         raise SchedulerError(f"{job_id} could not start its command thread: {exc}") from exc
 
 
-def _dispatch(job: Mapping[str, Any], fire: Mapping[str, str], now: datetime) -> None:
-    """Hand an agent job's fire to storm. Lock held; state.json already holds
-    the fire (``entry["fire"]``), so a restart hands it over again."""
-    job_id = str(job["id"])
-    runner = _agent_runner
-    if runner is None:
-        raise AgentJobsUnavailable("agent jobs run on storm, which isn't running in this server yet; try again once "
-                                   "it has started")
-    run = _Run(job_id=job_id, trigger=fire["trigger"], started_at=now, fire_at=fire["at"])
-    try:
-        run.future = runner(dict(job), fire["at"], fire["trigger"])
-    except Exception as exc:  # noqa: BLE001 - the loop is gone (the server is stopping)
-        raise SchedulerError(f"{job_id} could not hand its run to storm: {exc}") from exc
-    _running[job_id] = run
-
-
 def _status_of(result: CommandResult) -> str:
     if result.ok:
         return "ok"
@@ -484,8 +397,6 @@ def _status_of(result: CommandResult) -> str:
 
 
 def _record(run: _Run) -> dict:
-    if run.future is not None:
-        return _agent_record(run)
     result = run.result or CommandResult(argv=[], returncode=-1, output="[no result]",
                                          duration_seconds=0.0, exception="no result")
     return {
@@ -499,35 +410,11 @@ def _record(run: _Run) -> dict:
     }
 
 
-def _agent_record(run: _Run) -> dict:
-    """An agent run's history line: the thread its fire opened, or why it
-    couldn't."""
-    try:
-        outcome = run.future.result()
-    except Exception as exc:  # noqa: BLE001 - storm's runner answers with an outcome; anything else is a bug there
-        outcome = {"status": "failed", "code": "error", "reason": f"the run raised {type(exc).__name__}"}
-    if not isinstance(outcome, Mapping):
-        outcome = {"status": "failed", "code": "error", "reason": "the run gave no outcome"}
-    return {
-        "started_at": stamp(run.started_at), "finished_at": stamp(scheduler_times.now_utc()), "trigger": run.trigger,
-        "fire_at": run.fire_at, "status": outcome["status"] if outcome.get("status") in _AGENT_STATUSES else "failed",
-        **{k: outcome[k] for k in _OUTCOME_KEYS if outcome.get(k) is not None},
-    }
-
-
 def _harvest(state: dict) -> list[str]:
-    """Record every run that has ended. Lock held. An agent run cancelled
-    before its thread opened (the server stopped) records nothing: its fire
-    stays in state.json and is handed over again. A server that stops between
-    a fire's history line and clearing it from state.json hands it over again
-    too: storm finds the thread it opened, and the fire gets a second line
-    saying so (``already``), never a second thread."""
+    """Record every run that has ended. Lock held."""
     finished: list[str] = []
     for job_id, run in list(_running.items()):
         if not run.ended():
-            continue
-        if run.future is not None and run.future.cancelled():
-            del _running[job_id]
             continue
         record = _record(run)
         if not run.history_written:
@@ -538,7 +425,6 @@ def _harvest(state: dict) -> list[str]:
             entry["last_run"] = record["started_at"]
             entry["last_result"] = record
             entry["running_since"] = None
-            entry.pop("fire", None)
             # Release the result only after both durable copies exist. If
             # state replacement fails, retry it on the next read/tick without
             # appending the same history row again.
@@ -554,7 +440,7 @@ def _sweep(state: dict, now: datetime) -> list[str]:
     every tick, so it needs no startup hook. Lock held."""
     lost: list[str] = []
     for job_id, entry in state["jobs"].items():
-        # An agent fire in flight is not lost: the tick hands it over again.
+        # A fire an earlier version had begun is not lost: storm finishes it when it copies the job.
         if entry.get("running_since") and job_id not in _running and not entry.get("fire"):
             record = {
                 "started_at": entry["running_since"], "finished_at": stamp(now),
@@ -618,8 +504,9 @@ def _consider(job: Mapping[str, Any], state: dict, now: datetime, report: TickRe
     exists, and returns False). Lock held."""
     job_id = str(job["id"])
     agent = is_agent(job)
-    if agent and job_id not in _running and (state["jobs"].get(job_id) or {}).get("fire"):
-        return _hand_over_again(job, state, now, report)
+    if agent and (state["jobs"].get(job_id) or {}).get("fire"):
+        report.deferred.append(job_id)
+        return False
     once = job.get("every_seconds") is None
     if not job.get("enabled", True) or (once and not job.get("first_run_at")):
         return False  # disabled, or manual only
@@ -639,7 +526,6 @@ def _consider(job: Mapping[str, Any], state: dict, now: datetime, report: TickRe
         return False
     if once:
         following = None
-        fire_at = next_run
         if job_id in _running or _held(agent):
             # A one-time run is never skipped, only delayed: next_run stays
             # due until a runner is free.
@@ -662,24 +548,13 @@ def _consider(job: Mapping[str, Any], state: dict, now: datetime, report: TickRe
             report.deferred.append(job_id)  # next_run untouched: still due next tick
             return False
         following = advance(next_run, every, now)
-        # Missed slots collapse into one run: the latest slot that is due.
-        fire_at = following - timedelta(seconds=every)
     entry["running_since"] = stamp(now)
     entry["next_run"] = stamp(following) if following is not None else None
-    if agent:
-        entry["fire"] = {"at": stamp(fire_at), "trigger": "schedule"}
     _write_doc(state_file(), state)  # on disk BEFORE the process exists (idempotency)
     try:
-        if agent:
-            _dispatch(job, entry["fire"], now)
-        else:
-            _launch(job, "schedule", now)
+        _launch(job, "schedule", now)
     except Exception as exc:  # noqa: BLE001 — a hand-edited definition the executor refuses
         report.errors.append(f"{job_id}: {exc}")
-        if agent:
-            # Storm's loop refused it (the server is stopping): the fire stays
-            # in state.json and is handed over again, never lost.
-            return False
         entry["running_since"] = None
         return True
     report.started.append(job_id)
@@ -700,28 +575,8 @@ def _consider(job: Mapping[str, Any], state: dict, now: datetime, report: TickRe
 
 def _held(agent: bool) -> bool:
     """Whether a due job of this kind waits: a command for a free executor
-    slot, an agent job for storm's runner."""
-    return _agent_runner is None if agent else _commands_running() >= max_concurrent()
-
-
-def _hand_over_again(job: Mapping[str, Any], state: dict, now: datetime, report: TickReport) -> bool:
-    """A fire state.json holds but no run here is opening: the server stopped
-    before it was harvested. Storm opens one thread per fire, so handing it
-    over again opens it if it never was and finds it if it was. A fire is
-    honoured even if its job was disabled since: it was due before that."""
-    job_id = str(job["id"])
-    entry = state["jobs"][job_id]
-    if _agent_runner is None:
-        report.deferred.append(job_id)
-        return False
-    _write_doc(state_file(), state)  # like any launch: what changed earlier this tick goes to disk with it
-    try:
-        _dispatch(job, entry["fire"], now)
-    except SchedulerError as exc:
-        report.errors.append(f"{job_id}: {exc}")
-        return False
-    report.started.append(job_id)
-    return False
+    slot, an agent job for storm, which copies it to its own timers."""
+    return agent or len(_running) >= max_concurrent()
 
 
 def tick(now: Optional[datetime] = None) -> TickReport:
@@ -772,35 +627,28 @@ def run_now(job_id: str, *, now: Optional[datetime] = None) -> dict:
     """Start the job immediately (``trigger: manual``). Ignores ``enabled`` —
     a manual run is how an agent tests a job before trusting it — and
     does not touch ``next_run``. Single-flight and the shared concurrency cap
-    apply to manual runs too (the cap to commands only: see the module's
-    docstring). An agent job's manual fire is this second."""
+    apply to manual runs too. An agent job never runs from here: see the
+    module's docstring."""
     now = _resolve_now(now)
     with _lock:
         job = _read_doc(scheduler_files.jobs_file())["jobs"].get(job_id)
         if job is None:
             raise UnknownJobError(job_id)
         state = _harvest_for_read()
-        agent = is_agent(job)
-        if agent and _agent_runner is None:
+        if is_agent(job):
             raise AgentJobsUnavailable("agent jobs run on storm, which isn't running in this server yet; try again "
                                        "once it has started")
-        if job_id in _running or (agent and (state["jobs"].get(job_id) or {}).get("fire")):
+        if job_id in _running:
             raise JobRunningError(f"{job_id} already has a run in progress")
-        if not agent and _commands_running() >= max_concurrent():
+        if len(_running) >= max_concurrent():
             raise ConcurrencyLimitError(f"command concurrency limit ({max_concurrent()}) reached; try again when a run finishes")
         entry = state["jobs"].setdefault(job_id, _initial_state(job, now))
         entry["running_since"] = stamp(now)
-        if agent:
-            entry["fire"] = {"at": stamp(now), "trigger": "manual"}
         _write_doc(state_file(), state)
         try:
-            if agent:
-                _dispatch(job, entry["fire"], now)
-            else:
-                _launch(job, "manual", now)
+            _launch(job, "manual", now)
         except Exception:
             entry["running_since"] = None
-            entry.pop("fire", None)
             _write_doc(state_file(), state)
             raise
         return _view(job, entry)

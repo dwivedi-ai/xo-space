@@ -178,12 +178,11 @@ class RecordTests(_Store):
         for text in ("Started.", "Half way.", "Half way.", "Done, pushed to main."):
             task = await self.write(lambda w, text=text: tasks.report(w, task, text=text, actor=THREAD))
         self.assertEqual(task.last_report, "Done, pushed to main.")
-        kept = await self.store.read(lambda c: tasks.reports(c, task.id, limit=10))
-        self.assertEqual([(r.text, r.by) for r in kept],
+        kept = await self.store.read(lambda c: c.execute(
+            "SELECT text, by FROM task_reports WHERE task_id = ? ORDER BY seq DESC", (task.id,)).fetchall())
+        self.assertEqual(kept,
                          [("Done, pushed to main.", THREAD), ("Half way.", THREAD), ("Started.", THREAD)],
                          "newest first; a report the same as the one before isn't kept twice")
-        older = await self.store.read(lambda c: tasks.reports(c, task.id, limit=10, before=kept[0].seq))
-        self.assertEqual([r.text for r in older], ["Half way.", "Started."])
         self.assertEqual(await self.store.read(ledger.verify), [])
         for tamper in ("UPDATE task_reports SET text = 'x'", "DELETE FROM task_reports"):
             with self.subTest(tamper), self.assertRaises(Exception):

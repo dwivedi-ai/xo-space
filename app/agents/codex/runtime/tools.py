@@ -17,7 +17,6 @@ host.
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import os
@@ -26,19 +25,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+from app.agents.shared import own_edits
 from app.agents.shared.contract import ToolKind
-from app.agents.shared.registry.manifests import all_agents
 
 SUMMARY_MAX = 200
 #: The files in a checkout that make codex run code on its own (its project
 #: config: settings, hooks, exec policies); the integrity check watches them
 #: (storm ch 16 §2.1) and the runtime never accepts an edit to them itself.
 PROJECT_CONFIG_PATHS = (".codex/**",)
-#: Paths in a session's folder no edit is accepted for without the host: XO's
-#: own state and git's (a hook there runs code); every agent's project config
-#: is added from the agent manifests (``protected_paths``), as core's policy
-#: does: a codex thread that writes claude's hooks would arm claude.
-CORE_PROTECTED = (".xo/**", ".git/**")
 #: The shells codex wraps a command in (``/bin/bash -lc '<command>'``).
 SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 
@@ -282,52 +276,9 @@ def describe_item(item: dict[str, Any]) -> Call | None:
 # ── a thread's own edits ─────────────────────────────────────────────────
 
 
-def _real(path: str, cwd: str) -> str:
-    return os.path.realpath(path if os.path.isabs(path) else os.path.join(cwd, path))
-
-
-def protected_paths() -> tuple[str, ...]:
-    """XO's and git's, and every installed agent's project config as its
-    manifest declares it (``project_config_paths``), codex's own included."""
-    declared = {glob for manifest in all_agents() for glob in manifest.project_config_paths}
-    return tuple(sorted({*CORE_PROTECTED, *PROJECT_CONFIG_PATHS, *declared}))
-
-
-def protected(path: str, cwd: str) -> str | None:
-    """The protected pattern ``path`` falls under, inside ``cwd``; None for
-    an ordinary file. Matched on the path as given and as it resolves, so a
-    link can't hide one. Blocking (resolves links)."""
-    root = os.path.realpath(cwd)
-    patterns = protected_paths()
-    for form in (os.path.normpath(path if os.path.isabs(path) else os.path.join(cwd, path)), _real(path, cwd)):
-        for base in {os.path.normpath(cwd), root}:
-            try:
-                rel = os.path.relpath(form, base)
-            except ValueError:
-                continue
-            if rel == os.curdir or rel.startswith(os.pardir):
-                continue
-            if os.path.basename(rel) == "config.worktree":
-                return "config.worktree"
-            for pattern in patterns:
-                folder = pattern[:-3] if pattern.endswith("/**") else pattern
-                if rel == folder or rel.startswith(folder + os.sep) or fnmatch.fnmatchcase(rel, pattern):
-                    return pattern
-    return None
-
-
-def inside(path: str, cwd: str) -> bool:
-    """Whether ``path`` resolves into ``cwd`` (links followed). Blocking."""
-    root = os.path.realpath(cwd)
-    real = _real(path, cwd)
-    return real == root or real.startswith(root.rstrip(os.sep) + os.sep)
-
-
 def own_edit(paths: Iterable[str], cwd: str) -> bool:
-    """A file change the runtime accepts itself in ``accept_edits``: every
-    path in it inside the session's folder, none protected. Blocking."""
-    paths = list(paths)
-    return bool(paths) and all(inside(p, cwd) and protected(p, cwd) is None for p in paths)
+    """A file change the runtime accepts itself in ``accept_edits``. Blocking."""
+    return own_edits.own_edit(paths, cwd, PROJECT_CONFIG_PATHS)
 
 
 #: codex's own parse of a command's parts that only read (``commandActions``).
@@ -354,7 +305,7 @@ def skill_read(actions: object, cwd: str, codex_home: Path) -> bool:
         path = action.get("path")
         if not isinstance(path, str) or not path:
             return False
-        real = _real(os.path.expanduser(path), cwd)
+        real = own_edits.real(os.path.expanduser(path), cwd)
         if not any(real == r or real.startswith(r.rstrip(os.sep) + os.sep) for r in roots):
             return False
     return True

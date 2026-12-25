@@ -26,7 +26,7 @@ from app.services.chats import rows
 from app.services.agent_tools import args as a
 from app.services.agent_tools.calls import CommsError, ToolCall, current_turn
 from app.services.agent_tools.jobs import _own_project
-from app.services.agent_tools.definitions import ID_MAX, WHY_MAX
+from app.services.agent_tools.definitions import WHY_MAX
 from app.services.engine import Writes
 from app.core.redact import redact
 from app.services.approvals.items import ItemSpec

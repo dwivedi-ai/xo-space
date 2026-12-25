@@ -14,7 +14,7 @@ turns them into lines for ``last_error`` while the items that did arrive
 are still appended.
 
 ``tool`` is always a read-only Composio slug (category ``read`` in
-``connectors/composio/categories.py``; a test pins that). ``args`` may
+``app/integrations/composio/categories.py``; a test pins that). ``args`` may
 carry the string placeholders ``{now_iso}``, ``{now_plus_7d_iso}`` and
 ``{yesterday_date}`` (``YYYY-MM-DD``, for search modifiers), substituted by
 :func:`render_args` on str leaves only (never ``str.format``, so a literal

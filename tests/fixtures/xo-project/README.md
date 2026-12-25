@@ -2,8 +2,8 @@
 
 This folder is the golden sample of a project's portable metadata: exactly what
 `.xo/` holds right after XO Space first meets a folder, however the folder got
-into the projects root. `tests/test_xo_structure.py` compares every creation
-path against it, and the code that creates it is `services/xo_structure.py`.
+into the projects root. `tests/services/projects/test_xo_structure.py` compares every creation
+path against it, and the code that creates it is `app/services/projects/metadata/xo_structure.py`.
 
 ```
 sample-project/
@@ -17,17 +17,16 @@ sample-project/
 
 | File | Created by | Written afterwards by | Schema |
 |---|---|---|---|
-| `project.json` | the identity sink (`visualizer/sinks/project_json.fill_identity`), then `project_layout.seed_project_metadata` | the identity sink (`schema`, `pid`, `name`, `owner_user_id`, `created_at`); `project_layout._upsert_metadata` (`display_name`, `description`); the git refresher (`git`) | `project.schema.json` |
-| `todos.json` | `services/xo_structure.py`, empty | the todos API only (`visualizer/todos_store.py`) | `todos.schema.json` |
-| `peers.json` | `services/xo_structure.py`, empty | the peers API only (`visualizer/peers_store.py`) | `peers.schema.json` |
+| `project.json` | the identity sink (`fill_identity` in `app/services/projects/metadata/project_json.py`), then `project_layout.seed_project_metadata` | the identity sink (`schema`, `pid`, `name`, `owner_user_id`, `created_at`); `project_layout._upsert_metadata` (`display_name`, `description`); the git refresher (`git`) | `project.schema.json` |
+| `todos.json` | `app/services/projects/metadata/xo_structure.py`, empty | the todos API only (`app/services/projects/metadata/todos_store.py`) | `todos.schema.json` |
+| `peers.json` | `app/services/projects/metadata/xo_structure.py`, empty | the peers API only (`app/services/projects/metadata/peers_store.py`) | `peers.schema.json` |
 
 Schemas live in `app/core/storage/schema/`. Every store document
 is stamped with `$schema` and `schema` from birth, so a reader can dispatch on
 the version without guessing.
 
-`agent.json` is the one optional member. An agent adapter writes it when the
-folder is attached to an agent backend; its presence is the signal, and XO Space
-never creates it on its own.
+`agent.json` is the one optional member: older versions wrote it for a folder
+attached to an agent. An existing one is left alone; nothing writes it now.
 
 ## When a project gets this structure
 
@@ -67,9 +66,9 @@ GitHub issue mirror) lives outside the project under
 
 ## Changing the structure
 
-1. Change `services/xo_structure.py`, and the owning store and schema if a
+1. Change `app/services/projects/metadata/xo_structure.py`, and the owning store and schema if a
    document's shape changes.
-2. Change this sample to match. `tests/test_xo_structure.py` fails until the
+2. Change this sample to match. `tests/services/projects/test_xo_structure.py` fails until the
    code, the sample and the schemas agree.
 3. Existing projects gain a new file automatically on their next check. An
    existing file is never rewritten, so changing the shape of a document that

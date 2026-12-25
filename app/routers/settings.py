@@ -45,7 +45,7 @@ async def put_runtime_roots(body: RootConfigRequest) -> dict:
 
 @router.post("/api/runtime-config/restart")
 async def restart_runtime(request: Request) -> dict:
-    """Compatibility alias for the Setup process control."""
+    """Compatibility alias for Settings' process control."""
     from app.routers.space import space_server_restart
 
     return await space_server_restart(request)

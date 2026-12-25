@@ -184,14 +184,14 @@ def watcher(ctx: Context) -> list[Finding]:
     """Crashed, stuck or failing (#188 design §7; decision 3)."""
     shown = ctx.display(watcher_heartbeat_path())
     if not watcher_enabled():
-        # A setting a person may choose (Setup's runtime settings), so a note
+        # A setting a person may choose (Settings), so a note
         # rather than a warning; what it costs in scheduled commands is
         # judged by the scheduler check, which warns when something won't run.
         _, stops = _label(WATCHER)
         return [Finding(
             "watcher.disabled", OK, WATCHER, shown, "The watcher is turned off (QUIRQ_WATCHER_ENABLED is false).", "",
             title="The watcher is turned off", consequence=stops, self_repair="Nothing.",
-            next_step="If that isn't intended, turn the watcher on in Setup's runtime settings and restart the server.",
+            next_step="If that isn't intended, turn the watcher on in Settings and restart the server.",
             problem_key="component:watcher:disabled")]
     record = ctx.components.get(WATCHER)
     age = heartbeat_age(ctx)
@@ -486,7 +486,7 @@ _OK_RESULTS = frozenset({"ok", "skipped"})
 
 def scheduler(ctx: Context) -> list[Finding]:
     """Scheduled commands that didn't run, are stuck, or failed. The
-    scheduler runs only inside the watcher (``visualizer/watcher.py`` is the
+    scheduler runs only inside the watcher (``app/services/activity/watcher.py`` is the
     one caller of ``scheduler.tick()``): with the watcher off, an enabled
     command never runs at all, which is reported by itself."""
     from app.services.schedules.commands import max_concurrent, scheduler_enabled
@@ -645,7 +645,7 @@ def _not_running(ctx: Context, jobs, state) -> list[Finding]:
         title="Saved commands can't run while the watcher is off", evidence=evidence,
         consequence="They don't run at all, not even late, until the watcher is on again.",
         self_repair="Nothing: the scheduler only runs inside the watcher.",
-        next_step=("Turn the watcher on in Setup's runtime settings and restart the server, or turn off the "
+        next_step=("Turn the watcher on in Settings and restart the server, or turn off the "
                    "commands you don't need on the Schedules page."),
         problem_key="component:scheduler:not_running")]
 
@@ -715,7 +715,7 @@ def _usage_report(ctx: Context) -> list[Finding]:
             f"XO refused this Space's API key on the last report (HTTP {probe.get('status')}).", "",
             title="XO refused this Space's API key", evidence=[ev("Refused", _when(at, ctx.now))],
             consequence="No usage is reported to XO.", self_repair="It tries again at the next daily run.",
-            next_step="Check the XO API key in Setup.", problem_key="component:usage sync:rejected")]
+            next_step="Check the XO API key in Settings.", problem_key="component:usage sync:rejected")]
     if probe.get("outcome") == "unverified":
         # usage_sync records the HTTP status when XO answered, None when the
         # key check never reached it (app/services/usage/daily_report.py _key_accepted).
@@ -794,7 +794,7 @@ def _relay_failed(snapshot: dict, last: Optional[float], now: float) -> Finding:
             title="XO refused the project-sharing relay", evidence=evidence,
             consequence=f"{stops} until XO accepts this Space's key.",
             self_repair="It keeps retrying every poll, but the same answer comes back.",
-            next_step="Check the XO API key or sign-in in Setup.",
+            next_step="Check the XO API key or sign-in in Settings.",
             problem_key="component:relay poller:rejected")
     if kind == XO_ERROR:
         return Finding(

@@ -7,10 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from app.services.settings import service as runtime_config
 from app.services.activity import watcher
@@ -137,7 +135,7 @@ class RuntimeConfigTests(unittest.TestCase):
             self.assertIn("QUIRQ_WATCHER_SOURCE_MODE=active", text)
 
     def _save_runtime(self, agent: str, *, current: str, preferred: str | None, set_default) -> tuple[str, bool]:
-        """Save the Setup tab choosing ``agent`` on a runtime Space; the runtime.env text and restart_required."""
+        """Save Settings choosing ``agent`` on a runtime Space; the runtime.env text and restart_required."""
         with tempfile.TemporaryDirectory() as tmp:
             config_file = Path(tmp) / "runtime.env"
             config_file.write_text("AGENT_NAME=first\n", encoding="utf-8")
@@ -271,7 +269,7 @@ class RuntimeConfigTests(unittest.TestCase):
             self.assertTrue(rows[0]["watched"])
             self.assertTrue(rows[0]["secrets"][0]["configured"])
             self.assertNotIn("redacted", repr(rows))
-            # the manifest's own install docs ride along for the Setup card
+            # the manifest's own install docs ride along for Settings
             self.assertEqual(rows[0]["install_url"], "https://example.test/install")
 
     def test_source_without_install_url_reports_none(self) -> None:
@@ -348,7 +346,7 @@ class RuntimeConfigTests(unittest.TestCase):
             }
             with patch.dict(os.environ, env, clear=False):
                 # Saving the symlinked spelling of the root in use is not a
-                # change: xo_projects_root() resolves, the Setup field does not.
+                # change: xo_projects_root() resolves, the Settings field does not.
                 runtime_config.save_root_settings(
                     {
                         "xo_projects_root": str(link),

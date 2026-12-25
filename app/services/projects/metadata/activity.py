@@ -49,14 +49,6 @@ def _row_sort_key(row: dict) -> tuple[str, str]:
     )
 
 
-def _resolve_user_id() -> str:
-    """
-    Same answer as :mod:`project_json` and ``workspace/space_json`` — all three
-    now resolve through :mod:`app.core.identity.space`.
-    """
-    return coder_identity.resolve_user_id()
-
-
 def apply(
     activity_path: Path,
     presence_rows: list[dict],
@@ -65,7 +57,7 @@ def apply(
     host: Optional[str] = None,
 ) -> bool:
     """Write the live-presence snapshot for one project."""
-    user_id = _resolve_user_id()
+    user_id = coder_identity.resolve_user_id()
     open_sessions: list[dict] = []
 
     for r in presence_rows:

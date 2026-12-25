@@ -104,7 +104,7 @@ def _opened(project_id: str):
         root_fd = os.open(root, _OPEN_DIR)
         project_fd = os.open(project_id, _OPEN_DIR, dir_fd=root_fd)
         if not _same(os.fstat(root_fd), root.stat()) or os.fstat(project_fd).st_dev != os.fstat(root_fd).st_dev:
-            raise _error("unsafe_project", "This folder cannot be removed from Setup.")
+            raise _error("unsafe_project", "This folder cannot be removed here.")
         path = root / project_id
         # Never let the running application erase its own working directory.
         if any(p == path or path in p.parents for p in (Path.cwd().resolve(), Path(__file__).resolve())):
@@ -213,13 +213,6 @@ async def _inspect(project_id: str, path: Path, project_fd: int, audit: dict | N
         result["blockers"].append({"code": exc.code, "message": exc.message})
     result["can_remove"] = not result["blockers"]
     return result
-
-
-async def removal_status(project_id: str) -> dict:
-    with _opened(project_id) as (root, path, root_fd, project_fd):
-        result = await _inspect(project_id, path, project_fd)
-        _unchanged(root, path, root_fd, project_fd)
-        return result
 
 
 def _erase_contents(fd: int, device: int) -> None:

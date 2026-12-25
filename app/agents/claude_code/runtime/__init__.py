@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import shutil
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -29,7 +28,7 @@ from app.agents.claude_code.runtime.account import (
 from app.agents.claude_code.runtime.command import credential_ask_rules
 from app.agents.claude_code.runtime.env import session_env
 from app.agents.claude_code.runtime.session import ClaudeSession
-from app.agents.shared.kept_check import KeptProbe, saved_models
+from app.agents.shared.kept_check import KeptProbe, binary_mtime_ns, saved_models
 from app.agents.claude_code.lifecycle import CLI_PATH_ENV, DEFAULT_BINARY, find_binary  # noqa: F401 - re-exported
 from app.agents.shared.contract import (
     CONTRACT_VERSION,
@@ -114,7 +113,7 @@ class ClaudeRuntime:
         engine does at every cold start) is cheap; the account is read each
         time."""
         binary = self.binary()
-        key = (binary, await asyncio.to_thread(_mtime_ns, binary),
+        key = (binary, await asyncio.to_thread(binary_mtime_ns, binary),
                await asyncio.to_thread(login_fingerprint, self.claude_home))
         version, status = await self._probed.get(key, lambda: self._probe_login(binary))
         self._cli_version = version
@@ -150,7 +149,7 @@ class ClaudeRuntime:
         Reads may come from several worker threads, each with its
         own event loop: ``KeptProbe`` shares one probe across them."""
         binary = self.binary()
-        key = (binary, await asyncio.to_thread(_mtime_ns, binary),
+        key = (binary, await asyncio.to_thread(binary_mtime_ns, binary),
                await asyncio.to_thread(login_fingerprint, self.claude_home))
 
         async def read() -> list[ModelInfo]:
@@ -215,14 +214,6 @@ class ClaudeRuntime:
                        limit: int = 50) -> TranscriptPage:
         return await asyncio.to_thread(transcript.read_run, self.claude_home, native_id, run_id, after=after,
                                        limit=limit)
-
-
-def _mtime_ns(binary: str) -> int:
-    path = shutil.which(binary) or binary
-    try:
-        return Path(path).stat().st_mtime_ns
-    except OSError:
-        return 0
 
 
 #: The row for claude's own choice of model (what runs with no ``--model``).

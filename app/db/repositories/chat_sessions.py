@@ -174,7 +174,7 @@ def tool_calls_of_kinds(conn: sqlite3.Connection | Writes, session_id: str, afte
         (session_id, after_seq, *kinds)).fetchall()
 
 
-#: The columns ``store.db.event_from_row`` reads, in its order (``store.db.EVENT_COLUMNS``).
+#: The columns ``app.db.connection.event_from_row`` reads, in its order (``app.db.connection.EVENT_COLUMNS``).
 EVENT_COLUMNS = "seq, ts, type, data, chat_id, session_id, thread_ts, turn_id, run_id, epoch"
 
 

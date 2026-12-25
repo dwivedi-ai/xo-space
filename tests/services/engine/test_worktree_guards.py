@@ -21,6 +21,7 @@ from app.services.worktrees import trees
 from app.services.backup.tarball import build_tarball
 from app.core.errors import ServiceError
 from tests.kits.doctor_sandbox import DoctorSandbox
+from tests.kits.project_removal import removal_status
 from tests.kits.worktrees_kit import git_env, repo, sh
 
 CHAT = "chat_p0000000001"
@@ -135,14 +136,14 @@ class ProjectRemovalTests(Case):
         gone = await self.tree("gone")
         shutil.rmtree(gone.path)                                 # its registration is still XO's
         with mock.patch.object(trees, "loss", side_effect=AssertionError("looked for work to lose")):
-            status = await project_management.removal_status("demo")
+            status = await removal_status("demo")
             self.assertEqual((status["can_remove"], status["blockers"]), (True, []))
             await project_management.remove_project("demo", "demo")
         self.assertFalse(clean.path.exists())
         self.assertEqual(list(self.root.iterdir()), [])
 
     async def refused(self, *named: str) -> None:
-        status = await project_management.removal_status("demo")
+        status = await removal_status("demo")
         self.assertEqual([b["code"] for b in status["blockers"]], ["linked_worktree"])
         with self.assertRaises(ServiceError) as caught:
             await project_management.remove_project("demo", "demo")
@@ -189,7 +190,7 @@ class ProjectRemovalTests(Case):
     async def test_a_plain_project_keeps_its_shape(self) -> None:
         plain = self.root / "plain"
         plain.mkdir()
-        status = await project_management.removal_status("plain")
+        status = await removal_status("plain")
         self.assertEqual(status["worktrees"], {"removable": [], "blocking": []})
         self.assertTrue(status["can_remove"])
 

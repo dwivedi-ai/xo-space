@@ -28,9 +28,8 @@
     └── .locks/        internal
 
 Each folder is named here once, and every store asks for it through these
-functions. A new store goes under the Space UI section and page that shows it
-(``<section>/<page>/``, e.g. ``inbox/activity/``); the older folders above keep
-their names until the layout as a whole follows the UI.
+functions. A new store goes in the folder of the subject it belongs to
+(e.g. ``inbox/activity/``).
 How an older install's files get here is :mod:`app.core.storage.migrations`.
 """
 

@@ -87,11 +87,6 @@ def _label() -> Optional[str]:
     return (os.getenv("CODER_WORKSPACE_NAME", "") or "").strip() or None
 
 
-def _resolve_user_id() -> str:
-    """Auth state, else the Coder workspace owner, else ``"local"``."""
-    return coder_identity.resolve_user_id()
-
-
 def _capabilities(agent: str) -> list[str]:
     """Which capability modules ``app/agents/<name>/`` provides."""
     try:
@@ -180,7 +175,7 @@ def build(current: Optional[dict] = None, *, now: Optional[datetime] = None) -> 
     # follows, and for the same reason: a Space changing hands is far rarer
     # than a momentarily unreadable auth state, and reassigning ownership by
     # accident is not recoverable from the record itself.
-    owner = _resolve_user_id()
+    owner = coder_identity.resolve_user_id()
     stored_owner = base.get("owner_user_id")
     if not coder_identity.is_placeholder_user_id(stored_owner):
         owner = stored_owner

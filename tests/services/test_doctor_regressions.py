@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import unittest
 
 from tests.kits.doctor_sandbox import PID, DoctorSandbox
 

@@ -1,7 +1,7 @@
-"""Router aggregation for the cowork_agent subpackage.
+"""Router aggregation: every route file the app mounts.
 
 Each route module exposes a single `router: APIRouter`. `all_routers` is the
-ordered list `server.py` uses to mount them onto the FastAPI app.
+ordered list `app/main.py` uses to mount them onto the FastAPI app.
 
 Migrated from bridge/routes/__init__.py on 2026-04-20. Bridge's health route
 is intentionally not migrated (xo-space's existing /health stays).
@@ -45,8 +45,8 @@ from app.routers.projects.clones import router as project_clones_router
 from app.routers.projects.sharing import router as project_sharing_router
 from app.routers.projects.management import router as project_management_router
 from app.routers.secrets import router as bff_secrets_router
-from app.routers.projects.activity import router as visualizer_router
-from app.routers.projects.space_activity import router as workspace_visualizer_router
+from app.routers.projects.activity import router as project_activity_router
+from app.routers.projects.space_activity import router as space_activity_router
 from app.routers.projects.files import router as xo_project_files_router
 from app.routers.projects.browse import router as xo_projects_router
 from app.routers.projects.finder import router as coworker_finder_router
@@ -101,8 +101,8 @@ all_routers: list[APIRouter] = [
     connections_router,
     deploy_router,
     bff_secrets_router,
-    visualizer_router,
-    workspace_visualizer_router,
+    project_activity_router,
+    space_activity_router,
     project_clones_router,
     coworker_versions_router,
     coworker_finder_router,

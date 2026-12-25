@@ -13,7 +13,7 @@ from app.services.limits import Paid
 from app.services import engine as storm_engine
 from app.services.chats import rows
 from app.services.chats.threads import status as thread_status
-from app.services.engine import Wake, admission, records
+from app.services.engine import admission, records
 from app.services.engine.admission import Pool, Wait
 from tests.fakes import claude
 from tests.kits.chats_kit import CHOICE, CommsTestCase

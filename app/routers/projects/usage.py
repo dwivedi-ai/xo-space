@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query
 
 from app.schemas.projects.activity import SessionCostSummary
 from app.services.usage import per_project as _usage_views
-from app.routers.projects.visualizer_errors import _require_project
+from app.routers.projects.project_errors import _require_project
 from app.routers.projects._activity_presenter import check_dates as _check_dates
 from app.services.activity.session_list import usage_rows
 

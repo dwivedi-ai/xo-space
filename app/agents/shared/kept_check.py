@@ -24,8 +24,10 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import threading
 import time
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Generic, Hashable, Iterable, Mapping, TypeVar
 
 from app.agents.shared.contract import ModelInfo, RuntimeFailure
@@ -38,6 +40,15 @@ T = TypeVar("T")
 
 #: How long an outcome that isn't an answer is kept before the CLI is asked again (seconds).
 RETRY_AFTER_S = 30.0
+
+
+def binary_mtime_ns(binary: str) -> int:
+    """When a CLI's binary last changed, for a check's key; 0 without one. Blocking."""
+    path = shutil.which(binary) or binary
+    try:
+        return Path(path).stat().st_mtime_ns
+    except OSError:
+        return 0
 #: Where a ``persist`` probe's last answer is saved, one ``<name>.json`` each (a cache: safe to delete).
 SAVED_DIR = "kept-probes"
 _UNREAD = object()

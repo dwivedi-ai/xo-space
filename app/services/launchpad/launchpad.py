@@ -196,7 +196,6 @@ pass_on(__name__, {
     git_commands: ("run_sync",),
 })
 
-SCRIPT = Path(__file__).resolve()
 SECRETS_MAX_BYTES = 256 * 1024
 
 EXIT_DONE, EXIT_ERROR, EXIT_NEEDS, EXIT_STOPPED = 0, 1, 3, 130

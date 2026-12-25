@@ -821,7 +821,7 @@ class MoveTests(JobsTestCase):
         made["daily"] = agent("Daily", every_seconds=DAY, first_run_at="2026-10-22T09:00:00+05:30")
         made["hourly"] = agent("Hourly", every_seconds=3600, first_run_at="2026-10-21T00:30:00Z")
         made["off"] = agent("Off", every_seconds=DAY, first_run_at="2026-10-22T09:00:00+05:30")
-        scheduler.disable_job(made["off"]["id"], by={"kind": "person"}, now=at)
+        scheduler.hand_over_agent_job(made["off"]["id"], by={"kind": "person"}, now=at)
         made["once"] = agent("Once", first_run_at="2026-10-22T05:00:00Z")
         made["by_hand"] = agent("By hand")
         made["allowed"] = scheduler.create_job(

@@ -32,6 +32,7 @@ from app.agents.claude_code.lifecycle.login import (
     login_identity,
 )
 from app.agents.shared.contract import PaidUsage, RuntimeFailure, UsageSnapshot, UsageWindow
+from app.agents.shared.usage.windows import reset_time
 
 
 def login_fingerprint(claude_home: Path, environ: Mapping[str, str] | None = None) -> str:
@@ -81,7 +82,7 @@ class UsageGuard:
         still ahead."""
         now = datetime.now(timezone.utc)
         for name, w in self._windows.items():
-            reset = _parse(w.resets_at)
+            reset = reset_time(w.resets_at)
             if w.status == "limited" and reset is not None and reset > now:
                 raise RuntimeFailure("rate_limited", f"claude's {name} limit is reached until {w.resets_at}",
                                      retryable=True, retry_at=reset)
@@ -92,15 +93,6 @@ class UsageGuard:
                           for name, w in sorted(self._windows.items())),
             overage=any(w.overage for w in self._windows.values()), updated_at=self._updated_at,
             paid=self._paid if self._paid != PaidUsage() else None)
-
-
-def _parse(stamp: str | None) -> datetime | None:
-    if not stamp:
-        return None
-    try:
-        return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    except ValueError:
-        return None
 
 
 def _now() -> str:

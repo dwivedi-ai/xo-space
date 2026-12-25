@@ -11,9 +11,9 @@ from app.services.projects import scopes
 logger = logging.getLogger(__name__)
 
 
-def _require_project(project_id: str) -> scopes.VisualizerScope:
-    """Resolve a project-scope visualizer handle or 404."""
-    scope = scopes.resolve_scope("xo-projects-visualizer", project_id)
+def _require_project(project_id: str) -> scopes.ProjectScope:
+    """Resolve a project's scope handle or 404."""
+    scope = scopes.resolve_scope("xo-project", project_id)
     if not scope.project_exists():
         raise HTTPException(
             status_code=404,

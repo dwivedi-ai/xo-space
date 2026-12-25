@@ -16,7 +16,7 @@ What ``base_env()`` passes, read from the **live** ``os.environ`` at spawn time
 * every key currently in the Space's secrets store, so a secret added in
   xo-swarm still reaches the agent (its value from ``os.environ``, where the
   store syncs it, else from the store itself);
-* every key of the Setup tab's ``runtime.env`` (the server loads it into
+* every key of Settings' ``runtime.env`` (the server loads it into
   ``os.environ`` at boot);
 * the names the adapter adds: its CLI's own variables and those its MCP config
   references (``referenced_vars``).
@@ -83,7 +83,7 @@ _VAR_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}")
 
 
 def stored_env() -> dict[str, str]:
-    """The Space's secrets store as ``{key: value}``, plus the Setup tab's
+    """The Space's secrets store as ``{key: value}``, plus Settings'
     ``runtime.env``; empty when neither exists yet."""
     entries = list(load_env_entries())
     runtime_file = _runtime_settings_file()
@@ -95,7 +95,7 @@ def stored_env() -> dict[str, str]:
 
 
 def _runtime_settings_file() -> Path:
-    """The Setup tab's ``runtime.env``, resolved as the server resolves it at
+    """Settings' ``runtime.env``, resolved as the server resolves it at
     boot (``QUIRQ_RUNTIME_FILE``, else its home under ``settings/``, else the
     older place at the state root)."""
     configured = (os.environ.get("QUIRQ_RUNTIME_FILE") or "").strip()

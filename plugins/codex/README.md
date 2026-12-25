@@ -108,7 +108,7 @@ codex plugin add quirq@quirq-ai
 ```
 
 Start a new task and ask for Space status, then install/start in a disposable
-workspace. Confirm the actual URL, Codex backend and workspace in Setup.
+workspace. Confirm the actual URL, Codex backend and workspace in Settings.
 
 Maintainer checks from the repository root:
 

@@ -40,6 +40,7 @@ from app.agents.claude_code.runtime.probe import spawn_cli
 from app.agents.claude_code.runtime.tools import content_sha256, describe_call
 from app.agents.claude_code.runtime.transcript import remove_empty_project_folder
 from app.agents.claude_code.runtime.wire import Out, Wire
+from app.agents.shared.cli_process import ReaderEnd, cancel_and_wait
 from app.agents.shared.contract import (
     Effort,
     Error,
@@ -95,7 +96,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-class ClaudeSession:
+class ClaudeSession(ReaderEnd):
     """``contract.Session`` on one claude process."""
 
     def __init__(self, *, session_id: str, native_id: str, spec: SessionSpec, report: SupportReport, host: Host,
@@ -224,7 +225,7 @@ class ClaudeSession:
             await self._handle.terminate(KILL_GRACE_S)
         for task in (self._reader, self._stderr_task):
             if task is not None:
-                await _cancel_and_wait(task, READER_DRAIN_S)
+                await cancel_and_wait(task, READER_DRAIN_S)
         await asyncio.to_thread(self._remove_folders)
         self.state = "failed"
 
@@ -342,7 +343,7 @@ class ClaudeSession:
         if self._stderr_task is not None:
             done, _ = await asyncio.wait({self._stderr_task}, timeout=KILL_GRACE_S)   # the rest of its stderr
             if not done:
-                await _cancel_and_wait(self._stderr_task, KILL_GRACE_S)
+                await cancel_and_wait(self._stderr_task, KILL_GRACE_S)
         tail = " | ".join(list(self._stderr)[-5:])[:500]
         for future in self._pending.values():
             if not future.done():
@@ -645,7 +646,7 @@ class ClaudeSession:
         handle = self._handle
         if handle is not None:
             await handle.terminate(KILL_GRACE_S)
-            await self._await_end(handle)
+            await self._await_end(handle, READER_DRAIN_S)
 
     def running(self) -> tuple[str | None, str | None]:
         # the model claude took by set_model until its next init names it; effort is the launch flag
@@ -752,31 +753,16 @@ class ClaudeSession:
             # A restart in flight never attaches a new process now; one held up
             # (its old reader blocked on a consumer that stopped reading) is
             # given up on after READER_DRAIN_S, like any reader.
-            await _cancel_and_wait(self._restart_task, READER_DRAIN_S)
+            await cancel_and_wait(self._restart_task, READER_DRAIN_S)
         if self._retiring_reader is not None:
-            await _cancel_and_wait(self._retiring_reader, READER_DRAIN_S)
+            await cancel_and_wait(self._retiring_reader, READER_DRAIN_S)
         for handle in (self._retiring, self._handle):
             if handle is not None:
                 await handle.terminate(grace_s)
         if self._handle is not None:
-            await self._await_end(self._handle)
+            await self._await_end(self._handle, READER_DRAIN_S)
         if not self._finished.is_set():     # stopped between two processes: no reader reports the end
             await self._ended(None, None)
-
-    async def _await_end(self, handle: ProcessHandle) -> None:
-        """Let the reader report the end of a terminated process. A reader
-        held up by a consumer that stopped taking events is cancelled, and
-        the end is reported here instead (into the final events, which never
-        wait for the consumer)."""
-        reader = self._reader
-        if reader is None or self._finished.is_set():
-            return
-        done, _ = await asyncio.wait({reader}, timeout=READER_DRAIN_S)
-        if done:
-            return
-        await _cancel_and_wait(reader, READER_DRAIN_S)
-        if not self._finished.is_set():
-            await self._ended(await handle.wait(), None)
 
     async def _check_login(self) -> bool:
         """At a turn boundary: has the person connected or disconnected a
@@ -793,15 +779,6 @@ class ClaudeSession:
                                           "message": "the claude login changed since this process started; "
                                                      "recycle the session to use it"})])
         return True
-
-
-async def _cancel_and_wait(task: asyncio.Task, timeout: float) -> None:
-    """Cancel a task this session owns and wait at most ``timeout`` for it to
-    end. Never swallows the caller's own cancellation (unlike a suppressed
-    ``await task``): ``asyncio.wait`` leaves the task's outcome in the task."""
-    if not task.done():
-        task.cancel()
-        await asyncio.wait({task}, timeout=timeout)
 
 
 def _content_blocks(msg: UserInput) -> list[dict[str, Any]]:

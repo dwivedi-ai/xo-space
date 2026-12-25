@@ -81,7 +81,7 @@ from app.agents.shared.contract import (
     Usage,
 )
 
-from app.agents.codex.runtime.wire_values import _BOLD, RETRYABLE_ERRORS, _SENTENCE_END, _first_sentence
+from app.agents.codex.runtime.wire_values import _SENTENCE_END, _first_sentence
 
 log = logging.getLogger(__name__)
 PLAN_STATES = {"pending": "todo", "inProgress": "doing", "completed": "done"}

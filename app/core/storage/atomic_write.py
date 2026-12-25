@@ -114,8 +114,8 @@ def create_json_exclusive(path: Path, data: Any) -> bool:
 def append_jsonl(path: Path, lines: list[dict]) -> None:
     """Append JSON objects as JSONL lines, then ``fsync``.
 
-    Used by both timeline sinks: per-project ``sinks/timeline.py`` and the
-    multiplexed ``workspace/timeline.py``.
+    Used by both timeline sinks: per-project ``timeline.py`` and the
+    Space's ``space_timeline.py`` (``app/services/projects/metadata/``).
 
     **This file has many writers**: the watcher tick, plus the request threads
     behind ``todos_store`` and ``peers_store``. The
@@ -136,7 +136,7 @@ def append_jsonl(path: Path, lines: list[dict]) -> None:
     above the stream buffer*: Python splits a payload over ~8 KiB into several
     ``write(2)`` calls at byte, not line, boundaries, so a concurrent appender
     can tear a line inside such a batch, so a caller appending megabytes must
-    batch it itself. *Anything about a concurrent rotation*: ``sinks/timeline``
+    batch it itself. *Anything about a concurrent rotation*: ``timeline.py``
     renames past 8 MB, and an append that resolved the old inode lands in the
     rotated file.
 
@@ -186,7 +186,7 @@ _MISSING = object()
 # ── Volatile-path handling ────────────────────────────────────────────────────
 # ``volatile`` entries are dotted paths, because the timestamp that must not
 # count as a change is not always at the top level: ``sessions.json`` stamps it
-# at ``meta.generated_at`` (``visualizer/session_telemetry.py``).
+# at ``meta.generated_at`` (``app/services/activity/session_overview.py``).
 
 
 def _build_mask(volatile: Iterable[str]) -> dict[str, Any]:

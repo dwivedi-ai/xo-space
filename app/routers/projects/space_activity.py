@@ -8,8 +8,6 @@ fallback when a workspace-tier file isn't present yet.
 
 from __future__ import annotations
 
-import logging
-
 from fastapi import APIRouter
 
 from app.schemas.projects.activity import (
@@ -17,8 +15,6 @@ from app.schemas.projects.activity import (
     OpenSession,
 )
 from app.services.projects import scopes
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -36,7 +32,7 @@ def workspace_activity() -> ActivityResponse:
     Empty when no project has live presence yet. Each open-session
     row carries ``project_id`` so the UI can group by project.
     """
-    workspace = scopes.resolve_scope("xo-workspace-visualizer")
+    workspace = scopes.resolve_scope("xo-space")
     raw = workspace.read_activity() or {}
     open_sessions: list[OpenSession] = []
     for s in raw.get("open_sessions") or []:

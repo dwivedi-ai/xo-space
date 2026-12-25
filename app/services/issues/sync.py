@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Sequence
 
+from app.core.environment import env_flag, env_number
 from app.core.paths import project_layout
 from app.integrations.github.common import get_github_token
 from app.integrations.github.issues import (
@@ -75,38 +76,20 @@ _MAX_PAUSE_S = 3600.0
 _WARN_INTERVAL_S = 900.0
 
 
-def _flag(name: str, default: bool) -> bool:
-    raw = (os.getenv(name, "") or "").strip().lower()
-    if not raw:
-        return default
-    return raw in {"1", "true", "yes", "on"}
-
-
-def _number(name: str, default: float, *, minimum: float) -> float:
-    raw = (os.getenv(name, "") or "").strip()
-    if not raw:
-        return default
-    try:
-        return max(minimum, float(raw))
-    except ValueError:
-        logger.warning("%s=%r is not a number; using %s", name, raw, default)
-        return default
-
-
 def poller_enabled() -> bool:
-    return _flag(ENV_ENABLED, True)
+    return env_flag(ENV_ENABLED, True)
 
 
 def poll_interval_seconds() -> float:
-    return _number(ENV_INTERVAL, DEFAULT_INTERVAL_S, minimum=5.0)
+    return env_number(ENV_INTERVAL, DEFAULT_INTERVAL_S, minimum=5.0, log=logger)
 
 
 def max_pages() -> int:
-    return int(_number(ENV_MAX_PAGES, DEFAULT_MAX_PAGES, minimum=1))
+    return int(env_number(ENV_MAX_PAGES, DEFAULT_MAX_PAGES, minimum=1, log=logger))
 
 
 def warn_repo_threshold() -> int:
-    return int(_number(ENV_WARN_REPOS, DEFAULT_WARN_REPOS, minimum=1))
+    return int(env_number(ENV_WARN_REPOS, DEFAULT_WARN_REPOS, minimum=1, log=logger))
 
 
 # ── The global budget ────────────────────────────────────────────────────────
@@ -298,7 +281,7 @@ _auth_state: Optional[tuple[bool, str]] = None
 
 
 def auth_detect_enabled() -> bool:
-    return _flag(ENV_AUTH_DETECT, True)
+    return env_flag(ENV_AUTH_DETECT, True)
 
 
 def _digest(secret: str) -> str:

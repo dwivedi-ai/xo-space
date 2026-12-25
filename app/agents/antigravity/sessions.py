@@ -242,36 +242,9 @@ def get_messages(session_id: str) -> list:
 # ── Directory update ──────────────────────────────────────────────────────────
 
 
-def _persist_session_directory(session_id: str, directory: str) -> bool:
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-
-    for project_id, _project_dir, index in _session_index.iter_project_session_indexes():
-        for key, meta in index.items():
-            if meta.get("sessionId") != session_id:
-                continue
-            # Same-index rows from the other project-tied backends are not
-            # ours: the PATCH route loops adapters and takes the first non-
-            # None, so without this we would service (and rewrite) another
-            # backend's row.
-            backend = meta.get("backend")
-            if isinstance(backend, str) and backend and backend != _BACKEND:
-                continue
-            # One row, one shard file, one atomic replace.
-            row = dict(meta)
-            history = list(row.get("directoryHistory") or [])
-            history.append({"directory": directory, "selectedAt": now_ms})
-            row["directoryHistory"] = history[-200:]
-            row["directory"] = directory
-            row["updatedAt"] = now_ms
-            if _session_index.write_session_row(project_id, key, row):
-                return True
-    return False
-
-
 def set_session_directory(session_id: str, directory: str) -> dict | None:
-    if _persist_session_directory(session_id, directory):
-        return {"ok": True, "session_id": session_id, "directory": directory}
-    return None
+    """Set the workspace directory for an antigravity session; None if not ours."""
+    return _session_index.set_session_directory(session_id, directory, backend=_BACKEND)
 
 
 __all__ = [

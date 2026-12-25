@@ -44,12 +44,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from datetime import datetime, timezone
 from typing import Optional
 
 from app.integrations.composio import service as composio_service
 from app.integrations.composio import byo_key, space_scope
+from app.core.environment import env_flag, env_number
 from app.core.periodic import run_forever
 from app.utils.timestamps import aware, parse_ts
 
@@ -93,30 +93,12 @@ _UNRESOLVED = object()
 # ── Configuration ────────────────────────────────────────────────────────────
 
 
-def _flag(name: str, default: bool) -> bool:
-    raw = (os.getenv(name, "") or "").strip().lower()
-    if not raw:
-        return default
-    return raw in {"1", "true", "yes", "on"}
-
-
-def _number(name: str, default: float, *, minimum: float) -> float:
-    raw = (os.getenv(name, "") or "").strip()
-    if not raw:
-        return default
-    try:
-        return max(minimum, float(raw))
-    except ValueError:
-        logger.warning("%s=%r is not a number; using %s", name, raw, default)
-        return default
-
-
 def poller_enabled() -> bool:
-    return _flag(ENV_ENABLED, True)
+    return env_flag(ENV_ENABLED, True)
 
 
 def tick_seconds() -> float:
-    return _number(ENV_TICK, DEFAULT_TICK_S, minimum=MIN_TICK_S)
+    return env_number(ENV_TICK, DEFAULT_TICK_S, minimum=MIN_TICK_S, log=logger)
 
 
 # ── Per-toolkit locks ────────────────────────────────────────────────────────

@@ -14,21 +14,15 @@ import asyncio
 from typing import Any
 
 from app.agents.antigravity.lifecycle.login import logged_in
+from app.agents.shared.cli_status import login_view
 from app.agents.shared.cli_status import CliStatusError  # re-exported for symmetry
 
 _MODEL_ID = "antigravity/gemini-3-5-flash-medium"
 
 
 def build_status_view(logged_in: bool) -> dict[str, Any]:
-    """Translate login state into the common ``{default, models}`` envelope.
-
-    Only ``logged_in`` is consumed, keeping the shape identical to the other
-    agents' status adapters."""
-    status = "ok" if logged_in else "error"
-    return {
-        "default": _MODEL_ID,
-        "models": [{"id": _MODEL_ID, "status": status}],
-    }
+    """The common ``{default, models}`` envelope for this login state."""
+    return login_view(_MODEL_ID, logged_in)
 
 
 async def get_models_status(timeout: float | None = None) -> dict[str, Any]:

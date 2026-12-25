@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from app.db.repositories import agent_tools as agent_tools_db, turns as turns_db
-from app.services.projects.scopes import VisualizerScope
+from app.services.projects.scopes import ProjectScope
 from app.services.schedules import jobs as storm_jobs
 from app.services.chats import artifacts as made_mod
 from app.services.chats import lifecycle, requests, rows
@@ -149,7 +149,7 @@ async def add_todo(t: ToolCall) -> dict[str, Any]:
     content = a.text(t.args, "content", limit=SHORT_TEXT_MAX)
     active_form = a.text(t.args, "active_form", required=False, limit=SHORT_TEXT_MAX)
     description = a.text(t.args, "description", required=False, limit=LONG_TEXT_MAX)
-    scope = VisualizerScope(await _project(t))
+    scope = ProjectScope(await _project(t))
     await t.still_current()
     todo = await _todos(lambda: scope.create_todo(runtime=t.caller.agent, session_id=t.caller.session_id,
                                                      content=content, active_form=active_form,
@@ -162,7 +162,7 @@ async def update_todo(t: ToolCall) -> dict[str, Any]:
     changes = {"status": a.choice(t.args, "status", TODO_STATUSES),
                "content": a.text(t.args, "content", required=False, limit=SHORT_TEXT_MAX),
                "active_form": a.text(t.args, "active_form", required=False, limit=SHORT_TEXT_MAX)}
-    scope = VisualizerScope(await _project(t))
+    scope = ProjectScope(await _project(t))
     if await _todos(lambda: scope.get_todo(todo_id)) is None:
         raise CommsError("todo_not_found", f"There is no todo {todo_id!r} in this project.")
     await t.still_current()
@@ -172,7 +172,7 @@ async def update_todo(t: ToolCall) -> dict[str, Any]:
 
 async def list_todos(t: ToolCall) -> dict[str, Any]:
     status = a.choice(t.args, "status", TODO_STATUSES)
-    scope = VisualizerScope(await _project(t))
+    scope = ProjectScope(await _project(t))
     document = await _todos(scope.read_todos) or {}
     todos = [{**todo, "session_id": session_id} for session_id, entry in (document.get("sessions") or {}).items()
              for todo in entry.get("todos") or [] if not todo.get("deleted_at")

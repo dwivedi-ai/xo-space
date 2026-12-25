@@ -327,7 +327,6 @@ async def test_closing_mid_turn_is_not_a_crash(lab):
 @live
 async def test_tool_part_is_one_row_updated_in_place(lab):
     await lab.open("auto")
-    seen = len(lab.events)
     await lab.session.send(c.UserInput(text=call("shell", {"command": "sleep 1; echo x # " + "pad" * 40}) + "\nSLOWTEXT 3\nTEXT fin"))
     states = []
     async with asyncio.timeout(120):

@@ -572,7 +572,7 @@ class ObservationTests(PlainChatCase):
     async def test_a_plain_chat_is_seen_by_observation_under_its_native_id(self) -> None:
         """The observation diff's target (ch 07 §11; inventory §6.2): a chat
         made through POST /api/chat/prompt writes the session-index row that
-        observation, usage and the visualizer read, as today's chat did."""
+        observation, usage and the activity feed read, as today's chat did."""
         from app.agents.shared.sessions.discovery import iter_sessionslist_rows
         kit = self.kit
         kit.scenario(self.started(*claude.text_turn(SID, "ok"), claude.idle(SID)))

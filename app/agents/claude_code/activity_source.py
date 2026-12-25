@@ -1,4 +1,4 @@
-"""Claude Code visualizer source — tails ``~/.claude/projects/*.jsonl``
+"""Claude Code activity source — tails ``~/.claude/projects/*.jsonl``
 and reads ``~/.claude/sessions/<pid>.json`` for live presence.
 
 The watcher discovers this Source through the activity_source capability.
@@ -64,7 +64,7 @@ _TASK_RESULT_RE = re.compile(r"Task #(\d+) created", re.IGNORECASE)
 
 
 class Source:
-    """Visualizer source for the Claude Code backend.
+    """Activity source for the Claude Code backend.
 
     The watcher discovers this Source through the activity_source capability.
     """

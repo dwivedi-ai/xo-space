@@ -1,8 +1,7 @@
 """
 Hermes usage — SQLite reader, dashboard aggregator, and sync aggregator.
 
-Loaded by ``app.agents.shared.usage_loader.load_usage_module()`` when
-``AGENT_NAME=hermes``. Same five-function contract as openclaw/claude_code.
+Loaded as the ``usage`` capability when ``AGENT_NAME=hermes``. Same five-function contract as openclaw/claude_code.
 
 Source: per-profile SQLite databases:
   ~/.hermes/state.db                       (default profile)
@@ -19,31 +18,19 @@ app/routers/usage.py). The SQL, the cutoff filter, the per-profile
 enumeration order, and the choice to use SQL over ``hermes insights``
 subprocess are all preserved. No new SQL, no schema migration.
 
-The file-shaped contract methods (``get_session_files``, ``parse_file``,
-``build_summary``) are no-ops here because hermes has no per-session JSONL
-transcript. Calling ``/openclaw/usage/*`` against an ``AGENT_NAME=hermes``
-deployment therefore returns empty — matching upstream which never added
-hermes to those endpoints.
+Hermes has no per-session JSONL transcript, so it offers no file-shaped
+methods (``get_session_files``, ``parse_file``).
 """
 from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
 from app.agents.hermes.paths import HERMES_DIR
-
-
-def _resolve_tz(tz: str) -> tzinfo:
-    if tz == "utc":
-        return timezone.utc
-    return datetime.now().astimezone().tzinfo or timezone.utc
-
-
-def _empty_tokens() -> dict:
-    return {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0}
+from app.agents.shared.usage.windows import empty_tokens, resolve_tz
 
 
 def _hermes_state_dbs() -> list[tuple[str, Path]]:
@@ -97,43 +84,6 @@ def _read_sessions(cutoff_epoch: float) -> list[tuple]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Contract — file-shaped methods (/openclaw/usage/*)
-# Hermes has no per-session JSONL; return empty. Upstream never wired
-# /openclaw/usage/* to hermes data, so this is a no-regression stub.
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def get_session_files(*, agent_id: Optional[str] = None) -> list[str]:
-    return []
-
-
-def parse_file(
-    path: str,
-    *,
-    start_ms: Optional[int] = None,
-    end_ms: Optional[int] = None,
-) -> tuple[dict, list]:
-    return {}, []
-
-
-def build_summary(meta: dict, entries: list) -> dict:
-    return {
-        "sessionId": None, "sessionFile": None,
-        "firstActivity": None, "lastActivity": None, "durationMs": None,
-        "activityDates": [],
-        "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0,
-        "totalCost": 0.0, "inputCost": 0.0, "outputCost": 0.0,
-        "cacheReadCost": 0.0, "cacheWriteCost": 0.0, "missingCostEntries": 0,
-        "dailyBreakdown": [], "dailyMessageCounts": [], "dailyLatency": [],
-        "dailyModelUsage": [],
-        "messageCounts": {"total": 0, "user": 0, "assistant": 0,
-                          "toolCalls": 0, "toolResults": 0, "errors": 0},
-        "toolUsage": {"totalCalls": 0, "uniqueTools": 0, "tools": []},
-        "modelUsage": [], "latency": {"count": 0, "avgMs": 0, "p95Ms": 0, "minMs": 0, "maxMs": 0},
-    }
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 # Contract — aggregate_for_dashboard (/api/usage)
 # Relocated from app/routers/usage.py:358-455.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -141,12 +91,12 @@ def build_summary(meta: dict, entries: list) -> dict:
 
 def aggregate_for_dashboard(*, days: int = 30, tz: str = "local") -> dict:
     days = max(1, min(days, 365))
-    z = _resolve_tz(tz)
+    z = resolve_tz(tz)
     today = datetime.now(z).replace(hour=0, minute=0, second=0, microsecond=0)
     cutoff = today - timedelta(days=days - 1)
     cutoff_epoch = cutoff.timestamp()
 
-    total_tokens = _empty_tokens()
+    total_tokens = empty_tokens()
     total_cost = 0.0
     assistant_messages = 0
     user_messages = 0
@@ -197,7 +147,7 @@ def aggregate_for_dashboard(*, days: int = 30, tz: str = "local") -> dict:
         mk = (model_id, provider_id)
         m = by_model_key.setdefault(mk, {
             "model_id": model_id, "provider_id": provider_id,
-            "total_cost": 0.0, "total_tokens": _empty_tokens(), "message_count": 0,
+            "total_cost": 0.0, "total_tokens": empty_tokens(), "message_count": 0,
         })
         m["total_cost"] += cost_val
         m["total_tokens"]["input"] += inp
@@ -366,7 +316,7 @@ def _window_to_ms(window: dict | None) -> tuple[float, float, int]:
     if "days" in window:
         days = int(window["days"])
         tz = window.get("tz", "local")
-        z = _resolve_tz(tz)
+        z = resolve_tz(tz)
         today_start = datetime.now(z).replace(hour=0, minute=0, second=0, microsecond=0)
         cutoff = (today_start - timedelta(days=days - 1)).timestamp()
         until = (today_start + timedelta(days=1)).timestamp()

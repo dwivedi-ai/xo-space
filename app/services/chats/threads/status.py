@@ -20,10 +20,6 @@ if TYPE_CHECKING:
     from app.services.engine.ports import Writes
     from app.db import StoredEvent
 
-#: The states the API gives a thread (the ``threads.state`` column's, before it was derived).
-API_STATES = ("working", "needs_reply", "needs_approval", "done", "failed", "resolved", "paused")
-#: A thread's true states. ``handed_back``: its task's round ended with a result, and it is on call.
-ACTIVITIES = ("working", "waiting", "stalled", "handed_back", "done", "failed", "stopped", "paused", "resolved")
 #: The keys ``read`` adds to a thread's view, and a ``thread`` event carries when one changed.
 KEYS = ("state", "activity", "wait_reason", "waiting_until")
 #: Review items that wait for the founder, whether or not they block the agent.

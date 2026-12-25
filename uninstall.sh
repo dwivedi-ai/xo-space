@@ -133,7 +133,7 @@ resolve_workspace_dir() {
 
 # ==============================================================
 # Roots — resolved exactly the way install.sh resolves them:
-# exported shell values → roots.env saved by the Setup tab → the
+# exported shell values → roots.env saved by Settings → the
 # checkout's .env → the workspace defaults.
 # ==============================================================
 saved_root_from_file() {

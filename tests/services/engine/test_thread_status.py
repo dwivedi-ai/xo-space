@@ -9,6 +9,11 @@ from app.services.engine.control import founder
 from app.services.engine import Wake
 from tests.kits.chats_kit import CHOICE, CommsTestCase
 
+#: The states the API gives a thread.
+API_STATES = ("working", "needs_reply", "needs_approval", "done", "failed", "resolved", "paused")
+#: A thread's true states. ``handed_back``: its task's round ended with a result, and it is on call.
+ACTIVITIES = ("working", "waiting", "stalled", "handed_back", "done", "failed", "stopped", "paused", "resolved")
+
 
 class ThreadStatusTests(CommsTestCase):
     async def asyncSetUp(self):
@@ -30,8 +35,8 @@ class ThreadStatusTests(CommsTestCase):
     async def both(self) -> tuple[str, str]:
         """The thread's true state and the word the API gives for it."""
         found = await self.status()
-        self.assertIn(found["state"], thread_status.API_STATES)      # the only words the Space's UI knows
-        self.assertIn(found["activity"], thread_status.ACTIVITIES)
+        self.assertIn(found["state"], API_STATES)      # the only words the Space's UI knows
+        self.assertIn(found["activity"], ACTIVITIES)
         return found["activity"], found["state"]
 
     async def idle(self) -> None:

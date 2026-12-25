@@ -22,7 +22,7 @@ def _require_mutation(request: Request) -> None:
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(status_code=415, detail={"code": "json_required", "message": "Send an application/json request."})
     if not origin_allowed(request):
-        raise HTTPException(status_code=403, detail={"code": "same_origin_required", "message": "Manage projects from this Space's Setup page."})
+        raise HTTPException(status_code=403, detail={"code": "same_origin_required", "message": "Manage projects from this Space's own pages."})
 
 
 def clone_error(exc: ServiceError) -> HTTPException:

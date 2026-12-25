@@ -117,7 +117,7 @@ class WatcherTests(LivenessSandbox):
 
 
 class WatcherDisabledTests(LivenessSandbox):
-    """Turning the watcher off is a setting (Setup's runtime settings), so it
+    """Turning the watcher off is a setting (in Settings), so it
     is a note, never a warning by itself (the sandbox runs with it off)."""
 
     def test_a_turned_off_watcher_is_a_note_not_a_problem(self) -> None:
@@ -554,7 +554,7 @@ class RelayTests(LivenessSandbox):
             with self.subTest(status=status):
                 [finding] = self.failed_poll(last_poll_status=status, last_poll_offline=False)
                 self.assertEqual(finding["id"], "relay.rejected")
-                self.assertIn("Setup", finding["next_step"])
+                self.assertIn("Settings", finding["next_step"])
                 self.assertNotIn("network", finding["next_step"])
                 self.assertIn({"label": "XO answered", "value": f"HTTP {status}"}, finding["evidence"])
 

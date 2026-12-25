@@ -1178,7 +1178,8 @@ class ReReviewTests(Case):
         seen = kit.recorder.committed_events[-1].seq
         head = await engine.store.head()
         self.assertGreaterEqual(head, seen)
-        self.assertEqual((await engine.store.events_after(head - 1, limit=1))[0].seq, head)
+        self.assertEqual(await engine.store.read(lambda c: c.execute(
+            "SELECT seq FROM events WHERE seq > ? ORDER BY seq LIMIT 1", (head - 1,)).fetchall()), [(head,)])
 
 
 async def engine_resume(session_id: str) -> None:

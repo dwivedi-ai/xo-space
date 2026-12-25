@@ -107,7 +107,6 @@ def build_otel_genai_spans(
 
     # Turn & Tool call spans
     for idx, msg in enumerate(messages):
-        msg_id = msg.get("id", _generate_id(8))
         role = msg.get("data", {}).get("role", "unknown")
         turn_span_id = _generate_id(8)
         model_id = msg.get("data", {}).get("model_id") or msg.get("data", {}).get("model") or "unknown"

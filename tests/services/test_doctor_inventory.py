@@ -34,7 +34,7 @@ class InventoryCoversTheFixtures(unittest.TestCase):
                 self.assertIsNotNone(inventory.spec_for(inventory.STATE, rel))
 
     def test_every_canonical_and_optional_project_file_has_a_class(self) -> None:
-        for name in (*xo_structure.CANONICAL_FILES, *xo_structure.OPTIONAL_FILES):
+        for name in (*xo_structure.CANONICAL_FILES, "agent.json"):
             with self.subTest(file=name):
                 self.assertIsNotNone(inventory.spec_for(inventory.PROJECT, name))
                 self.assertIn(name, inventory.names(inventory.PROJECT))

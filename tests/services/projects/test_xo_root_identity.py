@@ -9,7 +9,7 @@ Two invariants the Space tabs depend on:
    into one node. This is what made the Timeline plot one project while
    Files listed five: the renamed project's git history was read from a
    different, git-less folder.
-2. **The XO root the Setup tab saves is the root the process boots with.**
+2. **The XO root Settings saves is the root the process boots with.**
    ``app/core/config.py`` reads ``<state root>/roots.env`` at startup, under the same
    precedence install.sh uses: shell/container env > roots.env > .env.
 """
@@ -171,7 +171,7 @@ class MixedCaseFolderTests(unittest.TestCase):
 
 
 class StorageRootBootTests(unittest.TestCase):
-    """The server's roots.env loader — the seam that makes the Setup tab's XO
+    """The server's roots.env loader — the seam that makes Settings' XO
     root take effect for every tab after a restart."""
 
     def _load(self, state_root: Path, shell_keys: frozenset[str]):

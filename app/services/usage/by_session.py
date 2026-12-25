@@ -4,7 +4,7 @@ The same view for every runtime: a row per session (its sub-agents in it and lis
 under it), per-day totals by model, by session and by tool. A session starts at its
 first activity (a sent message or a model call); its turns are its model calls; one
 whose messages have no recorded call is listed with its usage unknown, never zero. Its shape is the one
-``visualizer/session_telemetry`` merges across runtimes.
+``app/services/activity/session_overview.py`` merges across runtimes.
 """
 from __future__ import annotations
 

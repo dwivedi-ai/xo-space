@@ -183,7 +183,7 @@ class InstallScript(unittest.TestCase):
 
 class Build(unittest.TestCase):
     def test_what_is_left_out(self):
-        for name in ("tests/test_x.py", ".github/workflows/ci.yml", "brand/screenshots/setup.png", "README.md",
+        for name in ("tests/test_x.py", ".github/workflows/ci.yml", "README.md",
                      "install.sh", "cowork-api.sh", "requirements.txt", "plugins/quirq/x.py", "install/build.py",
                      "install/requirements.lock"):
             self.assertTrue(build.is_left_out(name), name)

@@ -33,16 +33,6 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _resolve_user_id() -> str:
-    """
-    The owning user: auth state, else the Coder workspace owner, else
-    ``"local"``. Resolution lives in
-    :mod:`app.core.identity.space` so all three records that carry
-    an identity agree on it.
-    """
-    return coder_identity.resolve_user_id()
-
-
 def _warn_unreadable_once(path: Path) -> None:
     key = str(path)
     if key in _UNREADABLE_WARNED:
@@ -82,7 +72,7 @@ def fill_identity(
         current = {}
 
     # Resolved once: the guard below needs it, and so does ``values``.
-    resolved_owner = _resolve_user_id()
+    resolved_owner = coder_identity.resolve_user_id()
     owner_is_upgradable = (
         upgrade_placeholder_owner
         and coder_identity.is_placeholder_user_id(current.get("owner_user_id"))

@@ -39,7 +39,7 @@ class ActivityStateTests(unittest.TestCase):
                 "updated_at_ms": 1_700_000_001_000,
             }]
 
-            with patch.object(activity, "_resolve_user_id", return_value="local-user"):
+            with patch.object(activity.coder_identity, "resolve_user_id", return_value="local-user"):
                 activity.apply(
                     target,
                     rows,
@@ -83,7 +83,7 @@ class ActivityStateTests(unittest.TestCase):
             payload = json.loads(workspace_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["open_sessions"][0]["project_id"], "demo")
 
-    def test_visualizer_scope_ignores_legacy_project_activity_file(self) -> None:
+    def test_project_scope_ignores_legacy_project_activity_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             projects_root = root / "xo-projects"
@@ -104,7 +104,7 @@ class ActivityStateTests(unittest.TestCase):
                 patch.dict(os.environ, {"XO_PROJECTS_ROOT": str(projects_root)}),
                 patch.object(state, "project_activity_path", return_value=machine_path),
             ):
-                scope = scopes.VisualizerScope("demo")
+                scope = scopes.ProjectScope("demo")
                 payload = scope.read_activity()
 
             self.assertEqual(payload["open_sessions"][0]["session_id"], "current")

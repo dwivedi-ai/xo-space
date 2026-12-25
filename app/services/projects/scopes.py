@@ -10,7 +10,7 @@ from app.core.paths import project_layout
 from app.agents.shared.sessions import index as session_index
 from app.core import secrets_file as agent_env
 from app.services.projects.metadata import peers_store
-from app.core.storage import reader as visualizer_reader
+from app.core.storage import reader
 from app.services.projects.metadata import todos_store
 from app.core.paths import activity as watcher_state
 
@@ -53,11 +53,11 @@ class SecretsScope:
         return True
 
 
-# ── Visualizer scopes (read-only) ──────────────────────────────────────────────
+# ── Project and Space scopes ──────────────────────────────────────────────────
 
 
 class _XoReader:
-    """Shared read helpers for both visualizer scopes."""
+    """Shared read helpers for both scopes."""
 
     _xo_root: Path
     _runtime_root: Optional[Path]
@@ -85,7 +85,7 @@ class _XoReader:
 
     def _read_runtime_json(self, relative: str) -> Optional[dict]:
         path = self._runtime_path(relative)
-        return visualizer_reader.read_json(path) if path is not None else None
+        return reader.read_json(path) if path is not None else None
 
     def _read_session_index(self) -> dict[str, dict]:
         """The adapter-written rows for this scope, merged across shards."""
@@ -94,10 +94,10 @@ class _XoReader:
     # ── The reads the BFF routes make ────────────────────────────────
 
     def read_todos(self) -> Optional[dict]:
-        return visualizer_reader.read_json(self._xo_root / self._TODOS)
+        return reader.read_json(self._xo_root / self._TODOS)
 
     def read_activity(self) -> Optional[dict]:
-        return visualizer_reader.read_json(self._activity_path)
+        return reader.read_json(self._activity_path)
 
     def read_timeline(
         self,
@@ -109,29 +109,19 @@ class _XoReader:
         path = self._timeline_path()
         if path is None:
             return []
-        return visualizer_reader.read_jsonl_tail_reverse(
+        return reader.read_jsonl_tail_reverse(
             path,
             limit=limit,
             before_ts=before,
             types=types,
         )
 
-    def read_sessionslist(self) -> dict[str, dict]:
-        """Merged sessionslist (adapter rows + watcher augment rows).
-
-        Returns the flat ``{<composite_key>: <merged_row>}`` map the
-        BFF endpoints serve. Empty dict if the adapter has never
-        written a row for this scope.
-        """
-        base = self._read_session_index()
-        return visualizer_reader.merge_sessionslist(base, self.saved_session_counts())
-
     def saved_session_counts(self) -> Optional[dict]:
         """The watcher's own counts per session (``sessions-augment.json``)."""
         return self._read_runtime_json(self._SESSIONS_AUG)
 
 
-class VisualizerScope(_XoReader):
+class ProjectScope(_XoReader):
     """Read-only handle over ``<project>/.xo/`` for one project."""
 
     def __init__(self, project_id: str) -> None:
@@ -153,7 +143,7 @@ class VisualizerScope(_XoReader):
         if doc is not None:
             return doc
         # Read-through to the pre-move copy (syncplan T19, migration).
-        return visualizer_reader.read_json(self._xo_root / relative)
+        return reader.read_json(self._xo_root / relative)
 
     def project_exists(self) -> bool:
         """Whether the project directory exists on disk.
@@ -163,7 +153,7 @@ class VisualizerScope(_XoReader):
         """
         return project_layout.project_dir_exists(self.project_id)
 
-    # ── Todos CRUD (delegates to visualizer.todos_store) ──────────────
+    # ── Todos CRUD (delegates to todos_store) ──────────────
 
     def _todos_path(self):
         # Path is hidden behind this handle so route files don't need
@@ -186,7 +176,7 @@ class VisualizerScope(_XoReader):
         # field existed, nothing could set it.
         return todos_store.delete_todo(self._todos_path(), todo_id, **kwargs)
 
-    # ── Peers CRUD (delegates to visualizer.peers_store) ──────────────
+    # ── Peers CRUD (delegates to peers_store) ──────────────
     # The other authored document in the synced tier, and the same shape as the
     # todos block above: the routes are its only writer and the store raises a
     # ``(code, message)`` error.
@@ -240,7 +230,7 @@ class VisualizerScope(_XoReader):
         return ref.slug
 
 
-class WorkspaceVisualizerScope(_XoReader):
+class SpaceScope(_XoReader):
     """Read-only handle over the workspace tier (aggregate of all projects)."""
 
     def __init__(self) -> None:
@@ -258,7 +248,7 @@ class WorkspaceVisualizerScope(_XoReader):
 
     def _read_session_index(self) -> dict[str, dict]:
         """The workspace union, which is one whole file."""
-        doc = visualizer_reader.read_json(
+        doc = reader.read_json(
             project_layout.workspace_sessions_dir() / "sessionslist.json"
         )
         return doc if isinstance(doc, dict) else {}
@@ -268,30 +258,30 @@ class WorkspaceVisualizerScope(_XoReader):
 # ── Resolver ──────────────────────────────────────────────────────────────────
 
 
-ScopeHandle = Union[Path, SecretsScope, VisualizerScope, WorkspaceVisualizerScope]
+ScopeHandle = Union[Path, SecretsScope, ProjectScope, SpaceScope]
 
 
 def resolve_scope(name: str, *args) -> ScopeHandle:
     """Resolve a scope name to its handle.
 
     Returns a ``Path`` for filesystem scopes, or a domain-specific
-    handle (``SecretsScope``, ``VisualizerScope``,
-    ``WorkspaceVisualizerScope``).
+    handle (``SecretsScope``, ``ProjectScope``,
+    ``SpaceScope``).
 
     Variadic ``args`` carry scope-specific positional inputs:
-    ``"xo-projects-visualizer"`` takes a ``project_id``; the others
+    ``"xo-project"`` takes a ``project_id``; the others
     take none.
     """
     if name == "xo-projects":
         return project_layout.xo_projects_root()
     if name == "secrets":
         return SecretsScope()
-    if name == "xo-projects-visualizer":
+    if name == "xo-project":
         if len(args) != 1 or not isinstance(args[0], str):
             raise ScopeNotFound(
-                "xo-projects-visualizer requires a project_id string argument"
+                "xo-project requires a project_id string argument"
             )
-        return VisualizerScope(args[0])
-    if name == "xo-workspace-visualizer":
-        return WorkspaceVisualizerScope()
+        return ProjectScope(args[0])
+    if name == "xo-space":
+        return SpaceScope()
     raise ScopeNotFound(f"Unknown scope: {name!r}")

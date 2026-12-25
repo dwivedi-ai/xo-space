@@ -1,12 +1,12 @@
-"""Pure JSON readers for visualizer and watcher state.
+"""Pure JSON readers for what the activity watcher writes.
 
 Space-level (``app/core/storage``): the one file-reading module the
 BFF routes' scope handles call. Returns plain dicts; never touches an
 agent runtime's native storage under ``~``. It reads portable
-visualizer files from project/workspace ``.xo/`` and ephemeral activity
+files from project/workspace ``.xo/`` and ephemeral activity
 from ``~/.quirq/cache/activity/``. Path resolution and clamping live in
 the caller (see ``app/services/projects/scopes.py``
-``VisualizerScope`` / ``WorkspaceVisualizerScope``).
+``ProjectScope`` / ``SpaceScope``).
 
 Two non-trivial readers:
 
@@ -52,7 +52,7 @@ def read_json(path: Path) -> Optional[dict]:
             return None
         return json.loads(text)
     except (OSError, json.JSONDecodeError) as exc:
-        logger.warning("visualizer.read_json failed for %s: %s", path, exc)
+        logger.warning("read_json failed for %s: %s", path, exc)
         return None
 
 
@@ -93,7 +93,7 @@ def read_jsonl_tail_reverse(
     try:
         raw = read_text_guarded(path, max_bytes=None).splitlines()
     except OSError as exc:
-        logger.warning("visualizer.read_jsonl_tail_reverse io failed for %s: %s", path, exc)
+        logger.warning("read_jsonl_tail_reverse io failed for %s: %s", path, exc)
         return []
 
     matches: list[dict] = []
@@ -104,7 +104,7 @@ def read_jsonl_tail_reverse(
         try:
             ev = json.loads(line)
         except json.JSONDecodeError:
-            logger.warning("visualizer: dropping malformed timeline line in %s", path)
+            logger.warning("dropping malformed timeline line in %s", path)
             continue
         if not isinstance(ev, dict):
             continue

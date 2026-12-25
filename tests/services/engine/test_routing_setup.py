@@ -35,8 +35,6 @@ from tests.kits.chats_kit import CHOICE
 from tests.kits.engine_kit import AGENT
 from tests.services.engine.test_chats_flows import PC, TH, FlowTestCase, done, start
 
-#: The fake's catalog (``claude.MODELS``), by id; Haiku 4.5 takes no effort.
-MODEL_IDS = ["default", "haiku", "claude-haiku-4-5-20251001"]
 #: The model question over live 2.1.306's catalog (``claude.LIVE_MODELS``): one option per family, each
 #: saying what its model is for.
 LIVE_FAMILIES = {"opus": "Opus 5.5: For complex work and everyday tasks",

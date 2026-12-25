@@ -7,8 +7,8 @@
   DELETE /api/inbox/{item_id}                       {item_id, deleted} (idempotent)
 
 Declarative over app.services.inbox.service (the Inbox is a property of the
-Space, so its package sits beside swarm_api rather than under
-cowork_agent; typed errors become HTTP through ``bff/errors.py``).
+Space, not of an agent; typed errors become HTTP through
+``app/routers/shared/errors.py``).
 Plain ``def`` handlers: the service does file I/O, so FastAPI
 runs them in its threadpool. No os/pathlib in this module (BFF rule P2).
 The id shape and the list statuses are the service's own, not a copy.

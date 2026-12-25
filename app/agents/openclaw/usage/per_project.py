@@ -1,4 +1,4 @@
-"""Replay the portion of a project's native log observed by the visualizer."""
+"""Replay the portion of a project's native log read by the activity watcher."""
 import os
 import logging
 from pathlib import Path

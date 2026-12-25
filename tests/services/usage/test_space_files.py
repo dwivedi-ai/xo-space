@@ -150,7 +150,7 @@ class WorkspaceViewFileTests(unittest.TestCase):
         outlast the default 30 s window and make the second call due again —
         a wall-clock flake, and a hermeticity leak besides."""
         with tempfile.TemporaryDirectory() as tmp:
-            root = _workspace(tmp)
+            _workspace(tmp)
             with patch.dict(
                 os.environ,
                 {
@@ -201,7 +201,7 @@ class AbandonedWorkspaceStateTests(unittest.TestCase):
             json.dumps({"schema": 1, "open_sessions": []}), encoding="utf-8"
         )
         (xo / "timeline.jsonl").write_text("{}\n", encoding="utf-8")
-        # sinks/timeline.py rotates to timeline.<stamp>.jsonl and keeps 5
+        # metadata/timeline.py rotates to timeline.<stamp>.jsonl and keeps 5
         (xo / "timeline.20260825T120000Z.jsonl").write_text("{}\n", encoding="utf-8")
         (xo / "sessions").mkdir(exist_ok=True)
         (xo / "sessions" / "sessionslist.json").write_text("{}", encoding="utf-8")

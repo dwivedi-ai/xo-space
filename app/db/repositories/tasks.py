@@ -62,30 +62,6 @@ def get(conn: sqlite3.Connection | Writes, task_id: str) -> Task | None:
 
 
 @dataclass(frozen=True)
-class Report:
-    """One ``task_reports`` row: a report as its thread made it."""
-
-    seq: int
-    task_id: str
-    text: str
-    by: str
-    at: str
-
-
-#: A report row's columns, in order.
-REPORT_COLUMNS = ("seq", "task_id", "text", "by", "at")
-
-
-def reports(conn: sqlite3.Connection | Writes, task_id: str, *, limit: int,
-            before: int | None = None) -> list[Report]:
-    """The task's reports, newest first, at most ``limit``; ``before`` (a
-    report's seq) pages back."""
-    return [Report(*row) for row in conn.execute(
-        f"SELECT {', '.join(REPORT_COLUMNS)} FROM task_reports WHERE task_id = ? AND seq < ? "
-        "ORDER BY seq DESC LIMIT ?", (task_id, before if before is not None else 2 ** 62, limit))]
-
-
-@dataclass(frozen=True)
 class Round:
     """One round of a task: its number (from 1), when it began, and the results submitted in it, oldest first."""
 
