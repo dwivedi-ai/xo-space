@@ -27,7 +27,7 @@ anyio>=4.2.0
 # (adapters/codex/app_server_rpc.py, lazily imported). Already installed via
 # uvicorn[standard]; declared because we import it directly. The floor is the
 # release that added websockets.asyncio.client.unix_connect.
-websockets>=13.0
+websockets>=17.4
 
 # Time zones — calendar schedules (utils/schedule_rule.py) name IANA zones
 # through the stdlib's zoneinfo, which needs a zone database: tzdata ships one
