@@ -25,8 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_DEFAULT_ENV_PATH = _REPO_ROOT / ".env"
+from app.core.paths import ENV_FILE as _DEFAULT_ENV_PATH, REPO_ROOT as _REPO_ROOT
 
 # Env var names — single source of truth so the router and skill docs
 # don't drift from the storage code.

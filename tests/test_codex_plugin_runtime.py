@@ -51,7 +51,9 @@ class CodexPluginRuntimeTests(unittest.TestCase):
             "print('server reached')\n"
         )
         (self.source / "utils" / "commands").mkdir(parents=True)
-        for relative in ("utils/__init__.py", "utils/runtime_env.py", "utils/passed_on.py",
+        (self.source / "app" / "core").mkdir(parents=True)
+        for relative in ("app/__init__.py", "app/core/__init__.py", "app/core/paths.py",
+                         "utils/__init__.py", "utils/runtime_env.py", "utils/passed_on.py",
                          *(f"utils/commands/{path.name}" for path in (ROOT / "utils/commands").glob("*.py"))):
             shutil.copyfile(ROOT / relative, self.source / relative)
         self.record = self.root / "server.json"

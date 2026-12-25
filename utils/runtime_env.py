@@ -2,7 +2,8 @@
 
 Two things both ``services/`` and ``utils/`` have to agree on, defined once:
 
-- ``quirq_state_dir()`` — the machine-local Quirq state root. Re-exported by
+- ``quirq_state_dir()`` — the machine-local Quirq state root, defined in
+  ``app/core/paths.py``. Re-exported by
   ``services.storage.paths`` (the documented entry point for
   service code); ``utils/commands/scheduler.py`` imports it from here because
   ``utils/`` must not import ``services/``.
@@ -11,7 +12,7 @@ Two things both ``services/`` and ``utils/`` have to agree on, defined once:
   only lower bound on a job's interval (it is called once per tick, so a
   shorter interval could not be honoured).
 
-No other module reads these two environment variables.
+No other module reads ``QUIRQ_WATCHER_INTERVAL_SECONDS``.
 """
 
 from __future__ import annotations
@@ -19,14 +20,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-ENV_STATE_ROOT = "QUIRQ_STATE_ROOT"
+from app.core.paths import ENV_STATE_ROOT, quirq_state_dir  # noqa: F401  (both re-exported)
+
 ENV_WATCHER_INTERVAL = "QUIRQ_WATCHER_INTERVAL_SECONDS"
-
-
-def quirq_state_dir() -> Path:
-    """``~/.quirq/`` or ``$QUIRQ_STATE_ROOT``."""
-    configured = (os.getenv(ENV_STATE_ROOT, "") or "").strip()
-    return Path(configured).expanduser() if configured else Path.home() / ".quirq"
 
 
 def logs_dir() -> Path:

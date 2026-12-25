@@ -51,12 +51,12 @@ import json
 import re
 from pathlib import Path
 
+from app.core.paths import SKILLS_CATALOG
 from services.cowork_agent.registry import agent_registry
 from services.cowork_agent.registry.settings import load_agent_config
 from utils.commands import CommandSpec, CommandSpecError, run_spec
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-CATALOG_PATH = _REPO_ROOT / "config" / "skills" / "catalog.json"
+CATALOG_PATH = SKILLS_CATALOG
 
 DEFAULT_TIMEOUT_SECONDS = 300
 _SKILL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

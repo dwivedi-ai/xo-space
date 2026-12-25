@@ -31,11 +31,9 @@ import os
 from pathlib import Path
 from typing import Any
 
+from app.core.paths import AGENTS_DIR
 from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.registry.agent_registry import runtimes, space_agent
-
-
-_AGENTS_DIR = Path(__file__).resolve().parents[1] / "config" / "agents"
 
 
 def _capabilities_path(agent: str) -> Path:
@@ -45,7 +43,7 @@ def _capabilities_path(agent: str) -> Path:
     Sourced from the agent's own config dir, not a hardcoded table, so adding
     a backend is "drop a folder" and no core file names an agent.
     """
-    return _AGENTS_DIR / agent / "capabilities.json"
+    return AGENTS_DIR / agent / "capabilities.json"
 
 
 def _load_capabilities(agent: str) -> dict | None:
@@ -63,10 +61,10 @@ def _load_capabilities(agent: str) -> dict | None:
 
 def _known_agents() -> list[str]:
     """Agents that ship a ``capabilities.json`` (for valid-list messages)."""
-    if not _AGENTS_DIR.is_dir():
+    if not AGENTS_DIR.is_dir():
         return []
     return sorted(
-        d.name for d in _AGENTS_DIR.iterdir()
+        d.name for d in AGENTS_DIR.iterdir()
         if d.is_dir() and (d / "capabilities.json").is_file()
     )
 

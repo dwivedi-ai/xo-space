@@ -55,8 +55,9 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 if not __package__:
-    # Run as a file: put the xo-space root on the path for the shared modules.
-    sys.path.insert(0, str(HERE.parents[1]))
+    # Run as a file: put the xo-space root, the folder that holds app/core/, on
+    # the path for the shared modules (app/core/paths.py can't be asked yet).
+    sys.path.insert(0, str(next(p for p in HERE.parents if (p / "app" / "core" / "paths.py").is_file())))
 
 from services.launchpad import events  # noqa: E402
 from services.launchpad import git_commands  # noqa: E402
