@@ -130,6 +130,7 @@ def _gets(client) -> dict[str, Any]:
           mock.patch.object(query, "datetime", Today)):
         out = {path: _answer(client.get(path)) for path in paths}
     out["/health"]["body"]["timestamp"] = "<now>"
+    out["/health"]["body"]["version"] = "<version>"       # raised with every release (app/core/version.py)
     for key in ("pid", "instance_id"):
         out["/space/server/status"]["body"][key] = f"<{key}>"
     remote = out["/api/remote-control/status"]["body"]

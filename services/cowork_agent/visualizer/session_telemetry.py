@@ -27,7 +27,7 @@ class SessionTelemetryUnavailable(RuntimeError):
 
 
 # Last logged reason per unavailable provider. The watcher rebuilds this view
-# every few seconds, and a runtime that is simply not installed (no Codex
+# every few seconds, and a runtime that is simply not installed (no
 # state DB, say) would otherwise repeat the identical warning for
 # the life of the process. Log a reason once; a changed reason or a recovery
 # is news and logs again. Setup → Intelligence layer shows the live

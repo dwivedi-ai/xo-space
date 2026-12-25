@@ -68,31 +68,3 @@ class FilePreviewResponse(BaseModel):
     place: Optional[str] = None
     bom: bool = False
     line_endings: Optional[str] = None
-
-
-class FileHistoryCommit(BaseModel):
-    """One commit touching the file.
-
-    ``additions``/``deletions`` are ``None`` when git has no counts to
-    give: a binary file, or a commit that only renamed it. ``path`` is
-    the file's name at that commit — echo it back as ``commit_path``
-    back as ``commit_path`` when asking /file for that version, so
-    renamed files resolve under the name the commit knew.
-    """
-
-    hash: str
-    short_hash: str
-    author: str
-    date: Optional[str] = None
-    subject: str
-    additions: Optional[int] = None
-    deletions: Optional[int] = None
-    path: Optional[str] = None
-
-
-class FileHistoryResponse(BaseModel):
-    project_id: str
-    relative_path: str
-    is_repo: bool
-    items: list[FileHistoryCommit]
-    total: int

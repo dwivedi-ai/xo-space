@@ -172,7 +172,7 @@ class CreateTodoRequest(_ForbidExtra):
     """POST /api/xo-projects/{id}/todos — create a new todo.
 
     ``runtime`` is required so the watcher's read path can keep them
-    discriminable from Claude-derived rows. ``session_id`` defaults
+    discriminable from rows an agent wrote. ``session_id`` defaults
     to the ``"_project"`` pseudo-session so callers that don't have
     a session concept don't have to invent one. Both fields are
     sanitised (alnum + a small set of separators) before any FS
@@ -310,42 +310,6 @@ class ActivityResponse(_ForbidExtra):
     project_id: Optional[str] = None
     updated_at: Optional[str] = None
     open_sessions: list[OpenSession]
-
-
-# ── /timeline ─────────────────────────────────────────────────────────────────
-
-
-class TimelineEvent(_ForbidExtra):
-    ts: str
-    type: str
-    # The project's pid (.xo/project.json), on every line written since the
-    # state root had folders; absent on older lines.
-    pid: Optional[str] = None
-    session_id: Optional[str] = None
-    runtime: Optional[str] = None
-    project_id: Optional[str] = None
-    user_id: Optional[str] = None
-    agent: Optional[str] = None
-    outcome: Optional[str] = None
-    todo: Optional[dict] = None
-    todo_id: Optional[str] = None
-    status: Optional[str] = None
-    path: Optional[str] = None
-    peer_user_id: Optional[str] = None
-    files: Optional[list[str]] = None
-    peers: Optional[list[str]] = None
-    workitem_id: Optional[str] = None
-    title: Optional[str] = None
-    kind: Optional[str] = None
-    issue: Optional[dict] = None
-    assignee: Optional[str] = None
-    state_reason: Optional[str] = None
-
-
-class TimelineResponse(_ForbidExtra):
-    project_id: Optional[str] = None
-    events: list[TimelineEvent]
-    next_cursor: Optional[str] = None
 
 
 # ── /github/issues ──────────────────────────────────────────────────────────

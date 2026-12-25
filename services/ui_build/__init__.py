@@ -21,9 +21,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.paths import REPO_ROOT
 from services.storage.layout import cache_dir
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = REPO_ROOT / "install" / "ui-build.json"
 #: Points Space at a local build.
 DIR_ENV = "XO_UI_DIR"

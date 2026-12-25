@@ -9,20 +9,12 @@ fallback when a workspace-tier file isn't present yet.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
-from typing import Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 
 from app.schemas.projects.activity import (
     ActivityResponse,
     OpenSession,
-    TimelineEvent,
-    TimelineResponse,
-)
-from routers.cowork_agent.bff._visualizer_presenter import (
-    bad_query as _bad_query,
-    parse_types_param as _parse_types_param,
 )
 from services.cowork_agent import scopes
 
@@ -72,41 +64,3 @@ def workspace_activity() -> ActivityResponse:
     )
 
 
-# ── /api/xo-projects/timeline ────────────────────────────────────────────────
-
-
-@router.get(
-    "/api/xo-projects/timeline",
-    response_model=TimelineResponse,
-    response_model_exclude_unset=True,
-)
-def workspace_timeline(
-    limit: int = Query(100, ge=1, le=500),
-    before: Optional[str] = Query(None),
-    types: Optional[str] = Query(None),
-) -> TimelineResponse:
-    """Multiplexed workspace timeline. Each event tagged with ``project_id``.
-
-    Reads ``~/.quirq/projects/timeline.jsonl``: history in the state root,
-    beside the per-project timelines. Empty if the watcher has not materialised it yet.
-    """
-    if before is not None:
-        try:
-            datetime.fromisoformat(before.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise _bad_query("before must be an ISO-8601 timestamp") from exc
-
-    type_set = _parse_types_param(types)
-    workspace = scopes.resolve_scope("xo-workspace-visualizer")
-    events = workspace.read_timeline(limit=limit, before=before, types=type_set)
-
-    out: list[TimelineEvent] = []
-    for ev in events:
-        try:
-            out.append(TimelineEvent(**ev))
-        except Exception:
-            logger.warning("timeline: dropping an event that failed validation")
-            continue
-
-    next_cursor = out[-1].ts if len(out) == limit else None
-    return TimelineResponse(project_id=None, events=out, next_cursor=next_cursor)

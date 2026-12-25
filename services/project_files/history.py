@@ -1,10 +1,8 @@
 """Git history of one file inside a project, for the previewer.
 
-The previewer's version picker answers two questions only the project's
-own git repository can: "who edited this file, and when" (the version
-list, via ``git log --follow``), and "what did it say back then" (one
-version's content, via ``git show``). These helpers shape that output;
-they never write to the repository.
+The previewer shows what a file said at one commit (``git show``), and the
+version list (services/coworker/versions.py) finds the repository through the
+same checks. These helpers never write to the repository.
 
 Path validation is delegated to ``project_layout.read_project_file``
 (called with ``max_bytes=0``), so the address space stays exactly the
@@ -34,10 +32,6 @@ GIT_TIMEOUT_SECONDS = 10
 # (PREVIEW_MAX_BYTES in the BFF).
 VERSION_MAX_CHARS = 256 * 1024
 _COMMIT_RE = re.compile(r"[0-9a-fA-F]{4,40}")
-# Fields split by unit separators, records by a record separator: none of
-# the four can appear in a hash, a name, an ISO date, or a one-line subject
-# the way a subject could contain any printable delimiter.
-_LOG_FORMAT = "%x1e%H%x1f%an%x1f%aI%x1f%s"
 
 
 def _git(args: list[str], cwd: Path, ceiling: Path | None = None) -> CommandResult | None:
@@ -71,71 +65,6 @@ def _repo_toplevel(file_dir: Path, project_root: Path) -> Path | None:
     return toplevel
 
 
-def _parse_stat(value: str) -> int | None:
-    """A numstat count: an int, or ``None`` for binary's ``-``."""
-    try:
-        return int(value)
-    except ValueError:
-        return None
-
-
-def _numstat_path(raw: str) -> str:
-    """The file's name *at that commit*, from a numstat path field.
-
-    numstat spells a rename ``old => new`` — or, with a shared prefix,
-    ``dir/{old => new}/file`` — and the new side is the name the commit
-    left the file with, which is the name ``git show`` must be asked
-    about when diffing that commit later.
-    """
-    if "{" in raw and " => " in raw:
-        return re.sub(r"\{[^{}]* => ([^{}]*)\}", r"\1", raw).replace("//", "/")
-    if " => " in raw:
-        return raw.split(" => ")[-1]
-    return raw
-
-
-def _parse_log(stdout: str) -> list[dict]:
-    """Split ``--format=_LOG_FORMAT --numstat`` output into commit dicts.
-
-    Each \\x1e record is a header line (hash, author, ISO date, subject)
-    followed by numstat lines; ``--follow`` limits the log to one path,
-    so the first numstat line is the file's own +/- for that commit. A
-    commit that only renames the file has no numstat counts — its entry
-    keeps ``None`` there, which the UI reads as "nothing to show".
-    """
-    items: list[dict] = []
-    for record in stdout.split("\x1e"):
-        record = record.strip("\n")
-        if not record:
-            continue
-        head, _, stats = record.partition("\n")
-        fields = head.split("\x1f")
-        if len(fields) != 4:
-            continue
-        commit_hash, author, date, subject = fields
-        additions = deletions = path = None
-        for line in stats.splitlines():
-            parts = line.split("\t")
-            if len(parts) >= 3:
-                additions = _parse_stat(parts[0])
-                deletions = _parse_stat(parts[1])
-                path = _numstat_path("\t".join(parts[2:]))
-                break
-        items.append(
-            {
-                "hash": commit_hash,
-                "short_hash": commit_hash[:9],
-                "author": author,
-                "date": date,
-                "subject": subject,
-                "additions": additions,
-                "deletions": deletions,
-                "path": path,
-            }
-        )
-    return items
-
-
 def _locate_repo_file(name: str, relative_path: str) -> dict | None:
     """Resolve a project file and the repository owning it, if any.
 
@@ -164,52 +93,6 @@ def _locate_repo_file(name: str, relative_path: str) -> dict | None:
     }
 
 
-def file_git_history(name: str, relative_path: str, *, limit: int = 50) -> dict | None:
-    """Commits that touched one project file, newest first.
-
-    Returns ``None`` when the project or the file does not exist, and
-    raises ``ValueError`` for an unsafe ``relative_path`` — the same
-    contract as :func:`project_layout.read_project_file`, which performs
-    the validation. A project with no git repository (or with git
-    missing from the host) reports ``is_repo: False`` rather than
-    erroring: for the previewer that is a state, not a failure.
-    """
-    located = _locate_repo_file(name, relative_path)
-    if located is None:
-        return None
-
-    result = {
-        "project_id": located["project_id"],
-        "relative_path": located["rel"],
-        "is_repo": False,
-        "items": [],
-    }
-    toplevel = located["toplevel"]
-    if toplevel is None:
-        return result
-    result["is_repo"] = True
-
-    in_repo = located["in_repo"]
-    proc = _git(
-        [
-            "log",
-            "--follow",
-            "--numstat",
-            "-n",
-            str(limit),
-            f"--format={_LOG_FORMAT}",
-            "--",
-            in_repo,
-        ],
-        cwd=toplevel,
-    )
-    # An empty repo (no HEAD yet) makes git log fail; an untracked file
-    # makes it succeed with no output. Both are honestly "no commits".
-    if proc is not None and proc.returncode == 0:
-        result["items"] = _parse_log(proc.stdout)
-    return result
-
-
 def safe_repo_path(value: str) -> str:
     """A path inside a repository handed back by a client (see
     :func:`_safe_repo_pathspec`); ``ValueError`` when it isn't safe."""
@@ -219,7 +102,7 @@ def safe_repo_path(value: str) -> str:
 def _safe_repo_pathspec(value: str) -> str:
     """A historical path handed back by a client, made safe for git.
 
-    It came from this module's own history payload, but by the time it
+    It came from a version list this server sent, but by the time it
     returns it is client input: it must stay a relative, option-free,
     traversal-free path. It is only ever used as a pathspec *inside* the
     repository, so the blast radius of a novel bypass is showing a diff
@@ -248,7 +131,7 @@ def read_file_at_commit(
 
     ``relative_path`` is the file as it exists *today* — it anchors
     validation and repo discovery. ``commit_path`` is the file's name at
-    that commit (the ``path`` field of the matching history item), which
+    that commit (the ``path`` of its entry in the version list), which
     differs from today's name across renames; without it, ``git show``
     would be asked about a path the old commit never knew.
 

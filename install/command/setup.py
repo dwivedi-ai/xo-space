@@ -100,6 +100,10 @@ def _check(places: Places, projects: str | None) -> None:
     link = places.link
     if os.path.lexists(link) and not (link.is_symlink() and _ours(places, link)):
         raise Problem(f"{link} already exists and isn't from this installer. Move it away and run the installer again.")
+    for one, other in ((places.state, places.programs), (places.programs, places.state)):
+        if one == other or other in one.parents:
+            raise Problem(f"The program ({places.programs}) and its data ({places.state}) can't be inside one another: "
+                          "removing one would remove the other. Choose another XO_SPACE_HOME or QUIRQ_STATE_ROOT.")
     if projects:
         chosen = Path(os.path.abspath(os.path.expanduser(projects)))
         for own in (places.programs, places.state):
@@ -116,7 +120,9 @@ def _adopt(places: Places, say: Say) -> None:
     old = old_install()
     if not old or Path(old["state_root"]) != places.state or read_json(places.settings):
         return
-    say(f"Found your earlier XO Space. Its settings and data in {places.state} are used where they are.")
+    say(f"Found your earlier XO Space. Its settings and data in {places.state} are used where they are.\n"
+        "Don't run the earlier one's uninstall.sh: it would remove them. You can delete its folder instead"
+        + (f" ({old['repo_dir']})." if old.get("repo_dir") else "."))
     found = {}
     if old.get("projects_root"):
         found["projects"] = old["projects_root"]
@@ -147,6 +153,10 @@ def _on_path(places: Places) -> str:
     file = {"zsh": ".zshrc", "bash": ".bash_profile" if mac else ".bashrc",
             "fish": ".config/fish/conf.d/xo-space.fish"}.get(shell, ".profile")
     profile = Path.home() / file
+    if shell == "bash" and mac:                 # bash reads the first of these that exists, and only that one
+        profile = next((p for name in (".bash_profile", ".bash_login", ".profile") if (p := Path.home() / name).exists()),
+                       profile)
+    made = not profile.exists()
     line = (f"fish_add_path {shlex.quote(folder)}  {MARK}" if shell == "fish"
             else f'export PATH={shlex.quote(folder)}:"$PATH"  {MARK}')
     try:
@@ -155,6 +165,7 @@ def _on_path(places: Places) -> str:
             profile.parent.mkdir(parents=True, exist_ok=True)
             with open(profile, "a", encoding="utf-8") as stream:
                 stream.write(("" if not text or text.endswith("\n") else "\n") + line + "\n")
+            settings.change(places, path_file_made=made)
         settings.change(places, path_file=str(profile))
     except (OSError, UnicodeError):
         return f"\nThe command is {places.link}. Its folder isn't on your PATH."

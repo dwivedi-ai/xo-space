@@ -7,7 +7,7 @@ description: Use when the user mentions Quirq, xo-space, the XO workspace / cont
 
 Quirq (repo: `xo-space`) is a FastAPI server the user runs **locally**. It
 brokers coding-agent runtimes, owns the `xo-projects` model, and serves its
-own web UI at `<base_url>/space/`. Default port 5002 (falls back to 5003).
+own web UI at `<base_url>/`. Default port 5002 (falls back to 5003).
 The server's lifecycle belongs to the **user**, not to you.
 
 ## Always start with discovery (read-only)
@@ -28,7 +28,7 @@ object with `state`: `running`, `installed`, or `not_installed`.
 **`running`** — proceed with whatever was asked. Useful endpoints:
 - `GET <base_url>/health` — status, stage, auth state, active sessions.
 - `GET <base_url>/api/runtime-config` — resolved port, roots, path status.
-- The web UI: `<base_url>/space/` — send the user there for anything
+- The web UI: `<base_url>/` — send the user there for anything
   interactive (setup, connectors, secrets).
 
 **`installed`** (checkout at `repo_dir`, no live server) — report it, then
@@ -52,6 +52,6 @@ default yourself**. On an explicit yes + directory, follow `/quirq:install`.
    as-is. Updating (re-running `install.sh`, which fast-forwards the
    checkout) only happens if the user explicitly asks to update.
 5. **Never touch `/api/secrets*` or connector endpoints.** Credentials and
-   OAuth flows belong in the `/space/` UI — point the user there.
+   OAuth flows belong in the web UI — point the user there.
 6. If the server misbehaves, report what you observed (exact curl output)
    and let the user decide; do not "fix" it by restarting.

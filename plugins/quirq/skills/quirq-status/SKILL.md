@@ -12,7 +12,7 @@ bash "<plugin-root>/scripts/discover.sh"
 Parse the JSON and report:
 
 - `running`: verify `/health` and `/api/runtime-config` on `base_url`, then give
-  the UI link `<base_url>/space/`, active backend, projects/state roots and health.
+  the UI link `<base_url>/`, active backend, projects/state roots and health.
   Report auth as authenticated/not authenticated only; never print credentials.
 - `installed`: report `repo_dir` and that the server is stopped. Explain that
   asking to open Space or invoking `quirq-start` starts that checkout.

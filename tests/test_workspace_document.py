@@ -1,31 +1,23 @@
-"""Space's data files are real files, materialised by the watcher.
+"""The merged session telemetry is a real file, materialised by the watcher.
 
-``space.json``, ``dashboard.json`` and ``sessions.json`` used to exist only as
-route responses under ``/space/data/``, rebuilt per request behind a 30s
-in-process cache: nothing on disk, nothing shared between processes, gone on
-restart. They are files now, materialised by the watcher and served at
-``/xo/*.json``.
-
-Since syncplan T14 the view name and the file name are different things. The
-graph is written to ``~/.quirq/cache/graph.json`` — it is derived state,
-and ``<XO root>/.xo/space.json`` is the durable Space record, which could not
-survive sharing a path with a file two unlocked writers rebuild. The route
-still answers ``GET /xo/space.json`` with the graph.
-
-T20 finished that move for the other two. ``dashboard.json`` and
-``sessions.json`` are derived from the same walk, so all three views now live
-under ``~/.quirq/cache/`` and ``<XO root>/.xo/`` is left holding only the
-documents a clone would want. The pre-T20 copies are swept, because a stale
-derived file in the synced tier is machine-local telemetry that T21 would
-force-include in the backup tarball.
+``sessions.json`` is derived state, so it lives under ``~/.quirq/cache/`` and is
+served at ``GET /xo/sessions.json``. ``<XO root>/.xo/`` holds only the documents
+a clone would want. The copies older versions left there are swept, because a
+stale derived file in the synced tier is machine-local telemetry that would
+travel in the backup tarball.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _env(tmp: str) -> dict:
-    """Both roots, always. The graph now lands under the state root, so a
+    """Both roots, always. The view lands under the state root, so a
     test that pins only ``XO_PROJECTS_ROOT`` writes into the developer's
     real ``~/.quirq``."""
     return {
@@ -57,104 +49,99 @@ def _workspace(tmp: str) -> Path:
     return root
 
 
-class WorkspaceViewFileTests(unittest.TestCase):
-    def test_each_view_is_its_own_file_in_the_runtime_tier(self) -> None:
-        """Separate files, separate schemas — a reader after the session
-        telemetry does not parse the 168 KB graph to reach it — and all three
-        of them under ``~/.quirq/cache/`` (``workspace/`` from T20 until the state root had folders).
+def _telemetry() -> dict:
+    return {"meta": {"generated_at": datetime.now(timezone.utc).isoformat()}, "sessions": [{"id": "s1"}]}
 
-        The ``<XO root>/.xo/`` glob is the other half of the claim: the views
-        used to land there, and after the move the synced tier must be left
-        holding nothing this sink writes.
-        """
+
+def _builder(**kwargs):
+    kwargs = kwargs or {"side_effect": _telemetry}
+    return patch("services.cowork_agent.visualizer.session_telemetry.build_session_telemetry", **kwargs)
+
+
+class WorkspaceViewFileTests(unittest.TestCase):
+    def test_a_tick_writes_only_the_sessions_view_into_the_runtime_tier(self) -> None:
+        """The workspace graph and dashboard went with the old UI: a tick must
+        not write them, and must not delete what an older version left."""
         with tempfile.TemporaryDirectory() as tmp:
             root = _workspace(tmp)
-            with patch.dict(os.environ, _env(tmp), clear=False):
+            runtime = Path(tmp) / ".quirq" / "cache"
+            runtime.mkdir(parents=True)
+            (runtime / "graph.json").write_text("{}", encoding="utf-8")
+            with patch.dict(os.environ, _env(tmp), clear=False), _builder():
                 views._last_build = 0.0
                 views.apply(force=True)
-                runtime = views.view_path("dashboard").parent
+                self.assertEqual(views.view_path("sessions"), runtime / "sessions.json")
                 names = sorted(p.name for p in runtime.glob("*.json"))
+                left = (runtime / "graph.json").read_text(encoding="utf-8")
                 synced = sorted(p.name for p in (root / ".xo").glob("*.json"))
-                graph = views.graph_path()
-                graph_written = graph.is_file()   # before the tmp dir goes
+                sessions_dir = project_layout.workspace_sessions_dir()
 
-        for expected in ("dashboard.json", "sessions.json"):
-            self.assertIn(expected, names)
+        self.assertEqual(names, ["graph.json", "sessions.json"])
+        self.assertEqual(left, "{}")
+        self.assertEqual(synced, [])
+        self.assertEqual(sessions_dir, runtime / "sessions")
 
-        # T14: the graph is derived, so it lives in the runtime tier and
-        # leaves <XO root>/.xo/space.json for the Space record. T20 moved the
-        # other two files to sit beside it.
-        self.assertEqual(runtime, Path(tmp) / ".quirq" / "cache")
-        self.assertEqual(graph, runtime / "graph.json")
-        self.assertTrue(graph_written)
-        self.assertIn("graph.json", names)
-        self.assertNotIn("space.json", names)
-
-        # T20: none of the three views is written to the synced tier any more.
-        for gone in ("space.json", "dashboard.json", "sessions.json"):
-            self.assertNotIn(gone, synced)
-
-    def test_the_view_files_all_live_under_the_workspace_runtime_dir(self) -> None:
-        """``view_path`` is the one place that knows where a view lives, and
-        every answer it gives is now in the runtime tier."""
+    def test_scaffold_creates_the_file_before_the_first_build(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             _workspace(tmp)
             with patch.dict(os.environ, _env(tmp), clear=False):
-                runtime = project_layout.workspace_runtime_dir()
-                self.assertEqual(runtime, Path(tmp) / ".quirq" / "cache")
-                for name in views.VIEWS:
-                    self.assertEqual(views.view_path(name).parent, runtime)
-                self.assertEqual(
-                    project_layout.workspace_sessions_dir(), runtime / "sessions"
-                )
-
-    def test_scaffold_creates_the_files_before_the_first_build(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = _workspace(tmp)
-            with patch.dict(os.environ, _env(tmp), clear=False):
                 views.scaffold()
-                for name in views.VIEWS:
-                    self.assertTrue(views.view_path(name).is_file())
+                self.assertTrue(views.view_path("sessions").is_file())
                 # a placeholder reads as missing, so a route rebuilds it
-                payload, _age = views.read("space")
+                payload, _age = views.read("sessions")
                 self.assertIsNone(payload)
 
     def test_a_failed_builder_leaves_the_previous_file(self) -> None:
         """Stale beats absent: a route can say how old a file is, it cannot
-        invent one. The old route cache stored only successes, so an expired
-        cache plus a broken builder served a 503."""
+        invent one."""
         with tempfile.TemporaryDirectory() as tmp:
-            root = _workspace(tmp)
+            _workspace(tmp)
             with patch.dict(os.environ, _env(tmp), clear=False):
-                views._last_build = 0.0
-                views.apply(force=True)
-                good, _ = views.read("space")
+                with _builder():
+                    self.assertIsNotNone(views.build("sessions"))
+                good, _ = views.read("sessions")
                 self.assertIsNotNone(good)
-
-                with patch(
-                    "services.cowork_agent.visualizer.space_index.build_space_data",
-                    side_effect=RuntimeError("scan exploded"),
-                ):
-                    views.apply(force=True)
-                after, _ = views.read("space")
+                with _builder(side_effect=RuntimeError("query exploded")):
+                    self.assertIsNone(views.build("sessions"))
+                after, _ = views.read("sessions")
 
         self.assertEqual(after, good)
 
     def test_read_reports_staleness_so_the_route_rebuilds(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = _workspace(tmp)
-            with patch.dict(os.environ, _env(tmp), clear=False):
-                views._last_build = 0.0
-                views.apply(force=True)
-                fresh, age = views.read("space", max_age_s=3600)
+            _workspace(tmp)
+            with patch.dict(os.environ, _env(tmp), clear=False), _builder():
+                views.build("sessions")
+                fresh, age = views.read("sessions", max_age_s=3600)
                 self.assertIsNotNone(fresh)
                 self.assertIsNotNone(age)
-                stale, _ = views.read("space", max_age_s=-1)
+                stale, _ = views.read("sessions", max_age_s=-1)
                 self.assertIsNone(stale)
 
+    def test_concurrent_callers_share_one_build(self) -> None:
+        started, release, calls = threading.Event(), threading.Event(), []
+
+        def build():
+            calls.append(1)
+            started.set()
+            release.wait(5)
+            return _telemetry()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            _workspace(tmp)
+            with patch.dict(os.environ, _env(tmp), clear=False), _builder(side_effect=build), \
+                    ThreadPoolExecutor(2) as pool:
+                leader = pool.submit(views.build, "sessions")
+                self.assertTrue(started.wait(5))
+                follower = pool.submit(views.build, "sessions")
+                time.sleep(0.1)
+                release.set()
+                self.assertEqual(leader.result(5), follower.result(5))
+        self.assertEqual(len(calls), 1)
+
     def test_the_expensive_sink_self_throttles(self) -> None:
-        """The watcher ticks every second; these views walk every mapped file
-        in the workspace, so they must not rebuild on every tick.
+        """The watcher ticks every second; the view queries every runtime's
+        telemetry, so it must not rebuild on every tick.
 
         The window is pinned wide and HOME is pointed at the temp dir:
         ``apply()`` stamps ``_last_build`` before it builds, and the sessions
@@ -179,15 +166,6 @@ class WorkspaceViewFileTests(unittest.TestCase):
                 views._last_build = 0.0
                 self.assertTrue(views.apply())     # first tick builds
                 self.assertFalse(views.apply())    # second is not due
-
-    def test_both_projections_come_from_one_scan(self) -> None:
-        """dashboard.json used to call build_space_data() itself, so opening
-        Dashboard and Graph paid for two full workspace walks."""
-        source = (
-            ROOT / "services" / "cowork_agent" / "visualizer" / "workspace"
-            / "views.py"
-        ).read_text(encoding="utf-8")
-        self.assertIn("build_categorized_graph(source=space)", source)
 
 
 class AbandonedWorkspaceStateTests(unittest.TestCase):
@@ -274,7 +252,7 @@ class AbandonedWorkspaceStateTests(unittest.TestCase):
         """The regression this guards: ``timeline.jsonl`` was swept with the
         snapshots. Nothing rebuilds the workspace timeline — the watcher only
         appends events as they happen — so deleting it silently truncated
-        every pre-upgrade event out of ``GET /api/xo-projects/timeline``."""
+        every pre-upgrade event out of the Space timeline."""
         with tempfile.TemporaryDirectory() as tmp:
             _workspace(tmp)
             xo = self._pre_t20_tree(tmp)
@@ -330,43 +308,18 @@ class AbandonedWorkspaceStateTests(unittest.TestCase):
 
 
 class XoDataRouteTests(unittest.TestCase):
-    def test_routes_serve_the_files_and_never_scan_in_the_event_loop(self) -> None:
+    def test_the_route_serves_the_file_and_never_builds_in_the_event_loop(self) -> None:
         router = (ROOT / "routers" / "xo_data.py").read_text(encoding="utf-8")
 
-        for name in ("space", "dashboard", "sessions"):
-            self.assertIn(f'@router.get("/{name}.json")', router)
+        self.assertEqual(re.findall(r'@router\.get\("([^"]+)"\)', router), ["/sessions.json"])
         self.assertIn('APIRouter(prefix="/xo"', router)
         self.assertIn("views.read", router)
         self.assertIn("asyncio.to_thread(views.build", router)
         # an allowlist, not a static mount of the whole state directory
         self.assertNotIn("StaticFiles", router)
 
-        server = (ROOT / "server.py").read_text(encoding="utf-8")
-        self.assertIn("xo_data_router", server)
-
-        # the generated endpoints are gone from /space/data
-        space_router = (ROOT / "routers" / "space.py").read_text(encoding="utf-8")
-        for name in ("space", "dashboard", "sessions"):
-            self.assertNotIn(f'@router.get("/data/{name}.json")', space_router)
-        # session_prompts is a per-session lookup, not a workspace file
-        self.assertIn('@router.get("/data/session_prompts.json")', space_router)
-
-    def test_the_ui_loads_from_xo_not_from_space_data(self) -> None:
-        for rel in (
-            "space_ui/js/views/atlas.js",
-            "space_ui/js/views/tree.js",
-            "space_ui/js/views/sessions.js",
-            "space_ui/js/core/workspace.js",
-        ):
-            source = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn("/xo/", source, rel)
-            # the three workspace payloads no longer come from /space/data.
-            # session_prompts.json stays there on purpose: it is a
-            # per-session lookup with query parameters, not a workspace file.
-            for gone in ("data/space.json", "data/dashboard.json",
-                         "data/sessions.json"):
-                self.assertNotIn(f"apiFetch('{gone}", source, rel)
-                self.assertNotIn(f"url:'{gone}", source, rel)
+        main = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("app.include_router(xo_data_router)", main)
 
 
 if __name__ == "__main__":

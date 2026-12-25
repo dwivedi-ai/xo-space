@@ -116,7 +116,7 @@ def read_session_index_at(
 # ── Sessions with no project ──────────────────────────────────────────────────
 # A chat started with neither ``agent_id`` nor ``workspace`` runs in the
 # projects root. It belongs to no project, so its identity is the ABSENCE of a
-# project id: an empty project segment in the session key (``claude::web:…``)
+# project id: an empty project segment in the session key (``<agent>::web:…``)
 # and an empty ``name`` at this seam. No folder can be named the empty string,
 # so no project can ever collide with it. Its rows live at the Space level,
 # ``~/.quirq/sessions/sessionslist.d/``, one step above ``projects/<key>/``.

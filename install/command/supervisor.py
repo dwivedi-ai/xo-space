@@ -26,6 +26,10 @@ STOP_SECONDS = 20.0
 LOG_BYTES = 20 * 1024 * 1024
 
 
+class AlreadyRuns(Problem):
+    """Somebody else has this state folder."""
+
+
 class Supervisor:
     def __init__(self, places: Places, *, foreground: bool) -> None:
         self.places = places
@@ -41,11 +45,15 @@ class Supervisor:
 
     def run(self) -> int:
         if not self.lock.take():
-            raise Problem("XO Space already runs on this state folder "
+            raise AlreadyRuns("XO Space already runs on this state folder "
                           f"({self.places.state}). See it with: xo-space status")
         try:
+            self.places.keep_private()
             self._stop_leftover()
             refuse_older(self.places)
+            if self._resume_update():
+                self.again = True                               # cli.py starts the version that is current now
+                return 0
             for kind in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
                 signal.signal(kind, lambda *_: self.stopping.set())
             return self._keep_running()
@@ -157,16 +165,25 @@ class Supervisor:
         from command import update
         update.finish_alone(self.places, self.version)
 
+    def _resume_update(self) -> bool:
+        """Whether that changed the version in use."""
+        from command import update
+        before = self.places.version()
+        if not processes.is_held(self.places.command_lock):
+            update.resume(self.places)
+        return self.places.version() != before
+
     def _undo_update(self) -> bool:
         from command import update
         return update.undo_alone(self.places, self.say)
 
     # ── saying what goes on ──────────────────────────────────────────────
     def _write(self, phase: str) -> None:
-        write_json(self.places.live, {
-            "pid": os.getpid(), "mark": processes.started(os.getpid()), "phase": phase, "version": self.version,
-            "url": self.url, "server_pid": self.server.pid, "server_mark": self.server_mark, "exits": self.exits,
-            "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "foreground": self.foreground})
+        with contextlib.suppress(OSError):          # a full disk must not end Space
+            write_json(self.places.live, {
+                "pid": os.getpid(), "mark": processes.started(os.getpid()), "phase": phase, "version": self.version,
+                "url": self.url, "server_pid": self.server.pid, "server_mark": self.server_mark, "exits": self.exits,
+                "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "foreground": self.foreground})
 
     def say(self, text: str) -> None:
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} xo-space: {text}\n"
@@ -185,7 +202,7 @@ def refuse_older(places: Places) -> None:
         pid = places.engine_lock.read_text(encoding="utf-8").strip()
     except OSError:
         pid = ""
-    raise Problem(f"Another XO Space{f' (process {pid})' if pid.isdigit() else ''} already runs on {places.state}, and "
+    raise AlreadyRuns(f"Another XO Space{f' (process {pid})' if pid.isdigit() else ''} already runs on {places.state}, and "
                   "xo-space didn't start it. Stop it the way it was started (Ctrl-C in its terminal, or "
                   "./cowork-api.sh stop in its folder), then run: xo-space start")
 

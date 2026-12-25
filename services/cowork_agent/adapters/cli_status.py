@@ -1,7 +1,7 @@
 """
 Shared CLI invocation for the per-agent status adapters.
 
-The openclaw / claude_code / hermes status adapters all shell out to a CLI and
+The agents' status adapters all shell out to a CLI and
 then interpret its output. The *invocation* half is identical across them —
 resolve the binary, guard a missing absolute path, spawn, enforce a timeout
 (killing the process on expiry), and decode stdout/stderr. The *interpretation*
@@ -38,7 +38,7 @@ class CliStatusError(Exception):
     /channels/status routers. The vocabulary is the union raised across all
     adapters: ``binary_not_found`` | ``timeout`` | ``execution_failed`` |
     ``invalid_json`` | ``invalid_output``. Each adapter re-exports this class
-    under its historical name (e.g. ``OpenclawStatusError``) so callers and the
+    under its historical name (``<Agent>StatusError``) so callers and the
     routers are unchanged.
     """
 

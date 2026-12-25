@@ -23,8 +23,6 @@ Every project, session, todo and cost on one screen. Measure output, not just to
 [![Issues](https://img.shields.io/github/issues/quirq-ai/xo-space?style=flat-square)](https://github.com/quirq-ai/xo-space/issues)
 [![Good first issues](https://img.shields.io/github/issues/quirq-ai/xo-space/good%20first%20issue?style=flat-square&label=good%20first%20issues)](https://github.com/quirq-ai/xo-space/labels/good%20first%20issue)
 
-<img src="brand/screenshots/dashboard-todos.png" alt="XO Space dashboard: every project as a node, todos orbiting the selected one" width="880">
-
 </div>
 
 ---
@@ -38,7 +36,7 @@ Every coding agent keeps its own session store, its own auth, its own todo list 
 XO Space is the **environment layer** between your machine and your agents: a local server (this repository) that sits in front of the agents you already have installed, plus a browser UI that reads what they do. It does not run models or replace the agents. It stitches them together and measures what they deliver.
 
 ```bash
-curl -fsSL https://quirq.ai/install | sh      # then open http://localhost:5002/space/
+curl -fsSL https://quirq.ai/install | sh      # then open http://localhost:5002/
 ```
 
 ---
@@ -51,19 +49,7 @@ curl -fsSL https://quirq.ai/install | sh      # then open http://localhost:5002/
 - 🔌 **One API for every agent** — `POST /api/chat/prompt`, read an SSE stream. every runtime chats on storm, XO's session engine; name the `agent` in the request, or set the default with one environment variable. OpenClaw and Hermes chat through their own gateway instead.
 - 📡 **Sessions across runtimes** — session telemetry from every agent that exposes it, side by side, whichever one you're chatting with.
 - 📈 **Know what it cost** — tokens, cost, per-model and per-tool breakdowns in one shape regardless of runtime.
-- 🕰️ **See how it grew** — every project's git history in parallel lanes; open any commit as a 3D city map where building height is the churn.
 - 🛰️ **Local-first** — binds to `localhost`, needs no account, sends nothing until you sign in. [What leaves your machine](#what-leaves-your-machine).
-
-<table>
-  <tr>
-    <td width="50%"><img src="brand/screenshots/files-list.png" alt="Projects List: one row per project with counts, activity and descriptions"><br><sub><b>Projects</b> — every project in the workspace, which agent is active in it, last activity.</sub></td>
-    <td width="50%"><img src="brand/screenshots/timeline.png" alt="Timeline: commit history in parallel lanes"><br><sub><b>Timeline</b> — every project's git history in parallel lanes; click a commit for the 3D snapshot.</sub></td>
-  </tr>
-  <tr>
-    <td><img src="brand/screenshots/files-drawer.png" alt="Project drawer: file explorer beside todos, sessions and events"><br><sub><b>Project drawer</b> — browse a project beside its todos, open sessions and recent events.</sub></td>
-    <td><img src="brand/screenshots/setup.png" alt="Setup tab: storage roots, runtime, credentials and update state"><br><sub><b>Setup</b> — storage roots, active agent, credentials, self-update.</sub></td>
-  </tr>
-</table>
 
 ---
 
@@ -91,7 +77,7 @@ Run this from the directory you want as your workspace — each sub-folder becom
 curl -fsSL https://quirq.ai/install | sh
 ```
 
-Then open **http://localhost:5002/space/**.
+Then open **http://localhost:5002/**.
 
 What the installer does: clones this repo into `./xo-space`, creates a Python 3.12 venv with [uv](https://docs.astral.sh/uv/), and starts the server in the foreground. Ctrl-C stops it; re-running the command updates and restarts it. Machine-local state and logs live in `./.quirq/`, next to your projects — including `logs/quirq.log` for server output and `inbox/activity/commands.log` for every external command Quirq runs in that state root — and the whole install is one folder you can move or delete. For a clean removal that keeps your project folders, run `./xo-space/uninstall.sh` — see [INSTALLATION.md](INSTALLATION.md#uninstalling).
 
@@ -132,17 +118,9 @@ git clone https://github.com/quirq-ai/xo-space && cd xo-space
 
 Agent-specific knobs (`CLAUDE_CLI_PATH`, `CODEX_CLI_PATH`, the OpenClaw/Hermes gateway URLs and tokens, Google Drive/Vercel connector settings) are documented in [`.env.example`](.env.example). Roots, the state directory and watcher timing: [INSTALLATION.md](INSTALLATION.md#configuration).
 
-**First run.** Space opens on **Projects → Overview** (`#/projects/overview`). Projects contains **Overview | Data | Timeline | Manage**, with **List | Graph | Tree** views inside Data. Choose **Data → List** (`#/projects/data/list`) to browse the folders in your workspace, or open **Manage → Add project** to clone a Git repository. Before the first chat, check Setup → Intelligence layer for the agent connection and activity collection settings. Full walkthrough: [INSTALLATION.md](INSTALLATION.md).
+**First run.** Open `http://localhost:5002/`. Home shows what is worth your time across every project; each folder in your workspace is a project. Before the first chat, check Settings: the workspace paths are the ones you meant, and the agent you want to use is connected. Full walkthrough: [INSTALLATION.md](INSTALLATION.md).
 
-**Finding your projects.** Search by name, folder ID or description, filter to **Live** sessions or **Pinned** projects, and sort by recent activity, name, indexed files or creation date. Pin projects from Manage; pins stay in this browser and appear in Data’s Pinned filter. Open a Data List row to browse files; folder position and filters survive navigation, and **Refresh files** rereads the current folder. File counts describe the visible file index, with `+` when scanning was incomplete; a project missing from the index shows **Not indexed**. **Graph root**, available throughout Projects, opens the graph at the chosen node.
-
-**Managing projects.** **Projects → Manage** (`#/projects/manage`) contains cloning, inline sharing and guarded local removal. Each card groups View activity, Share, Pin, Copy GitHub URL and Remove in its header. Expand a card to view its metadata and GitHub Issues and copy recorded values. To share, enter the destination Space ID in the card without leaving Manage. Removing a project deletes only this Space's local copy: sharing is not checked or changed, and the relay does not clone it back until you add it again. The old `#/setup/projects` address opens Manage.
-
-**Inbox and activity.** Inbox contains **Items | Connections | Jobs | Activity | Sharing activity | Sharing**. Activity shows project events; select a project for its todos and current sessions. Sharing activity shows the relay's recent events, while Sharing manages repository access and synchronization.
-
-**Setup.** Workspace and Intelligence layer guide initial configuration. Workspace shows the Space ID, workspace owner, XO account and verified GitHub identity. Connectors, Secrets, Commands and Server provide app connections, environment keys, saved commands/results and server controls. Direct URLs are `#/setup/workspace`, `#/setup/intelligence`, `#/setup/connectors`, `#/setup/secrets`, `#/setup/commands` and `#/setup/server`. Opening Setup starts at Workspace; existing `#/setup`, `#/connectors` and `#/secrets` links remain compatible.
-
-Search Setup to find a setting and jump to its control. Connectors includes GitHub, MagicPath, Vercel, Google Drive and OneDrive alongside account apps, with connection status and the existing sign-in and management actions.
+**The UI.** The pages come from [xo-coworker](https://github.com/sharmasuraj0123/xo-coworker), a separate repository, and Space serves its built files at `/`. [`install/ui-build.json`](install/ui-build.json) names the exact build this version of Space goes with. To use a build of your own, set `XO_UI_DIR` to the folder that holds xo-coworker's `dist/`; until `install/ui-build.json` names a download, that is the way to get the UI. Old `/space/` links open `/`.
 
 ### XO Managed Cloud
 
@@ -161,7 +139,7 @@ Don't want to run a server? [app.xo.builders](https://app.xo.builders/) gives yo
 
 ## Supported agents
 
-Pick the active agent with `AGENT_NAME` (or from the Setup tab). Agents that expose session telemetry show up in the Agents tab even when they are not the active one.
+Pick the active agent with `AGENT_NAME` (or in Settings). Agents that expose session telemetry show up in Usage even when they are not the active one.
 
 | Agent | `AGENT_NAME` | Chat | Sessions | Notes |
 |---|:---:|:---:|:---:|---|
@@ -179,7 +157,7 @@ Pick the active agent with `AGENT_NAME` (or from the Setup tab). Agents that exp
 ## How it works
 
 ```
-   Space UI (/space/)  ·  XO desktop app  ·  any HTTP/SSE client
+   Space UI (/)  ·  XO desktop app  ·  any HTTP/SSE client
                                  │
                                  ▼
                  ┌───────────────────────────────┐
@@ -224,13 +202,13 @@ Nothing, by default. A self-hosted install binds to loopback, needs no account, 
 
 If you set `XO_API_KEY` (or sign in from the app) to link the install to your XO account, a **daily usage summary** is sent: token counts, estimated cost, and message/session/tool-call counts per model. Normal metric fields exclude prompts, responses and file contents; diagnostic error notes can include source filenames and raw error details. Leave the key unset to stay signed out.
 
-To see what your install decided: open **Setup → Intelligence layer → Usage reporting** (`/space/#/setup/intelligence`), the server's own decisions are in `<state root>/logs/quirq.log` (`grep usage_sync ~/.quirq/logs/quirq.log` on the default install), and every external command Quirq runs is recorded in `<state root>/inbox/activity/commands.log`. The installer prints the log pointers on every run.
+To see what your install decided: read the server's log, `<state root>/logs/quirq.log`: `grep usage_sync ~/.quirq/logs/quirq.log` (or `./.quirq/logs/quirq.log` for an install made with the installer) shows whether usage was sent or skipped, and why. Every external command Quirq runs is recorded in `<state root>/inbox/activity/commands.log`. The installer prints the log pointers on every run.
 
 If `XO_API_KEY` is set **and** `XO_SPACE_ID` names this workspace, project sharing is active: once a minute XO Space asks xo-swarm-api which repos are shared with this workspace, and after you push a shared repo it reports the new commit hashes and your workspace id. Hashes only, never diffs, messages or file contents. Without both values set, the relay makes no network calls at all. In the other direction, a repo someone shares with your workspace is cloned into your XO root automatically (one at a time, never over an existing folder, nothing from it is run); set `PROJECT_SHARING_AUTO_CLONE=false` to keep the clone step manual.
 
-Saved jobs in Setup (scheduled or manual) run locally with the server’s environment. Their definitions and results stay under `<quirq state>/scheduler/`, and their per-command output logs under `<quirq state>/logs/scheduler/`. The executor also writes its shared `<quirq state>/inbox/activity/commands.log` unless disabled. Known forms of keys and passwords are taken out, but what your own command prints is kept in both logs, so don't let a job print a secret. At 5 MB the shared log moves to `<quirq state>/inbox/activity/archive/commands.<stamp>.log` (the first start after an update moves an earlier release's `logs/commands.log` there too) and nothing deletes it, so that history grows until you remove it. Set `QUIRQ_COMMAND_LOG_ARCHIVE=false` to keep only the previous log instead, as `<quirq state>/inbox/activity/commands.log.1`, so the log never takes more than about 10 MB. The Jobs card adds no reporting. A command you choose can make its own network requests.
+Saved jobs (scheduled or manual) run locally with the server’s environment. Their definitions and results stay under `<quirq state>/scheduler/`, and their per-command output logs under `<quirq state>/logs/scheduler/`. The executor also writes its shared `<quirq state>/inbox/activity/commands.log` unless disabled. Known forms of keys and passwords are taken out, but what your own command prints is kept in both logs, so don't let a job print a secret. At 5 MB the shared log moves to `<quirq state>/inbox/activity/archive/commands.<stamp>.log` (the first start after an update moves an earlier release's `logs/commands.log` there too) and nothing deletes it, so that history grows until you remove it. Set `QUIRQ_COMMAND_LOG_ARCHIVE=false` to keep only the previous log instead, as `<quirq state>/inbox/activity/commands.log.1`, so the log never takes more than about 10 MB. Jobs add no reporting. A command you choose can make its own network requests.
 
-Everything else on the network happens because you asked for it: `git fetch` when Setup checks for updates, GitHub when you back a project up, connectors you connect, and whatever the agent runtimes themselves do.
+Everything else on the network happens because you asked for it: GitHub when Settings checks for updates, GitHub when you back a project up, connectors you connect, and whatever the agent runtimes themselves do.
 
 ---
 
@@ -242,9 +220,8 @@ Everything else on the network happens because you asked for it: `git fetch` whe
 | [INSTALLATION.md](INSTALLATION.md) | Prerequisites, first run, local data layout, configuration, Windows |
 | [DEVELOPING.md](DEVELOPING.md) | Architecture, adding an agent, validation |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Dev setup, ground rules, PR process |
-| **In-app Wiki** — `/space/#/wiki` | Open Wiki at the top right for a compact offline overview; detailed online guides open in a new tab |
 | **`/docs`** on a running server | API reference (changes with the active agent) |
-| [space_ui/README.md](space_ui/README.md) | The browser UI |
+| [xo-coworker](https://github.com/sharmasuraj0123/xo-coworker) | The browser UI's source |
 | [plugins/quirq/README.md](plugins/quirq/README.md) | Codex plugin: click install and open Space |
 | [plugin/README.md](plugin/README.md) | Claude Code plugin |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents editing this repo |
@@ -292,7 +269,7 @@ Not to self-host — everything local works signed out. An account is what conne
 
 ## Support
 
-Need help? [Open an issue](https://github.com/quirq-ai/xo-space/issues) — bugs, questions and ideas all go there; say if you're not sure it's a bug. The in-app Wiki (`/space/#/wiki`) is a compact offline overview; [Space documentation](https://docs.quirq.dev/docs/space) contains the full guides. For security issues, don't post details — open an issue titled *"Security: request for a private channel"* and a maintainer will reply.
+Need help? [Open an issue](https://github.com/quirq-ai/xo-space/issues) — bugs, questions and ideas all go there; say if you're not sure it's a bug. The [Space documentation](https://docs.quirq.dev/docs/space) contains the full guides. For security issues, don't post details — open an issue titled *"Security: request for a private channel"* and a maintainer will reply.
 
 ---
 

@@ -118,8 +118,8 @@ SPECS: tuple[Spec, ...] = (
     _s("sharing/removed/*.json", MARKER),
     _s("sharing/*.json", SELF_OVERWRITING, versions=V1, **_IGN),
     _s("settings/onboarding.json", SELF_OVERWRITING, versions=V1, **_IGN),
-    _s("settings/theme.json", IRREPLACEABLE, versions=V1),
-    _s("settings/branding.json", IRREPLACEABLE, versions=V1),
+    _s("settings/theme.json", OPAQUE),     # left over from older versions, never read
+    _s("settings/branding.json", OPAQUE),  # left over from older versions, never read
     _s("settings/time.json", IRREPLACEABLE, versions=V1),
     _s("settings/*.env", PRIVATE),
     _s("secrets/**", PRIVATE),
@@ -143,8 +143,8 @@ SPECS: tuple[Spec, ...] = (
     _s("projects/*/github/items/*.json", CHANGE_CACHE),
     _s("projects/*/timeline*.jsonl", HISTORY),
     _s("cache/heartbeat.json", REBUILT_VIEW, versions=V1, **_IGN),
-    _s("cache/graph.json", REBUILT_VIEW),
-    _s("cache/dashboard.json", REBUILT_VIEW),
+    _s("cache/graph.json", OPAQUE),      # left over from older versions, never read
+    _s("cache/dashboard.json", OPAQUE),  # left over from older versions, never read
     _s("cache/sessions.json", REBUILT_VIEW),
     _s("cache/sessions/sessionslist.json", CHANGE_CACHE),  # keyed by name; exempt
     _s("cache/sessions/sessions-augment.json", CHANGE_CACHE,

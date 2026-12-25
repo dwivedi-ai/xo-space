@@ -12,6 +12,7 @@ import contextlib, io, json
 from unittest import mock
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     import server
+    from app.workers import hosted_installs
 from services.cowork_agent.registry import agent_registry as reg
 from services.runtime_lifecycle import registry as lifecycle_registry
 calls = []
@@ -19,7 +20,7 @@ def record(argv, **kw):
     calls.append([argv[-1].split("/")[-2], kw["env"]["XO_SETUP_OWNS_ENV"]])
     return mock.Mock(timed_out=False, binary_missing=False, exception=None, returncode=0)
 first = reg.runtimes()[0]
-with mock.patch.object(server, "run_sync", side_effect=record), \\
+with mock.patch.object(hosted_installs, "run_sync", side_effect=record), \\
         mock.patch.object(lifecycle_registry, "cli_installed", side_effect=lambda m: m.name == first.name), \\
         contextlib.redirect_stdout(io.StringIO()):
     server._run_agent_setup()

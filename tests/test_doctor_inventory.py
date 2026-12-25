@@ -103,18 +103,18 @@ class StampRequiredTests(unittest.TestCase):
             self.assertFalse(spec.parsed, pattern)
             self.assertEqual(spec.klass, inventory.UNPARSED)
 
+    def test_files_left_by_older_versions_are_known_and_never_judged(self) -> None:
+        for name in ("settings/theme.json", "settings/branding.json", "cache/graph.json", "cache/dashboard.json"):
+            self.assertEqual(inventory.spec_for(inventory.STATE, name).behaviour, inventory.OPAQUE)
+
     def test_the_retired_work_item_files_are_known_and_never_opened(self) -> None:
         for base, rel in ((inventory.PROJECT, "workitems.json"),
                           (inventory.STATE, "projects/p/workitems/claims.json")):
             self.assertEqual(inventory.spec_for(base, rel).klass, inventory.UNPARSED)
 
-    def test_theme_and_branding_are_known(self) -> None:
-        for name in ("settings/theme.json", "settings/branding.json"):
-            self.assertEqual(inventory.spec_for(inventory.STATE, name).behaviour, inventory.IRREPLACEABLE)
-
     def test_legacy_class_follows_the_behaviour(self) -> None:
         self.assertFalse(inventory.spec_for(inventory.STATE, "projects/p/stats.json").parsed)
-        self.assertEqual(inventory.spec_for(inventory.STATE, "cache/graph.json").klass, inventory.REBUILDABLE)
+        self.assertEqual(inventory.spec_for(inventory.STATE, "cache/sessions.json").klass, inventory.REBUILDABLE)
         self.assertEqual(inventory.spec_for(inventory.STATE, "connections/gmail/state.json").klass,
                          inventory.REBUILDABLE)
 

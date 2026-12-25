@@ -22,8 +22,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.schemas.projects.browse import (
-    FileHistoryCommit,
-    FileHistoryResponse,
     FilePreviewResponse,
     ListProjectsResponse,
     Project,
@@ -41,7 +39,7 @@ from routers.cowork_agent.bff.read_host import require_read_host
 from services.cowork_agent import scopes
 from services.errors import ServiceError
 from services.project_files.address import SPACE_ID
-from services.project_files.history import file_git_history, read_file_at_commit
+from services.project_files.history import read_file_at_commit
 from services.project_files.versions import read_version
 from services.project_files.watch import touch
 from services.project_files.read import (  # noqa: F401 - PREVIEW_MAX_BYTES is the module's public cap
@@ -596,63 +594,4 @@ def project_download(project_id: str, relative_path: str, hidden: bool = False) 
         media_type="application/octet-stream",
         disposition="attachment",
         csp="sandbox; default-src 'none'",
-    )
-
-
-# ── /api/xo-projects/{id}/file-history ────────────────────────────────────────
-#
-# The previewer's History pane: commits that touched one file, newest first.
-# Same address space as /file — project id + project-relative path — with the
-# git specifics (repo discovery, --follow, numstat) in
-# services/project_files/history.
-
-HISTORY_MAX_COMMITS = 200
-HISTORY_DEFAULT_COMMITS = 50
-
-
-@router.get(
-    "/api/xo-projects/{project_id}/file-history",
-    response_model=FileHistoryResponse,
-    dependencies=[Depends(require_read_host)],
-)
-def project_file_history(
-    project_id: str, relative_path: str, limit: int = HISTORY_DEFAULT_COMMITS
-) -> FileHistoryResponse:
-    """Return the git log of one project file's edits."""
-    if not project_dir_exists(project_id):
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "project_not_found", "message": "Project not found."},
-        )
-
-    try:
-        raw = file_git_history(
-            project_id, relative_path, limit=max(1, min(limit, HISTORY_MAX_COMMITS))
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "invalid_relative_path",
-                "message": "relative_path is malformed or escapes the project root.",
-            },
-        ) from exc
-    except OSError as exc:
-        raise HTTPException(
-            status_code=500,
-            detail={"code": "scope_unavailable", "message": "File is not readable."},
-        ) from exc
-
-    if raw is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "file_not_found", "message": "File not found in project."},
-        )
-
-    return FileHistoryResponse(
-        project_id=raw["project_id"],
-        relative_path=raw["relative_path"],
-        is_repo=raw["is_repo"],
-        items=[FileHistoryCommit(**item) for item in raw["items"]],
-        total=len(raw["items"]),
     )

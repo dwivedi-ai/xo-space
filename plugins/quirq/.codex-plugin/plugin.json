@@ -1,7 +1,7 @@
 {
   "name": "quirq",
-  "version": "1.5.3",
-  "description": "XO Space inside Codex and ChatGPT: the full Space UI in the sidebar and beside conversations, plus install, start and status for the local server.",
+  "version": "1.6.0",
+  "description": "XO Space inside Codex and ChatGPT: your projects, todos and active sessions in the sidebar and beside conversations, plus install, start and status for the local server.",
   "author": {
     "name": "Quirq",
     "url": "https://github.com/quirq-ai"
@@ -26,17 +26,16 @@
   "interface": {
     "displayName": "XO Space",
     "shortDescription": "Your local agent workspace, inside Codex",
-    "longDescription": "Open XO Space in the sidebar or beside a conversation: projects, agent sessions, inbox and setup, fully interactive. Mention projects with @, and let the assistant open any Space page for you. Space runs locally (macOS, Linux or WSL); on first use the plugin can install and start it.",
+    "longDescription": "See your XO Space projects, their todos and active agent sessions in the sidebar or beside a conversation. Mention projects with @, let the assistant read your inbox, and open Space in the browser for everything else. Space runs locally (macOS, Linux or WSL); on first use the plugin can install and start it.",
     "developerName": "Quirq",
     "category": "Productivity",
     "capabilities": [
       "Interactive",
-      "Read",
-      "Write"
+      "Read"
     ],
     "defaultPrompt": [
       "Open XO Space",
-      "Show my agent sessions in Space",
+      "Show my active agent sessions in Space",
       "Check XO Space status"
     ],
     "websiteURL": "https://xo.builders",
@@ -44,8 +43,6 @@
     "composerIcon": "./assets/icon.svg",
     "logo": "./assets/logo.svg",
     "logoDark": "./assets/logo-dark.svg",
-    "screenshots": [
-      "./assets/projects.png"
-    ]
+    "screenshots": []
   }
 }

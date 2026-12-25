@@ -1,11 +1,11 @@
-"""server.py wiring that routers/browser_guard.py depends on.
+"""The app wiring that routers/browser_guard.py depends on.
 
 The guard's loopback check needs the real TCP peer. uvicorn's own proxy-header
 handling replaces ``scope["client"]`` with ``X-Forwarded-For`` before the app
-runs, so server.py must start uvicorn with ``proxy_headers=False`` and apply
+runs, so app/main.py must start uvicorn with ``proxy_headers=False`` and apply
 forwarding inside the app through ``add_forwarding_middleware``, which records
 the peer first. The HTTP behaviour is in tests/test_scheduler_api.py. This
-module parses server.py instead of importing it, so it runs anywhere.
+module parses the files instead of importing it, so it runs anywhere.
 """
 
 from __future__ import annotations
@@ -18,20 +18,23 @@ from pathlib import Path
 # ``request: Request`` hint from the module's globals.
 from fastapi import FastAPI, Request
 
-SERVER = Path(__file__).resolve().parents[1] / "server.py"
+REPO = Path(__file__).resolve().parents[1]
+#: Serves the app, and wires what every request passes.
+MAIN = REPO / "app" / "main.py"
+MIDDLEWARE = REPO / "app" / "middleware" / "__init__.py"
 
 
 class ServerForwardingWiringTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tree = ast.parse(SERVER.read_text(encoding="utf-8"))
+        self.trees = [ast.parse(path.read_text(encoding="utf-8")) for path in (MAIN, MIDDLEWARE)]
 
     def _calls(self, name: str) -> list[ast.Call]:
-        return [node for node in ast.walk(self.tree)
+        return [node for tree in self.trees for node in ast.walk(tree)
                 if isinstance(node, ast.Call) and ast.unparse(node.func) == name]
 
     def test_uvicorn_never_rewrites_the_client_before_the_app(self) -> None:
         runs = self._calls("uvicorn.run")
-        self.assertTrue(runs, "server.py no longer calls uvicorn.run")
+        self.assertTrue(runs, "app/main.py no longer calls uvicorn.run")
         for call in runs:
             with self.subTest(line=call.lineno):
                 keywords = {keyword.arg: keyword.value for keyword in call.keywords}
@@ -45,8 +48,10 @@ class ServerForwardingWiringTests(unittest.TestCase):
 
     def test_every_write_passes_the_browser_guard_with_the_cors_origins(self) -> None:
         calls = [call for call in self._calls("add_browser_write_guard")
-                 if [ast.unparse(arg) for arg in call.args] == ["app", "_CORS_ORIGINS"]]
+                 if [ast.unparse(arg) for arg in call.args] == ["app", "cors_origins"]]
         self.assertEqual(len(calls), 1)
+        [wired] = [[ast.unparse(arg) for arg in call.args] for call in self._calls("add_middleware")]
+        self.assertEqual(wired, ["app", "CORS_ORIGINS"])
 
 
 SPACE = "space.workspace.example.com"
@@ -164,8 +169,6 @@ class BrowserWriteGuardTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
 
 
-REPO = SERVER.parent
-
 
 class HostGuardTests(unittest.TestCase):
     """The names Space answers under."""
@@ -212,14 +215,14 @@ class ListenAddressDefaultTests(unittest.TestCase):
     A container listens on its own interfaces (HOST=0.0.0.0 in the Dockerfile)
     and the host side decides the exposure when it publishes the port."""
 
-    def test_server_py_falls_back_to_loopback(self) -> None:
-        tree = ast.parse(SERVER.read_text(encoding="utf-8"))
+    def test_the_server_falls_back_to_loopback(self) -> None:
+        tree = ast.parse(MAIN.read_text(encoding="utf-8"))
         defaults = [
             ast.literal_eval(node.args[1]) for node in ast.walk(tree)
             if isinstance(node, ast.Call) and ast.unparse(node.func) == "os.getenv"
             and len(node.args) == 2 and isinstance(node.args[0], ast.Constant) and node.args[0].value == "HOST"
         ]
-        self.assertTrue(defaults, "server.py no longer reads HOST with a default")
+        self.assertTrue(defaults, "app/main.py no longer reads HOST with a default")
         self.assertEqual(set(defaults), {"127.0.0.1"})
 
     def test_cowork_api_sh_falls_back_to_loopback(self) -> None:

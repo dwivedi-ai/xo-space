@@ -1,7 +1,7 @@
 """The private names the doctor borrows from other modules still exist.
 
 Copying a safety rule is worse than importing a private name, so the doctor
-imports three. A rename must fail here, loudly and in one place, rather than
+imports them. A rename must fail here, loudly and in one place, rather than
 at server start (routers/cowork_agent/__init__.py imports the doctor router).
 """
 
@@ -14,7 +14,6 @@ import unittest
 class PrivateSeamsTests(unittest.TestCase):
     SEAMS = (
         ("services.cowork_agent.project_layout", "_is_safe_runtime_key"),
-        ("services.cowork_agent.quirq_catalog", "_stale_after_seconds"),
         ("services.cowork_agent.visualizer.migrate", "_pending_sources"),
         ("services.cowork_agent.runtime_config", "_as_bool"),
         ("services.connections.service", "_live_last_error"),

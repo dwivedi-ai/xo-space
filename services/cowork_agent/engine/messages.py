@@ -25,9 +25,7 @@ def _display_tool_name(raw: str) -> str:
     client — the server itself advertises the bare name — and it only adds noise in
     the transcript, so it is stripped for display.
 
-    Splits on the FIRST ``__`` after the prefix, matching how the MCP-server
-    analytics view parses the same names (space_ui/js/views/sessions.js). A name
-    that doesn't fit the pattern is passed through untouched rather than guessed at.
+    Splits on the FIRST ``__`` after the prefix. A name that doesn't fit the pattern is passed through untouched rather than guessed at.
     """
     if not isinstance(raw, str) or not raw.startswith(_MCP_PREFIX):
         return raw

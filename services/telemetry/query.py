@@ -410,7 +410,7 @@ class Totals:
                 **({"unpriced_messages": unpriced} if self._priced else {})}
 
     def aggregate_for_sync(self, *, since_date: Optional[str] = None) -> dict:
-        """The daily report's days (UTC), as ``usage_common.aggregate_for_sync`` answers them."""
+        """The daily report's days (UTC), in the shape ``services/usage_sync.py`` sends."""
         w = Window({"start": since_date} if since_date else {})
         usage = self.usage(w, "session," + _USAGE, "group by 1,2,3,4 order by min(first_us)")
         if not usage:

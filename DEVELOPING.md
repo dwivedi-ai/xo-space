@@ -24,7 +24,15 @@ Every request goes through this one system: `/api/chat/*` and the rest of
 ## 2. Repository layout
 
 ```
-server.py                         FastAPI app: lifespan, CORS, router mounts
+server.py                         what is started (`python server.py`, `server:app`); everything is in app/
+app/
+  main.py                         builds the app: middleware, routers; run() serves it
+  lifespan.py                     what starts and stops, in which order (tests/test_start_stop_order.py)
+  core/                           config.py (loads the environment), paths.py (where the program's and the
+                                    user's files are; nothing else counts folders), version.py
+  middleware/                     what every request passes
+  routers/                        the endpoints that used to be in server.py
+  workers/                        one file per background task; registry.py is the table of them
 
 config/
   agents/<name>/                  per-agent declarative config:
@@ -45,7 +53,7 @@ routers/                          broker routes only, NO agent branching
                                     project_sharing, inbox.py, connections.py); errors.py is the
                                     shared ServiceError -> HTTPException mapping (http_error);
                                     visualizer.py joins the project_{todos,github_issues,peers,
-                                    activity,usage,timeline}.py routes, in that order
+                                    usage}.py routes, in that order
 
 services/                         Placement rule: only what is specific to running an agent lives
                                     under cowork_agent/; anything a person uses as much as the agent
@@ -110,8 +118,8 @@ call (no module may freeze them at import; `tests/test_agent_seams.py` checks):
 
 - `default_runtime()`: what a thread runs on when nobody chose. The first
   runtime among the Space setting (the runtime policy's `default`), `AGENT_NAME`
-  and `DEFAULT_AGENT`; else **`opencode`** (the deliberate safe-boot default),
-  whatever else is signed in. Boot then installs it when it is missing, unless
+  and `DEFAULT_AGENT`; else the runtime whose manifest says
+  `"safe_boot": true` (OpenCode's), whatever else is signed in. Boot then installs it when it is missing, unless
   `QUIRQ_SKIP_BOOT_INSTALL` is set.
 - `space_agent()`: the agent that owns the Space's default capabilities and own
   routes: the exception `AGENT_NAME` names (or `DEFAULT_AGENT`, when
@@ -156,7 +164,6 @@ Capabilities in use today:
 | `visualizer_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `routes` | agent-owned `APIRouter` (active-only) | ✓ | no | no | ✓ | no | no | no |
 | `agents` | `/api/agents` CRUD | ✓ | no | no | ✓ | no | no | no |
-| `session_prompts` | one session's user prompts, for the Space detail view | no | ✓ | ✓ | no | no | ✓ | ✓ |
 | `skill_roots` | where the runtime loads skills (`LABEL`, `roots(project)`), for `GET /api/xo-projects/{id}/skills` and project installs; without it, `<home_dir>/skills` only | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
 | `model_servers` | local OpenAI-compatible model servers a runtime can use (`saved`, `detect`, `check`, `try_model`, `save`, `remove`), for `/api/chat/runtimes/{name}/model-servers`; without it, 404 | no | no | no | no | no | ✓ | no |
 
@@ -289,7 +296,7 @@ No core file changes. To add agent `foo`:
    `agent.sh`.
 
 Run with `AGENT_NAME=foo python server.py` and validate (§5), then confirm you
-didn't leak the agent name into core (the modularity invariant, §6).
+didn't leak the agent's name or code into core (the modularity invariant, §6).
 
 ---
 
@@ -317,9 +324,9 @@ local deployments (the environment contract that selects behavior) is §9.
 #    per-agent totals differ by design and drift with every route added.
 venv/bin/python scripts/check_route_parity.py     # --list to dump the sets
 
-# 2. Modularity invariant (§6): no agent name in core code, checked by the
-#    committed AST guard.
-venv/bin/python -m pytest -q tests/test_modularity.py
+# 2. Modularity invariant (§6): the core names no agent, in code or in a
+#    comment, and holds nothing that serves one agent only.
+venv/bin/python -m pytest -q tests/test_modularity.py tests/test_agent_only_code.py
 
 # 3. Smoke where data exists: list_models() per agent; /api/usage,
 #    /models/status, /channels/status, /providers/status, /api/sessions non-5xx
@@ -333,32 +340,42 @@ don't carry the `/api/channels/hermes/*` and `/api/config/hermes*` routes.
 
 ## 6. The modularity invariant
 
-**No core file may name a specific agent (`openclaw`/`hermes`/`claude_code`) in
-code.** Core is everything except the two agent-owned trees:
+**No core file may name a specific agent (`openclaw`/`hermes`/`claude_code`), in
+code or in a comment, and nothing in the core may serve one agent only.** Core
+is everything except the two agent-owned trees:
 `services/cowork_agent/adapters/<name>/` and `config/agents/<name>/`. Agent
-names may appear in those trees only; everywhere
-else, resolve by `AGENT_NAME` through the capability loader.
+names may appear in those trees only; everywhere else, resolve by `AGENT_NAME`
+through the capability loader.
 
-The rule is checked by `tests/test_modularity.py`, run before every commit
-(§5). A small documented allowlist covers two frozen exceptions, the guard's
-`ALLOWED`, kept identical to this list:
+Two tests check the rule, run before every commit (§5). Both discover the
+agents from the two trees, so a new agent is covered without editing them.
 
-- the `opencode` safe-boot default in `agent_registry.py`,
-- the `/providers/status` OAuth keys (`claude_code`/`codex`) in `providers_status_lib.py`.
+**`tests/test_modularity.py`: the core names no agent.** It reads every core
+Python file's code and its docstrings and comments, and fails on an agent's
+name or its CLI's (the manifest's `binary`, such as `claude` and `agy`) as a
+whole word, with file and line. Core means every file git tracks or would
+track, except the two agent-owned trees and `tests/` (tests drive each adapter
+against its own fake by design); `scripts/` and `plugins/` are core. The file
+name `CLAUDE.md` doesn't count: like `AGENTS.md`, it is a project's file. Its
+`ALLOWED`, kept identical to this list, has two exceptions:
 
-The guard reads every core Python file's syntax tree, so docstrings and
-comments, which are prose, never count. It discovers the agents (each
-`config/agents/<name>/` and `adapters/<name>/` package) and their CLI names
-(each manifest's `binary`, such as `claude` and `agy`), and fails on any of
-them as a whole word in a string, an identifier, an attribute, a definition,
-an argument or an import. Core means every file git tracks or would track,
-except the two agent-owned trees and `tests/` (tests drive each adapter
-against its own fake by design); `scripts/` and `plugins/` are core. The
-namings that predate the guard (mostly each agent's connect and setup flow,
-whose URLs are frozen) are listed in its `PREDATING` with how many times; a
-count may only fall, and no other file may name an agent. A new naming fails
-the test with its file and line: reach the agent through the capability loader
-or the runtime contract's features instead.
+- `plugins/quirq/` may name `codex`: the plugin exists for that one CLI.
+- `install/build.py` may name `claude`: the download leaves out the repository's
+  `.claude-plugin/`, a folder name that CLI sets.
+
+**`tests/test_agent_only_code.py`: nothing in the core is there for one
+agent.** It follows every name at the top of a core file to whatever uses it,
+and fails when all of that ends in one agent's folder. It also fails when the
+core reads a setting that only one agent's `config/agents/<name>/*.json` has.
+Something generic that one agent happens to use today goes on its `STAYS` or
+`STAYS_SETTINGS`, with the reason: a general question the core asks every
+agent, not a way to keep one agent's code.
+
+When one fails, move the code into the agent's folder and reach it through the
+capability loader or the runtime contract's features; in a comment, say what is
+special ("an agent with its own gateway") instead of whose it is. The agent a
+Space starts on when nothing is configured isn't an exception either: it is
+the one whose manifest says `"safe_boot": true`.
 
 ---
 
@@ -479,7 +496,7 @@ Uninstall removes the state root but keeps `secrets/`, so credentials
 Every subprocess xo-space starts goes through the `utils/commands/` package
 (`__init__.py` passes its names on; `running.py`, `streams.py` and
 `terminal.py` start the processes; `scheduler.py`, beside them, runs registered
-commands manually or on a fixed interval; see [Setup process controls and commands](#setup-process-controls-and-commands)):
+commands manually or on a fixed interval; see [Process controls and commands](#process-controls-and-commands)):
 
 `run(argv, ...)` / `run_sync(argv, ...)` for Python callers with a literal
 argv (a cancelled `run` kills the child's whole process group before the
@@ -516,31 +533,30 @@ runs, and is unsafe with threads), its output is read on the event loop under
 a byte budget, and only the argv is logged, never what is typed or printed.
 
 
-### Setup process controls and commands
+### Process controls and commands
 
 `GET /space/server/status` reports `restart_mode` and an `instance_id` that
-changes on each process start. Setup's **Restart server**, **Apply & restart**
-and post-update button all call the localhost-only `POST /space/server/restart`.
+changes on each process start. The UI restarts the server with the localhost-only
+`POST /space/server/restart`.
 The old `/api/runtime-config/restart` URL remains a localhost-only alias.
 
 | Mode | Detection | Restart behavior |
 |---|---|---|
 | `managed` | `QUIRQ_MANAGED_CONTAINER` is true | Deferred SIGTERM; the supervisor brings the process back. |
 | `native` | `cowork-api.sh` is executable and `/tmp/xo-space.pid` identifies this server or its wrapper | A detached `cowork-api.sh restart-owned` validates the managed/server PIDs under the runner lock and stops only that installation before starting its replacement. |
-| `foreground` | No matching native pid or managed supervisor; includes reload mode | HTTP 409, disabled UI control with “Ctrl-C and re-run”. |
+| `foreground` | No matching native pid or managed supervisor; includes reload mode | HTTP 409: stop it with Ctrl-C and run it again. |
 
-The footer and Setup share a status probe; Setup reloads only after a new
-instance responds, including in containers where the PID can stay the same.
+After a restart, wait for a new `instance_id` before reloading: in containers
+the PID can stay the same.
 
-Setup's Jobs card (Repeating and One time jobs) uses `/api/schedules` and the
+Jobs (repeating and one-time) use `/api/schedules` and the
 existing `CommandSpec` executor. A job repeats when `every_seconds` is set. With
 `every_seconds` omitted or null it does not repeat: with `first_run_at` it is
 one-time (the tick runs it once at that instant, a past one at once, then clears
 `next_run`; the job and its history stay, and saving it with the same time does
 not run it again), and without `first_run_at` the tick never launches it (Run
-now only). The UI's plain-language schedules ("every day at 02:00", "starting
-1 Oct") live only in `space_ui/js/core/jobs.js`, which translates them to
-`every_seconds` plus a `first_run_at` anchor; the API has no notion of presets. `description` is optional. An interval change resets the
+now only). The API has no notion of presets ("every day at 02:00"): a client
+translates them to `every_seconds` plus a `first_run_at` anchor. `description` is optional. An interval change resets the
 schedule grid; switching to manual clears `next_run` and keeps the history.
 All create/update/delete/run routes are localhost-only; browser requests must also come from the same loopback origin. Local CLI clients may omit Origin. Manual execution keeps
 single-flight and `XO_SCHEDULER_MAX_CONCURRENT` (409 when busy). GETs and run_now
@@ -565,13 +581,12 @@ Agent runs are single-flight but don't count against `XO_SCHEDULER_MAX_CONCURREN
 their run records carry `chat_id` and `thread_ts` instead of output. The person
 creates one with `POST /api/schedules` (checked by storm, no review item); an agent
 only asks, through the `create_job` comms tool, and the job exists once the person
-allows the review item (`approved_by: {review_id}`). Setup's Jobs card lists command
-jobs only.
+allows the review item (`approved_by: {review_id}`).
 
 
 - **Thin routers, logic in services.** Endpoints live in `routers/` via
-  `APIRouter`; business logic lives in `services/`. `server.py` is the only file
-  that wires the routers.
+  `APIRouter`; business logic lives in `services/`. `app/main.py` is the only
+  file that wires the routers.
 - **Backward compatibility is sacred.** Don't change any endpoint path, request
   schema, or response shape without an explicit ask. Behavior-preserving moves
   over rewrites.
@@ -598,7 +613,7 @@ The agent-modular refactor was finished and tidied:
   is openclaw-specific) and allowlisted.
 - **Dead code removed**: the unused `seed_openclaw_status` alias.
 - **Modularity invariant documented**: §6 codifies "no agent name in core
-  code"; a local AST guard (kept out of the repo) can check it.
+  code"; two tests in the repo now check it, and comments too.
 
 Full record: `docs/refactor/STATUS.md` and `HANDOFF.md` (local).
 
@@ -649,9 +664,9 @@ The gates (authoritative values live in `install.sh` for local and the coder
 | `STAGE` | marks a local run; drives the port fallback | unset / non-local → pass-through | `local` | `utils/local_port.py` |
 | `QUIRQ_STATE_ROOT` | persistent local-install state dir | unset → `~/.quirq` | `<launch-dir>/.quirq` | `services/storage/paths.py` |
 | `COMPOSIO_STORE_DIR` | Composio local store dir (sessions + action prefs) | unset → `~/.config/composio` | unset → `~/.config/composio` | `connectors/composio/paths.py` |
-| `QUIRQ_RUNTIME_FILE` / `QUIRQ_SECRETS_FILE` | extra env / secrets files loaded at boot | unset (secrets injected via env) | `<state>/settings/runtime.env`, `<state>/secrets/secrets.env` | `server.py` (dotenv load) |
-| `PORT` + `resolve_server_port` | bind port | binds the given port as-is | explicit `PORT`; when it is the `5002` default and busy, shifts `5002→5003` | `utils/local_port.py`, `server.py` |
-| `QUIRQ_SKIP_BOOT_INSTALL` | skip boot-time dep/skill install | default (image pre-bakes deps) | `1` | `server.py` (`_boot_installs_disabled`) |
+| `QUIRQ_RUNTIME_FILE` / `QUIRQ_SECRETS_FILE` | extra env / secrets files loaded at boot | unset (secrets injected via env) | `<state>/settings/runtime.env`, `<state>/secrets/secrets.env` | `app/core/config.py` (dotenv load) |
+| `PORT` + `resolve_server_port` | bind port | binds the given port as-is | explicit `PORT`; when it is the `5002` default and busy, shifts `5002→5003` | `utils/local_port.py`, `app/main.py` |
+| `QUIRQ_SKIP_BOOT_INSTALL` | skip boot-time dep/skill install | default (image pre-bakes deps) | `1` | `app/workers/hosted_installs.py` (`_boot_installs_disabled`) |
 | `QUIRQ_WATCHER_SOURCE_MODE` | visualizer telemetry ingest source | default `active` | `all` | `services/cowork_agent/visualizer/watcher.py` |
 | `XO_LAUNCHPAD_URL` | the Launchpad API deploys go to (section 14) | unset → deploys stop (`launchpad_url_missing`) | unset → deploys stop (`launchpad_url_missing`) | `services/launchpad/launchpad.py` (`launchpad_url`) |
 | `XO_LAUNCHPAD_WEB_URL` | that Launchpad's website, for the panel's "Open in Launchpad" | unset → no link | unset → no link | `services/launchpad/runs.py` (`check`) |
@@ -781,7 +796,7 @@ every `COMPOSIO_MCP_RECONCILE_INTERVAL` seconds (default 600; `0` = no periodic 
 Saving a key (`PUT .../api-key`) runs a sweep at once, so a key added after boot
 needs no restart.
 `GET /api/connectors/composio/toolkits` also kicks a rate-limited background sweep, so
-opening the Connectors tab is what pressing "Reinstall MCP gateway" used to be.
+opening the connectors page is what pressing "Reinstall MCP gateway" used to be.
 
 Sweeps are single-flight (one asyncio lock) and idempotent: `mcp.apply` reports
 `changed: False` for a file that is already current, so an idle tick never writes, and
@@ -831,7 +846,7 @@ re-add an entry removed by hand); nothing already written is removed.
 
 The operator supplies two things; nothing else is created by hand:
 
-1. a Composio API key: `COMPOSIO_BYO_API_KEY`, or saved from the Connectors tab
+1. a Composio API key: `COMPOSIO_BYO_API_KEY`, or saved in Settings
    (`PUT /api/connectors/composio/api-key`, which checks the key with Composio and
    answers 422 "Composio rejected this API key." when it fails);
 2. `COMPOSIO_CALLBACK_URL`: this deployment's public OAuth callback.
@@ -842,8 +857,7 @@ credential is fetched from xo-swarm-api; the swarm path is gone.
 
 `COMPOSIO_CALLBACK_URL` is **required and has no default**: unset, `_callback_url()`
 raises before any network call and `/connect` returns a 422 whose detail names the
-variable, which the Connectors tab matches on (`connectErrorText` in
-`connectors.js`). Every origin that will connect must be registered as an allowed
+variable, so a client can say which setting is missing. Every origin that will connect must be registered as an allowed
 callback on the auth configs in the Composio dashboard; miss that and `/connect`
 succeeds while the OAuth redirect fails, which surfaces late, in the popup.
 
@@ -937,7 +951,7 @@ against a session that has not seen the rename gets nothing.
 
 ### 10.7 The UI
 
-`space_ui/js/views/connectors.js` renders the toolkits and the API key panel.
+The UI (xo-coworker, served at `/`) shows the toolkits and the API key in its Settings.
 No XO sign-in and no session header are involved: the routes are guarded by
 origin (§10.1). The OAuth popup's callback posts back to its opener
 with `"*"` as the target origin, so **the listener validates `event.origin`**; the
@@ -1009,7 +1023,7 @@ rejects records "<collector>: <message>" while the other collectors still run.
 Neither path writes `events.jsonl`. `last_error` is at most 300 chars and is
 built from status codes and body snippets only, never from headers. The loop
 itself is switched off with `XO_CONNECTIONS_POLL_ENABLED=false` (started in the
-lifespan block right after the GitHub poller in `server.py`; `Poll now` still
+lifespan right after the GitHub poller, `app/lifespan.py`; `Poll now` still
 works); `XO_CONNECTIONS_POLL_TICK_S` (default 30, minimum 5) is how often it
 looks for connections whose interval has elapsed. `POST
 /api/connections/{toolkit}/poll` runs the same `poll_connection(force=True)`
@@ -1029,9 +1043,7 @@ the MCP client, identity and scope patched on the poller module.
 `services/inbox/` (routes in `routers/cowork_agent/bff/inbox.py`) keeps
 `~/.quirq/inbox/inbox.json`: one machine-local file of what arrived in the workspace,
 its seen/done state and the feeder cursors. Core code and a property of the
-Space (§7). The user-facing description (item shape, the feeder table,
-hand-editing) is `space_ui/README.md` "Inbox tab"; what follows is the
-engineering contract.
+Space (§7). What follows is the engineering contract.
 
 **Routes.** `GET /api/inbox?status=open|done|all&limit=N`, `POST /api/inbox`,
 `PATCH /api/inbox` (`{ids, status}`: 1 to 500 ids in one locked write, answering
@@ -1054,7 +1066,7 @@ not a feeder or the write then fails, so a persistently failing feeder is
 retried once per interval rather than on every read. A forced refresh ignores
 the throttle: `services.connections.service.poll_now` awaits the listener
 `inbox.service` registered with `register_new_events_listener` whenever a poll
-collected something, so the Inbox tab's reload right after "Poll now" sees the
+collected something, so a reload right after "Poll now" sees the
 new events.
 
 **Auto-close and `auto_closed`.** The `todos` and `issues` feeders report the

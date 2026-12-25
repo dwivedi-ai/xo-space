@@ -2,9 +2,8 @@
 Channels status API router.
 
 Dispatches on `space_agent()` and returns the active agent's live channel
-status in the openclaw envelope `{channels: [{id, enabled, configured,
-running}]}`. Agents without a status source (e.g. claude_code) return HTTP
-501.
+status in one shared envelope `{channels: [{id, enabled, configured,
+running}]}`. Agents without a status source return HTTP 501.
 
 After every successful fetch the result is mirrored into
 `<projects root>/.xo/xo.json` under `channels.status` (fire-and-forget) so the
@@ -25,7 +24,7 @@ from services.cowork_agent.registry.agent_registry import space_agent
 router = APIRouter(prefix="/channels", tags=["channels"])
 
 # Map adapter error `code` strings → HTTP status. The codes are the union of
-# what both openclaw and hermes status adapters raise.
+# what the agents' status adapters raise.
 _ERROR_STATUS = {
     "binary_not_found": 503,
     "timeout": 504,

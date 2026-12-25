@@ -26,7 +26,6 @@ AGENTS_DIR = REPO_ROOT / "config" / "agents"
 SKILLS_CATALOG = REPO_ROOT / "config" / "skills" / "catalog.json"
 #: The skills this checkout installs into every agent.
 BUNDLED_SKILLS_DIR = REPO_ROOT / ".agents" / "skills"
-SPACE_UI_DIR = REPO_ROOT / "space_ui"
 #: JSON schemas of the ``.xo/`` documents.
 SCHEMA_DIR = REPO_ROOT / "services" / "cowork_agent" / "visualizer" / "schema"
 #: What a new project starts with.

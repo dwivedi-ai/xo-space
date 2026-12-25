@@ -29,8 +29,8 @@ Block shape::
 
       # Path, in precedence order. All three forms are optional; the last one wins
       # by default because most agents keep MCP in their main config file.
-      "path": "~/.claude.json",             # 1. explicit
-      "home_env": "CODEX_HOME",             # 2. $CODEX_HOME (or manifest home_dir)
+      "path": "~/.foo.json",                # 1. explicit
+      "home_env": "FOO_HOME",               # 2. $FOO_HOME (or manifest home_dir)
       "path_in_home": "config.toml"         #    joined with path_in_home
       #                                       3. else the manifest's config_file
     }

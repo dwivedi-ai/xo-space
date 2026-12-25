@@ -1,8 +1,8 @@
-"""The previewer's version picker: the /file-history + /file?commit= backend.
+"""The previewer's version picker: the /file?commit= backend.
 
 These tests drive services.project_files.history against real git
-repositories under a throwaway XO_PROJECTS_ROOT — the parsing is only worth
-trusting against actual ``git log --follow`` / ``git show`` output.
+repositories under a throwaway XO_PROJECTS_ROOT — the lookup is only worth
+trusting against actual ``git show`` output.
 """
 
 from __future__ import annotations
@@ -67,129 +67,6 @@ class RepoFixture(unittest.TestCase):
         return proc.stdout.strip()
 
 
-class FileGitHistoryTests(RepoFixture):
-    def test_commits_come_back_newest_first_with_counts(self) -> None:
-        from services.project_files.history import file_git_history
-
-        project = self.make_project("demo", repo=True)
-        self.commit_file(project, "notes.md", "one\n", "first: add notes")
-        self.commit_file(
-            project, "notes.md", "one\ntwo\nthree\n", "second: grow notes"
-        )
-
-        out = file_git_history("demo", "notes.md")
-        self.assertIsNotNone(out)
-        self.assertTrue(out["is_repo"])
-        self.assertEqual(
-            [c["subject"] for c in out["items"]],
-            ["second: grow notes", "first: add notes"],
-        )
-        newest = out["items"][0]
-        self.assertEqual(newest["author"], "Test Author")
-        self.assertEqual(newest["additions"], 2)
-        self.assertEqual(newest["deletions"], 0)
-        self.assertEqual(newest["short_hash"], newest["hash"][:9])
-        self.assertTrue(newest["date"])  # ISO author date
-
-    def test_follow_survives_a_rename(self) -> None:
-        from services.project_files.history import file_git_history
-
-        project = self.make_project("demo", repo=True)
-        self.commit_file(project, "old.md", "body\n", "add old")
-        git(project, "mv", "old.md", "new.md")
-        git(project, "commit", "-q", "-m", "rename to new")
-
-        out = file_git_history("demo", "new.md")
-        self.assertEqual(
-            [c["subject"] for c in out["items"]],
-            ["rename to new", "add old"],
-        )
-
-    def test_history_items_carry_the_path_at_each_commit(self) -> None:
-        from services.project_files.history import file_git_history
-
-        project = self.make_project("demo", repo=True)
-        self.commit_file(project, "old.md", "body\n", "add old")
-        git(project, "mv", "old.md", "new.md")
-        (project / "new.md").write_text("body\nmore\n", encoding="utf-8")
-        git(project, "add", "new.md")
-        git(project, "commit", "-q", "-m", "rename and grow")
-
-        out = file_git_history("demo", "new.md")
-        by_subject = {c["subject"]: c for c in out["items"]}
-        self.assertEqual(by_subject["rename and grow"]["path"], "new.md")
-        self.assertEqual(by_subject["add old"]["path"], "old.md")
-
-    def test_projects_without_a_repo_report_is_repo_false(self) -> None:
-        from services.project_files.history import file_git_history
-
-        project = self.make_project("plain", repo=False)
-        (project / "readme.md").write_text("hello\n", encoding="utf-8")
-
-        out = file_git_history("plain", "readme.md")
-        self.assertIsNotNone(out)
-        self.assertFalse(out["is_repo"])
-        self.assertEqual(out["items"], [])
-
-    def test_a_repo_enclosing_the_project_root_does_not_leak(self) -> None:
-        # The projects root itself is a repo, the project is not: rev-parse
-        # walks up and finds the outer repo, whose history was never part of
-        # the project's address space. That must read as "no repository".
-        from services.project_files.history import file_git_history
-
-        git(self.root, "init", "-q")
-        project = self.make_project("inner", repo=False)
-        (project / "file.md").write_text("x\n", encoding="utf-8")
-
-        out = file_git_history("inner", "file.md")
-        self.assertFalse(out["is_repo"])
-        self.assertEqual(out["items"], [])
-
-    def test_a_file_folders_deep_has_its_history(self) -> None:
-        # git looks for the repository up to the project, not only up to the
-        # file's own folder's parent.
-        from services.project_files.history import file_git_history, read_file_at_commit
-
-        project = self.make_project("demo", repo=True)
-        (project / "src" / "deep").mkdir(parents=True)
-        first = self.commit_file(project, "src/deep/notes.md", "one\n", "first")
-        self.commit_file(project, "src/deep/notes.md", "one\ntwo\n", "second")
-
-        out = file_git_history("demo", "src/deep/notes.md")
-        self.assertTrue(out["is_repo"])
-        self.assertEqual([i["subject"] for i in out["items"]], ["second", "first"])
-        self.assertEqual(read_file_at_commit("demo", "src/deep/notes.md", first)["content"], "one\n")
-
-    def test_untracked_file_in_a_repo_has_no_commits(self) -> None:
-        from services.project_files.history import file_git_history
-
-        project = self.make_project("demo", repo=True)
-        (project / "loose.md").write_text("x\n", encoding="utf-8")
-
-        out = file_git_history("demo", "loose.md")
-        self.assertTrue(out["is_repo"])
-        self.assertEqual(out["items"], [])
-
-    def test_missing_file_is_none_and_traversal_raises(self) -> None:
-        from services.project_files.history import file_git_history
-
-        self.make_project("demo", repo=True)
-        self.assertIsNone(file_git_history("demo", "absent.md"))
-        with self.assertRaises(ValueError):
-            file_git_history("demo", "../demo/notes.md")
-
-    def test_limit_caps_the_log(self) -> None:
-        from services.project_files.history import file_git_history
-
-        project = self.make_project("demo", repo=True)
-        for i in range(4):
-            self.commit_file(project, "notes.md", f"rev {i}\n", f"rev {i}")
-
-        out = file_git_history("demo", "notes.md", limit=2)
-        self.assertEqual(len(out["items"]), 2)
-        self.assertEqual(out["items"][0]["subject"], "rev 3")
-
-
 class ReadFileAtCommitTests(RepoFixture):
     def test_content_is_the_file_as_that_commit_left_it(self) -> None:
         from services.project_files.history import read_file_at_commit
@@ -235,6 +112,40 @@ class ReadFileAtCommitTests(RepoFixture):
         out = read_file_at_commit("plain", "a.md", "abcd1234")
         self.assertFalse(out["is_repo"])
         self.assertIsNone(out["content"])
+
+    def test_a_file_folders_deep_is_found(self) -> None:
+        # git looks for the repository up to the project, not only up to the
+        # file's own folder's parent.
+        from services.project_files.history import read_file_at_commit
+
+        project = self.make_project("demo", repo=True)
+        (project / "src" / "deep").mkdir(parents=True)
+        first = self.commit_file(project, "src/deep/notes.md", "one\n", "first")
+        self.commit_file(project, "src/deep/notes.md", "one\ntwo\n", "second")
+
+        self.assertEqual(read_file_at_commit("demo", "src/deep/notes.md", first)["content"], "one\n")
+
+    def test_a_repo_enclosing_the_project_root_does_not_leak(self) -> None:
+        # The projects root itself is a repo, the project is not: rev-parse
+        # walks up and finds the outer repo, whose history was never part of
+        # the project's address space. That must read as "no repository".
+        from services.project_files.history import read_file_at_commit
+
+        git(self.root, "init", "-q")
+        project = self.make_project("inner", repo=False)
+        outer = self.commit_file(self.root, "inner/file.md", "x\n", "outer")
+
+        out = read_file_at_commit("inner", "file.md", outer)
+        self.assertFalse(out["is_repo"])
+        self.assertIsNone(out["content"])
+
+    def test_missing_file_is_none_and_traversal_raises(self) -> None:
+        from services.project_files.history import read_file_at_commit
+
+        self.make_project("demo", repo=True)
+        self.assertIsNone(read_file_at_commit("demo", "absent.md", "abcd1234"))
+        with self.assertRaises(ValueError):
+            read_file_at_commit("demo", "../demo/notes.md", "abcd1234")
 
     def test_malformed_commit_and_commit_path_raise(self) -> None:
         from services.project_files.history import read_file_at_commit

@@ -10,7 +10,7 @@ Two invariants the Space tabs depend on:
    Files listed five: the renamed project's git history was read from a
    different, git-less folder.
 2. **The XO root the Setup tab saves is the root the process boots with.**
-   ``server.py`` reads ``<state root>/roots.env`` at startup, under the same
+   ``app/core/config.py`` reads ``<state root>/roots.env`` at startup, under the same
    precedence install.sh uses: shell/container env > roots.env > .env.
 """
 
@@ -30,7 +30,7 @@ from services.cowork_agent import project_layout
 # ~/.quirq/roots.env. Doing that lazily inside a test would undo the very
 # environment the test just set up, and the suite would pass or fail
 # depending on whether some earlier test had already imported it.
-import server  # noqa: E402
+from app.core import config  # noqa: E402
 
 
 def _project(root: Path, folder: str, meta: dict) -> None:
@@ -171,17 +171,17 @@ class MixedCaseFolderTests(unittest.TestCase):
 
 
 class StorageRootBootTests(unittest.TestCase):
-    """server.py's roots.env loader — the seam that makes the Setup tab's XO
+    """The server's roots.env loader — the seam that makes the Setup tab's XO
     root take effect for every tab after a restart."""
 
     def _load(self, state_root: Path, shell_keys: frozenset[str]):
-        with patch.object(server, "_shell_env_keys", shell_keys):
+        with patch.object(config, "_shell_env_keys", shell_keys):
             with patch.dict(
                 os.environ,
                 {"QUIRQ_STATE_ROOT": str(state_root)},
                 clear=False,
             ):
-                server._load_storage_roots()
+                config._load_storage_roots()
                 return os.environ.get("XO_PROJECTS_ROOT", "")
 
     def test_saved_root_is_applied_at_startup(self) -> None:
@@ -214,13 +214,13 @@ class StorageRootBootTests(unittest.TestCase):
             root = Path(tmp)
             new, old = root / "settings" / "runtime.env", root / "runtime.env"
             old.write_text("K=V\n", encoding="utf-8")
-            self.assertEqual(server._settings_file("", new, old), str(old))
-            self.assertEqual(server._settings_file(str(new), new, old), str(old))
+            self.assertEqual(config._settings_file("", new, old), str(old))
+            self.assertEqual(config._settings_file(str(new), new, old), str(old))
             elsewhere = root / "mine.env"
-            self.assertEqual(server._settings_file(str(elsewhere), new, old), str(elsewhere))
+            self.assertEqual(config._settings_file(str(elsewhere), new, old), str(elsewhere))
             new.parent.mkdir()
             new.write_text("K=W\n", encoding="utf-8")
-            self.assertEqual(server._settings_file("", new, old), str(new))
+            self.assertEqual(config._settings_file("", new, old), str(new))
 
     def test_shell_environment_outranks_the_saved_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

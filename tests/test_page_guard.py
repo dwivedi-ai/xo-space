@@ -2,14 +2,13 @@
 caller really sends it: xo-swarm's server, a program on this machine, Space's
 own page, and another website.
 
-Which *names* Space answers under is ``browser_guard``'s Host rule, tested with
-it. The refusal of the eight requests is complete only together with that rule
-(branch step-1a), so merge this with it.
+Which *names* Space answers under is ``browser_guard``'s Host rule, tested with it.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import unittest
 from unittest import mock
 
@@ -22,6 +21,7 @@ from routers.cowork_agent.bff import ui_writer
 
 HERE = "http://localhost:5002"
 HOSTED = "xo-space--ws--me.coder.example.com"
+CODER = "https://{{port}}--ws--me.coder.example.com"         # VSCODE_PROXY_URI of the workspace HOSTED is in
 FRONTEND = "http://localhost:3000"
 KEY = "k" * 64
 
@@ -61,6 +61,9 @@ class EightRequestTests(unittest.TestCase):
         cls.client = guarded(app)
 
     def setUp(self) -> None:
+        patch = mock.patch.dict(os.environ, {"VSCODE_PROXY_URI": CODER})
+        patch.start()
+        self.addCleanup(patch.stop)
         for target in ("routers.cowork_agent.secrets.load_env_entries", "routers.cowork_agent.secrets.save_env_entries"):
             patch = mock.patch(target, return_value=[])
             patch.start()

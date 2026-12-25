@@ -41,12 +41,11 @@ Welcome, in rough order of how much they help:
   [Reporting a bug](#reporting-a-bug).
 - **New runtimes.** Adding a coding agent is designed to be "drop two folders"
   with zero core edits (below, and DEVELOPING.md §4).
-- **Fixes and small improvements** to the server, the watcher, the Space UI,
-  the installer, and the docs. Anything labelled
+- **Fixes and small improvements** to the server, the watcher, the installer, and the docs. Anything labelled
   [`good first issue`](https://github.com/quirq-ai/xo-space/labels/good%20first%20issue)
   or [`help wanted`](https://github.com/quirq-ai/xo-space/labels/help%20wanted)
   is a safe place to start.
-- **Docs and wiki corrections** where a page says something the code no
+- **Docs corrections** where a page says something the code no
   longer does.
 - **Connectors** (Google Drive, OneDrive, GitHub, and Vercel live in
   `routers/cowork_agent/connectors/` + `services/cowork_agent/connectors/`).
@@ -58,8 +57,9 @@ Things we will push back on, so you don't spend time on them first:
   on sight.
 - Writing anything into a user's project folder or `.xo/` from outside the
   watcher.
-- A build step, framework, or bundled dependency for `space_ui/` — it is
-  deliberately plain ES modules served as files.
+- Changes to the browser UI. Its source is in the
+  [xo-coworker](https://github.com/sharmasuraj0123/xo-coworker) repo; this one
+  only serves its built files.
 - Changing an existing endpoint's path, request, or response shape without an
   issue agreeing to it first. Other clients depend on them.
 - Cloud-only behaviour. The same tree runs on a laptop and in a hosted
@@ -85,8 +85,7 @@ Open an issue with:
   a hosted workspace.
 - **Where it runs:** OS and version (Windows means WSL — see
   [Windows](#windows)), Python version (`./venv/bin/python --version`), and
-  the checkout's commit (`git rev-parse --short HEAD`, or the *Installed*
-  line on the Setup tab).
+  the checkout's commit (`git rev-parse --short HEAD`).
 - **Which runtime:** `AGENT_NAME` (and, for chat bugs, whether the CLI works
   on its own in a terminal).
 - **What you did, what you expected, what happened.** Exact commands and the
@@ -127,7 +126,7 @@ Two equivalent ways to run it; pick one:
 ```bash
 # A. Contributor mode: system python3 (3.12+), venv/ + pip, auto-reload.
 ./cowork-api.sh install           # venv + requirements.txt
-./cowork-api.sh dev               # http://localhost:5002/space/ (5003 if busy)
+./cowork-api.sh dev               # http://localhost:5002/ (5003 if busy)
 
 # B. Exactly what users run: uv-managed Python 3.12, foreground server.
 ./install.sh                      # in-place mode — never runs git on your clone
@@ -184,11 +183,12 @@ review, and some by tests.
 ## Where things live
 
 ```
-server.py                      app wiring, lifespan
+server.py                      what is started; it only runs app/
+app/                           app wiring (main.py), start and stop order (lifespan.py), core/, middleware/, workers/
 routers/                       HTTP only — cowork_agent/ (/api/*), auth/, status/, space.py, xo_data.py
 services/cowork_agent/         the broker: engine, adapters/, registry/, connectors/, visualizer/, xo_projects_sync/
 config/agents/<name>/          per-runtime manifest, capabilities, settings, setup.sh
-space_ui/                      the Space UI — plain ES modules, no build; js/views/wiki.js is the offline overview
+install/ui-build.json          names the xo-coworker build Space serves at / (the UI's source is in that repo)
 install.sh · cowork-api.sh        the two ways to run it from a checkout
 tests/                         xo-space's own unittest suite
 plugin/ · plugins/quirq/       Claude Code / Codex bundles (shared discovery checked by scripts/check_plugin_sync.sh)
@@ -208,16 +208,14 @@ package for install and sign-in. Add only the optional capabilities you need
 
 ### Changing the Space UI
 
-- One file per view under `space_ui/js/views/`; views never import each
-  other — cross-view jumps go through `ctx.switchTo()`. All backend calls go
-  through `js/core/api.js`.
-- Bump the `?v=` cache stamp of every module you touch in `js/app.js` (and
-  the `app.js` stamp in `index.html` if a view stamp moves; CSS stamps live in
-  `index.html`). Otherwise browsers keep the old file.
-- Update `js/views/wiki.js` when the offline overview or its navigation changes.
-  Maintain detailed UI guides in the [docs](https://github.com/quirq-ai/docs) repo, published at
-  <https://docs.quirq.dev/docs/space>; Wiki opens those guides in a new tab.
-- `node --check` each module you edit.
+The UI's source is in the [xo-coworker](https://github.com/sharmasuraj0123/xo-coworker)
+repo; open UI changes there. Space serves its built files at `/`, and
+`install/ui-build.json` names the exact build.
+
+To see a UI change on your Space, build xo-coworker (`npm ci && npm run build`)
+and start Space with `XO_UI_DIR` set to the folder that holds its `dist/`.
+Detailed UI guides live in the [docs](https://github.com/quirq-ai/docs) repo,
+published at <https://docs.quirq.dev/docs/space>.
 
 ## Testing and validation
 
@@ -247,9 +245,7 @@ bash tests/install_sh_harness.sh
 
 Add a test with every behaviour change. `tests/` is a flat `unittest` suite,
 one `TestCase` per module, hermetic (temp dirs; never a real `~/.quirq` or
-`.env`). `tests/test_space_wiki.py` checks the overview's integration and
-repository documentation contracts. Update obsolete expectations when a
-contract changes; do not restore removed manual pages to satisfy a text pin.
+`.env`). Update obsolete expectations when a contract changes.
 
 ## Docs move with code
 
@@ -260,9 +256,8 @@ detailed guide changes in the docs repo:
 | Change | Also update |
 |---|---|
 | the runtime contract, session model, `.xo` layout, `/xo/*.json` views | `DEVELOPING.md` and the relevant architecture or Observability guide in the docs repo |
-| any view's behaviour | its Space UI guide in the docs repo; update `wiki.js` if the overview or navigation changes |
 | `install.sh`, roots, `.env` handling | `INSTALLATION.md` and the installation / first Space guides in the docs repo |
-| what a first-time user sees | `INSTALLATION.md` "Your first run", the README quick start, the Wiki overview, and the first Space guide in the docs repo must agree |
+| what a first-time user sees | `INSTALLATION.md` "Your first run", the README quick start, and the first Space guide in the docs repo must agree |
 | what leaves the machine | README "What leaves your machine" — keep the heading verbatim; `install.sh` prints a pointer to it |
 
 The README only references files that exist on `main`; it states the repo's
@@ -297,8 +292,7 @@ change without reading the diff first:
   merges into `main`);
 - how you verified it, precisely — which commands, on which platform. Say
   plainly what you did *not* run;
-- any behaviour change a user could notice, and any contract you touched;
-- screenshots for UI changes.
+- any behaviour change a user could notice, and any contract you touched.
 
 Keep PRs focused: a rename, a fix, and a feature are three PRs. Allow edits
 from maintainers so small review fixes don't need a round trip. Keep your
@@ -341,9 +335,6 @@ hides CRs, so don't trust it for that check.
 
 - **Issues** — bugs, features, questions:
   <https://github.com/quirq-ai/xo-space/issues>.
-- **The in-app Wiki** — `http://localhost:5002/space/` → Wiki at the top right. A compact
-  overview bundled with the running build and available offline, with links
-  to the detailed online guides in a new tab.
 - **Full Space guides** — <https://docs.quirq.dev/docs/space>.
 - **Licence** — MIT, see [LICENSE](LICENSE).
 

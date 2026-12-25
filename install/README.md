@@ -24,6 +24,7 @@ xo-space run                                  # stays in this terminal: for a sa
     bin/xo-space                          sh, runs install/main.py on the Python beside it
     python/                               Python and the libraries
     app/                                  the repo's files that Space needs, this folder included
+    ui/                                   xo-coworker's built pages, when ui-build.json names a download
   current -> versions/2.4.0               the version in use
 ~/.local/bin/xo-space -> ~/.local/share/xo-space/current/bin/xo-space
 
@@ -53,6 +54,30 @@ xo-space run                                  # stays in this terminal: for a sa
 `command/supervisor.py` is the one thing that keeps Space running. systemd, launchd, a container and the plain background
 process all start the same `xo-space run`, which takes the lock, starts the server, starts it again when it ends by
 itself, and stops only the process it started.
+
+## How it runs, and where it can't start by itself
+
+| Machine | What keeps Space running | Starts at login |
+|---|---|---|
+| Linux and WSL with systemd | a user service | yes |
+| macOS | a launchd agent | yes |
+| no service manager (many cloud workspaces) | a plain background process | no: put `xo-space start` in the workspace's own start script |
+| a container or sandbox image | `xo-space run` as its main process, best with `docker run --init`; set `HOST=0.0.0.0` | with the container |
+
+Where an agent's own gateway runs under Space, `xo-space` stays a plain process and says why: restarting a service would
+end that gateway. This goes when the gateways have services of their own.
+
+## The web pages
+
+`ui-build.json` names a build of xo-coworker. While it names no download, a build has no pages: `setup` and `doctor` say
+so. To use a local build, put `XO_UI_DIR=/full/path/to/xo-coworker` in `~/.quirq/settings/space.env` and run
+`xo-space restart`. xo-coworker has no licence yet, so a download that holds its files is never uploaded anywhere.
+
+## How it is tested
+
+`tests/test_new_install_*.py` use stand-ins and a temporary home folder. `.github/workflows/new-install.yml` builds every
+platform and runs `clean-machine-test.sh` there: install, service, crash, update, rollback, broken update, uninstall.
+`add-ui-for-test.sh` builds the web pages on the test machine itself. Never run these two scripts on a machine you use.
 
 ## A release
 

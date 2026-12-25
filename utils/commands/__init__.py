@@ -21,7 +21,7 @@ Examples
     from services.cowork_agent.registry.agent_registry import get_active_agent
 
     agent = get_active_agent()
-    argv = agent.command("models_set", model="anthropic/claude-opus-4.6")
+    argv = agent.command("models_set", model="provider/model-1")
     result = await run(argv, cwd=agent.cwd, timeout=agent.cli_timeout_seconds)
     if not result.ok:
         log.warning("cli failed: %s", result.output)

@@ -121,7 +121,7 @@ DEFAULT_RULES = (
 #: rule: the writes B1 recorded as residuals (B1 handoff §2c) need the
 #: person's own grant or exact rule first, and a prefix rule such as "run
 #: `git clone` without asking" would let one through unasked (`git clone .
-#: .claude/x`). Backup suffixes (cp, mv, ln, install), `sed -i`, the git
+#: .git/x`). Backup suffixes (cp, mv, ln, install), `sed -i`, the git
 #: commands that write trees or run hooks, package managers and their
 #: destinations, `pip` and `python -m`, and `gh`; and the git commands that
 #: take `--upload-pack` or `--exec` (B1 §2c rates those notable, not inline code).

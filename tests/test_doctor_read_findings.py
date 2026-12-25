@@ -103,12 +103,12 @@ class ReadFindingTests(DoctorSandbox):
         marker.write_text("", encoding="utf-8")
         self.assertNotIn(str(marker.relative_to(self.state)), self.by_subject())
 
-    def test_theme_and_branding_are_judged(self) -> None:
-        # D5: a damaged one breaks its page, and the UI can't fix it.
-        (self.state / "settings" / "theme.json").write_text("{", encoding="utf-8")
-        finding = self.by_subject()["settings/theme.json"]
-        self.assertEqual(finding["level"], "FAIL")
-        self.assertIn("Delete it", finding["next_step"])
+    def test_files_left_by_older_versions_are_never_reported(self) -> None:
+        # Nothing reads them any more, so a damaged one breaks nothing.
+        left = ("settings/theme.json", "settings/branding.json", "cache/graph.json", "cache/dashboard.json")
+        for name in left:
+            (self.state / name).write_text("{", encoding="utf-8")
+        self.assertEqual(set(left) & set(self.by_subject()), set())
 
     def test_only_the_active_usage_bookmark_is_judged(self) -> None:
         # D6: other agents' bookmarks are never read. The active path is pinned

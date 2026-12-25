@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 from pathlib import Path
 from typing import Callable
 
-from command import service, settings, update
+from command import health, service, settings, supervisor, update
 from command.places import Places, Problem, old_pointer, read_json
 from command.setup import MARK, _ours
 
@@ -16,7 +17,6 @@ def run(places: Places, delete_data: bool, yes: bool, say: Callable[[str], None]
     if not places.current.exists() or not places.pointer.exists():
         raise Problem("This copy of XO Space wasn't installed with the installer, so there is nothing to uninstall.")
     projects = Path(settings.projects(places)).resolve()
-    _safe(places.programs, projects)
     if delete_data:
         _safe(places.state, projects)
     say("This removes:")
@@ -30,6 +30,8 @@ def run(places: Places, delete_data: bool, yes: bool, say: Callable[[str], None]
     if not delete_data:
         say(f"  settings and data {places.state}   (to remove them too: --delete-data)")
     say("  the agents' own programs")
+    if delete_data and not health.live(places):
+        supervisor.refuse_older(places)                 # it still works with this data
     if not yes and not agree("Remove XO Space?", default=False, unasked=False):
         raise Problem("Nothing was removed.")
 
@@ -38,14 +40,23 @@ def run(places: Places, delete_data: bool, yes: bool, say: Callable[[str], None]
         manager.remove()
     if places.link.is_symlink() and _ours(places, places.link):
         places.link.unlink()
-    _clean_profile(settings.load(places).get("path_file"))
+    kept = settings.load(places)
+    _clean_profile(kept.get("path_file"), kept.get("path_file_made", False))
     if delete_data:
         # Otherwise it stays: it tells the next install where the data is.
         if str(read_json(old_pointer()).get("repo_dir", "")).startswith(str(places.programs) + os.sep):
             old_pointer().unlink(missing_ok=True)
         shutil.rmtree(places.state)
     # Last, because this command runs from there. What it still needs is loaded by now.
-    shutil.rmtree(places.programs)
+    # Only what the installer made: XO_SPACE_HOME may name a folder with other things in it.
+    for own in (places.current, places.pointer):
+        own.unlink(missing_ok=True)
+    for own in (places.versions, *places.programs.glob(".new.*")):
+        shutil.rmtree(own, ignore_errors=True)
+    for own in places.programs.glob(".current.*"):
+        own.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        places.programs.rmdir()
     say("XO Space is removed.")
     return 0
 
@@ -57,13 +68,17 @@ def _safe(folder: Path, projects: Path) -> None:
         raise Problem(f"{folder} holds more than XO Space (your home or projects folder), so it isn't removed.")
 
 
-def _clean_profile(name: str | None) -> None:
+def _clean_profile(name: str | None, made: bool) -> None:
+    """Take our line out again, and nothing else: bytes, because the file is the person's."""
     if not name or not (profile := Path(name)).is_file():
         return
-    text = profile.read_text(encoding="utf-8", errors="surrogateescape")
-    lines = [line for line in text.splitlines(keepends=True) if MARK not in line]
-    if not "".join(lines).strip() and profile.name == "xo-space.fish":
+    data = profile.read_bytes()
+    left = b"".join(line for line in data.splitlines(keepends=True) if MARK.encode() not in line)
+    if made and not left.strip():
         profile.unlink()
-    elif len(lines) != len(text.splitlines()):
-        # Written in place, not replaced: many people's profile is a link into their dotfiles.
-        profile.write_text("".join(lines), encoding="utf-8", errors="surrogateescape")
+    elif left != data:
+        # Written in place, not replaced: many people's profile is a link into their dotfiles. It only gets
+        # shorter, so this works on a full disk too.
+        with open(profile, "r+b") as stream:
+            stream.write(left)
+            stream.truncate()

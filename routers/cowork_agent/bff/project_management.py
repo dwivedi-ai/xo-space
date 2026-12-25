@@ -54,14 +54,6 @@ async def clone_project(body: CloneProject, request: Request):
         raise clone_error(exc) from exc
 
 
-@router.get("/api/xo-projects/{project_id}/removal")
-async def removal_status(project_id: str) -> dict:
-    try:
-        return await service.removal_status(project_id)
-    except ServiceError as exc:
-        raise http_error(exc) from exc
-
-
 @router.delete("/api/xo-projects/{project_id}")
 async def remove_project(project_id: str, body: RemoveProject, request: Request) -> dict:
     _require_mutation(request)

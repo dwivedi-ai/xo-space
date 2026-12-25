@@ -423,10 +423,10 @@ class PilotTests(FlowTestCase):
 
 class WiringTests(unittest.TestCase):
     def test_the_server_starts_every_turn_with_the_replacement_note_first(self) -> None:
-        """Production wiring: the engine ``server.py`` boots takes
+        """Production wiring: the engine ``app/lifespan.py`` boots takes
         ``Replacement`` first among its turn notes, so a successor reads its
         handoff before anything else in its first input."""
-        tree = ast.parse((Path(__file__).resolve().parents[1] / "server.py").read_text(encoding="utf-8"))
+        tree = ast.parse((Path(__file__).resolve().parents[1] / "app" / "lifespan.py").read_text(encoding="utf-8"))
         [boot] = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                   and node.func.attr == "boot" and getattr(node.func.value, "id", None) == "storm_review"]
         [notes] = [keyword.value for keyword in boot.keywords if keyword.arg == "notes"]

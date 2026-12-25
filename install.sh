@@ -487,11 +487,8 @@ print_reporting_notice() {
 └─────────────────────────────────────────────────────────────────────────┘
 NOTICE
     # The server logs every decision it makes about reporting; this is the
-    # one-liner that shows them, since the terminal itself stays quiet. The
-    # same decision is the first thing on the Setup tab's "Agent and
-    # watcher" card, for people who never open the log.
+    # one-liner that shows them, since the terminal itself stays quiet.
     printf '  See what it decided:  grep usage_sync %s\n' "$log_file"
-    printf '  Live status:          Setup tab → Agent and watcher (top of the card)\n'
 }
 
 # ==============================================================
@@ -538,8 +535,8 @@ validate_separate_roots() {
         "${projects_root}/"*)
             # One nesting is allowed: the state root as a hidden directory
             # directly inside the projects root, which is the default layout
-            # (./ and ./.quirq). quirq_catalog skips dot-prefixed entries when
-            # it enumerates projects, so ".quirq" there can never be mistaken
+            # (./ and ./.quirq). Dot-prefixed entries are skipped when
+            # enumerating projects, so ".quirq" there can never be mistaken
             # for one. Anything deeper, or not hidden, would be — and equal
             # roots fall through to the failure too.
             relative="${state_root#"${projects_root}/"}"
@@ -819,7 +816,7 @@ print_restart_hint() {
             "$LAUNCH_DIR" "$INSTALL_URL" "$ref_prefix"
     else
         printf '    Start again later:  cd %s && ./install.sh\n' "$REPO_DIR"
-        printf '    Update:             Setup tab → Update, or git pull --ff-only, then start again\n\n'
+        printf '    Update:             Settings → Updates & server, or git pull --ff-only, then start again\n\n'
     fi
 }
 

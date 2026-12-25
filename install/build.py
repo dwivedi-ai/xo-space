@@ -46,7 +46,7 @@ LEFT_OUT_FOLDERS = (".claude-plugin/", ".github/", ".agents/plugins/", "brand/sc
                     "install/tests/", "plugin/", "plugins/", "tests/")
 LEFT_OUT_FILES = {
     ".dockerignore", ".env.example", ".gitattributes", ".gitignore", "Dockerfile", "cowork-api.sh",
-    "cowork-update.sh", "install.sh", "pytest.ini", "requirements-dev.txt", "requirements.txt", "uninstall.sh",
+    "install.sh", "pytest.ini", "requirements-dev.txt", "requirements.txt", "uninstall.sh",
     "install/build.py", "install/add-ui-for-test.sh", "install/clean-machine-test.sh",
     "install/requirements.in", "install/requirements.lock",
 }

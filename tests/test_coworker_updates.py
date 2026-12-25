@@ -1,8 +1,10 @@
 """Settings > Updates (``services/coworker/updates``): checking the installed
 xo-space and xo-coworker against a branch, starting the runner, and reading
 its progress. GitHub and the spawn are faked in the route tests; the file
-comparison runs for real against a local repository; the runner runs on
-throwaway installs and ports, never the live ones."""
+comparison runs for real against a local repository; the runners run on
+throwaway installs and ports, never the live ones. A normal install is a real
+clone of a local repository, with stand-ins for pip, the UI's installer and
+cowork-api.sh."""
 
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -46,6 +49,7 @@ class UpdateRouteTests(unittest.TestCase):
         self.space_dir.mkdir(parents=True)
         self.coworker_dir.mkdir(parents=True)
         for patch in (mock.patch.object(updates, "SPACE_DIR", self.space_dir),
+                      mock.patch.object(updates, "REPO_ROOT", self.space_dir),      # the hosted image
                       mock.patch.object(updates, "COWORKER_DIR", self.coworker_dir),
                       mock.patch.object(updates, "ls_remote_heads", side_effect=self.fake_heads),
                       mock.patch.object(updates, "files_differ_from", side_effect=self.fake_differ)):
@@ -426,6 +430,354 @@ class ReinstallTests(unittest.TestCase):
         self.assertIn("replacing the frontend build failed", state["message"])
         self.assertEqual({p: p.read_bytes() for p in (self.cowork / "dist").rglob("*") if p.is_file()}, before)
         self.assertEqual(self.serving_pids()[1], self.pids[1])
+
+
+#: The environment's python: pip writes down what it was asked, and fails when told to.
+_PYTHON = """#!/bin/sh
+here=$(dirname "$0")
+case "$*" in
+  "-m pip --version") [ ! -e "$here/no-pip" ] ;;
+  "-m pip install"*)
+    cat requirements.txt >> "$here/installed"
+    [ ! -e "$here/pip-fails" ] || { echo "no matching distribution" >&2; exit 1; } ;;
+  "-m services.ui_build install")
+    echo ui >> "$here/ui"
+    [ ! -e "$here/ui-fails" ] || { echo "The UI's download doesn't match its checksum." >&2; exit 1; } ;;
+esac
+"""
+#: cowork-api.sh's restart-owned: notes its arguments, whether SIGTERM still works in what it starts, and exits.
+_COWORK_API = """#!/bin/sh
+echo "$*" >> venv/bin/restarts
+sh -c 'kill -TERM $$; echo ignored >> venv/bin/restarts'
+[ ! -e venv/bin/restart-fails ] || { echo "The native runner changed; refusing this restart"; exit 1; }
+"""
+
+
+@unittest.skipUnless(shutil.which("git"), "git is not installed")
+class CheckoutTests(unittest.TestCase):
+    """A normal install: a shallow clone, as install.sh makes it, of a local origin."""
+
+    def setUp(self) -> None:
+        from routers.cowork_agent.coworker import coworker_routers
+        from services import ui_build
+        from services.coworker import updates
+        from services.coworker.updates import checkout_runner
+
+        self.updates, self.runner = updates, checkout_runner
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.origin, self.root = self.base / "origin", self.base / "install" / "xo-space"
+        self.runs = self.base / "state" / "updates" / "runs"
+        self.named = ui_build.NamedBuild("0123456789ab", "e" * 40, None, None)
+        self.installed: str | None = None
+        for patch in (
+                mock.patch.dict(os.environ, {
+                    "QUIRQ_STATE_ROOT": str(self.base / "state"), "HOME": str(self.base), "PORT": "5999",
+                    "HOST": "0.0.0.0", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}),
+                mock.patch.object(updates, "REPO_ROOT", self.root),
+                mock.patch.object(ui_build, "named", side_effect=lambda: self.named),
+                mock.patch.object(ui_build, "installed_version", side_effect=lambda: self.installed),
+                mock.patch.object(checkout_runner, "_POLL_S", 0.02)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        handler = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, handler)
+        self.origin.mkdir()
+        self.git(self.origin, "init", "-q", "-b", "main")
+        self.commit("one", {"server.py": "1", "requirements.txt": "fastapi==1\n", ".gitignore": "venv/\n",
+                            "cowork-api.sh": _COWORK_API, "services/ui_build/__main__.py": ""})
+        self.first = self.commit("two", {"server.py": "2"})
+        self.root.parent.mkdir()
+        self.git(self.base, "clone", "-q", "--depth", "1", "--branch", "main", f"file://{self.origin}", str(self.root))
+        self.bin = self.root / "venv" / "bin"
+        self.bin.mkdir(parents=True)
+        (self.bin / "python").write_text(_PYTHON)
+        (self.bin / "python").chmod(0o755)
+        app = FastAPI()
+        for router in coworker_routers:
+            app.include_router(router)
+        self.client = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 12345))
+
+    def git(self, folder: Path, *args: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(folder), *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, message: str, files: dict[str, str], folder: Path | None = None) -> str:
+        folder = folder or self.origin
+        for name, text in files.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text)
+            if name.endswith(".sh"):
+                (folder / name).chmod(0o755)
+        self.git(folder, "add", "-A")
+        self.git(folder, "commit", "-qm", message)
+        return self.git(folder, "rev-parse", "HEAD")
+
+    def head(self) -> tuple[str, str]:
+        return self.git(self.root, "symbolic-ref", "--short", "HEAD"), self.git(self.root, "rev-parse", "HEAD")
+
+    def status(self, **params: str):
+        return self.client.get("/api/coworker/updates/status", params=params)
+
+    def apply(self, **body) -> tuple:
+        """The route's answer and the runner's command line, not run."""
+        with mock.patch.object(self.updates, "spawn_detached", return_value=CommandResult(
+                argv=[], returncode=0, output="", duration_seconds=0.0)) as spawn:
+            answer = self.client.post("/api/coworker/updates/apply", json=body)
+        return answer, (spawn.call_args.args[0] if spawn.called else None)
+
+    def refused(self, code: str, status: int, **body) -> str:
+        before = self.head()
+        answer, started = self.apply(**body)
+        self.assertEqual((answer.status_code, answer.json()["detail"]["code"]), (status, code), answer.text)
+        self.assertIsNone(started)
+        self.assertEqual(self.head(), before)
+        return answer.json()["detail"]["message"]
+
+    def update(self, *extra: str, branch: str = "main", restart: str = "foreground") -> dict:
+        """Run the real runner; the page's view of the run it leaves."""
+        run = self.runs / f"20261225T{len(list(self.runs.glob('*'))):06d}Z-000000"
+        self.runner.main([str(run), "--root", str(self.root), "--branch", branch, "--restart", restart, *extra])
+        return self.client.get("/api/coworker/updates/runs/latest").json()
+
+    def noted(self, name: str) -> str:
+        path = self.bin / name
+        return path.read_text() if path.exists() else ""
+
+    # --- status ----------------------------------------------------------------
+
+    def test_status_of_a_checkout_that_is_up_to_date(self) -> None:
+        self.git(self.origin, "branch", "release/1")
+        self.assertEqual(self.status().json(), {
+            "space": {"branch": "main", "latest": self.first, "changed_files": 0, "update_available": False,
+                      "branches": ["main", "release/1"]},
+            "coworker": {"branch": "main", "latest": "e" * 40, "changed_files": 0, "update_available": False,
+                         "branches": ["main"]},
+            "update_available": False, "running": False})
+
+    def test_status_counts_the_files_that_differ_and_changes_none(self) -> None:
+        self.commit("three", {"server.py": "3"})
+        latest = self.commit("four", {"new.py": "x", "requirements.txt": "fastapi==2\n"})
+        body = self.status().json()
+        self.assertEqual((body["space"]["latest"], body["space"]["changed_files"]), (latest, 3))
+        self.assertTrue(body["space"]["update_available"] and body["update_available"])
+        self.assertEqual(self.head(), ("main", self.first))
+        self.assertEqual((self.root / "server.py").read_text(), "2")
+
+    def test_a_checkout_ahead_of_the_branch_is_up_to_date(self) -> None:
+        self.commit("mine", {"server.py": "mine"}, self.root)
+        self.assertEqual(self.status().json()["space"]["changed_files"], 0)
+
+    def test_status_of_a_branch_that_does_not_exist(self) -> None:
+        body = self.status(space_branch="nope", coworker_branch="nope").json()
+        for repo in ("space", "coworker"):
+            self.assertEqual((body[repo]["branch"], body[repo]["latest"], body[repo]["changed_files"]),
+                             ("nope", None, 0))
+        self.assertFalse(body["update_available"])
+
+    def test_the_ui_counts_only_when_its_build_can_be_downloaded(self) -> None:
+        from services.ui_build import NamedBuild
+
+        self.named = NamedBuild("0123456789ab", "e" * 40, "https://example.test/ui.tar.gz", "f" * 64)
+        body = self.status().json()
+        self.assertEqual((body["coworker"]["changed_files"], body["update_available"]), (1, True))
+        self.installed = self.named.version
+        self.assertEqual(self.status().json()["coworker"]["changed_files"], 0)
+        self.named = None
+        self.assertEqual(self.status().json()["detail"]["code"], "ui_build_unnamed")
+
+    def test_status_says_why_a_checkout_cannot_update(self) -> None:
+        def answer() -> tuple[int, str]:
+            r = self.status()
+            return r.status_code, r.json()["detail"]["code"]
+
+        self.git(self.root, "switch", "-q", "--detach")
+        self.assertEqual(answer(), (409, "detached_head"))
+        self.git(self.root, "switch", "-q", "main")
+        self.git(self.root, "remote", "rename", "origin", "upstream")
+        self.assertEqual(answer(), (409, "no_origin"))
+        shutil.rmtree(self.root / ".git")
+        self.assertEqual(answer(), (409, "not_a_checkout"))
+
+    def test_an_unreachable_origin_never_shows_its_credentials(self) -> None:
+        self.git(self.root, "remote", "set-url", "origin", "http://me:hunter2@127.0.0.1:1/x.git")
+        r = self.status()
+        self.assertEqual((r.status_code, r.json()["detail"]["code"]), (502, "github_unreachable"))
+        self.assertNotIn("hunter2", r.text)
+
+    # --- apply -----------------------------------------------------------------
+
+    def test_apply_starts_the_runner_with_how_to_restart(self) -> None:
+        from services.cowork_agent import runtime_config
+
+        with mock.patch.object(runtime_config, "restart_mode", return_value="native"), \
+             mock.patch.object(runtime_config, "native_restart_pid", return_value=4321):
+            answer, argv = self.apply(reinstall=True)
+        self.assertEqual(answer.status_code, 202, answer.text)
+        options = self.runner._options(argv[3:])
+        self.assertEqual(options.run_dir, self.runs / answer.json()["run_id"])
+        self.assertEqual((options.root, options.branch, options.restart, options.reinstall),
+                         (self.root, "main", "native", True))
+        self.assertEqual((options.server_pid, options.native_pid), (os.getpid(), 4321))
+        self.assertEqual(options.health, "http://127.0.0.1:5999/health")
+
+    def test_apply_refuses_what_it_could_not_undo(self) -> None:
+        self.commit("three", {"server.py": "3"})
+        (self.root / "server.py").write_text("edited")
+        self.assertIn("server.py", self.refused("local_changes", 409))
+        self.assertEqual((self.root / "server.py").read_text(), "edited")
+        self.commit("mine", {"server.py": "mine"}, self.root)
+        self.refused("diverged", 409)
+
+    def test_apply_refuses_unknown_branches_and_a_second_update(self) -> None:
+        self.refused("unknown_branch", 422, space_branch="nope")
+        self.refused("unknown_branch", 422, space_branch="--upload-pack=x")
+        self.refused("unknown_branch", 422, coworker_branch="other")
+        self.runs.mkdir(parents=True, exist_ok=True)
+        with (self.runs / "lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.refused("update_running", 409)
+            self.assertEqual(self.runner.main([str(self.runs / "second"), "--root", str(self.root), "--branch", "main",
+                                               "--restart", "foreground"]), 3)
+        self.assertFalse((self.runs / "second").exists())
+
+    # --- the runner --------------------------------------------------------------
+
+    def test_an_update_fast_forwards_the_installers_shallow_clone(self) -> None:
+        self.commit("three", {"server.py": "3"})
+        latest = self.commit("four", {"requirements.txt": "fastapi==2\n"})
+        run = self.update()
+        self.assertEqual((run["phase"], run["message"]), ("ok", self.runner.FOREGROUND))
+        self.assertEqual(self.head(), ("main", latest))
+        self.assertEqual((self.noted("installed"), self.noted("ui")), ("fastapi==2\n", "ui\n"))
+        self.assertEqual(self.status().json()["space"]["changed_files"], 0)
+        self.assertEqual(self.update()["message"], "Already up to date")
+        self.assertEqual(self.noted("ui"), "ui\n")
+
+    def test_packages_are_installed_only_when_they_changed_or_on_a_reinstall(self) -> None:
+        self.commit("three", {"server.py": "3"})
+        self.update()
+        self.assertEqual(self.noted("installed"), "")
+        self.assertEqual(self.update("--reinstall")["phase"], "ok")
+        self.assertEqual((self.noted("installed"), self.noted("ui")), ("fastapi==1\n", "ui\nui\n"))
+
+    def test_a_ui_update_alone_needs_no_restart(self) -> None:
+        with mock.patch.object(self.runner, "interface_due", return_value=True):
+            run = self.update()
+        self.assertEqual((run["phase"], run["message"], self.noted("ui")), ("ok", "Updated", "ui\n"))
+        self.assertEqual(self.head(), ("main", self.first))
+
+    def test_another_branch_is_switched_to_and_back(self) -> None:
+        self.git(self.origin, "switch", "-q", "-c", "next")
+        one = self.commit("next one", {"server.py": "n1"})
+        self.assertEqual(self.update(branch="next")["phase"], "ok")
+        self.assertEqual(self.head(), ("next", one))
+        self.assertEqual(self.git(self.root, "config", "branch.next.merge"), "refs/heads/next")
+        self.git(self.root, "switch", "-q", "main")
+        self.commit("next two", {"server.py": "n2"})
+        (self.bin / "ui-fails").touch()
+        self.assertIn("went back", self.update(branch="next")["message"])
+        self.assertEqual(self.head(), ("main", self.first))
+        self.assertEqual(self.git(self.root, "rev-parse", "next"), one)
+        (self.bin / "ui-fails").unlink()
+        self.assertEqual(self.update(branch="next")["phase"], "ok")
+        self.assertEqual((self.root / "server.py").read_text(), "n2")
+
+    def test_a_new_branch_is_removed_again_when_the_update_fails(self) -> None:
+        self.git(self.origin, "switch", "-q", "-c", "next")
+        self.commit("next one", {"server.py": "n1"})
+        (self.bin / "ui-fails").touch()
+        self.assertEqual(self.update(branch="next")["phase"], "failed")
+        self.assertEqual(self.head(), ("main", self.first))
+        self.assertEqual(self.git(self.root, "branch", "--list", "next"), "")
+
+    def test_a_failed_package_install_goes_back(self) -> None:
+        self.commit("three", {"server.py": "3", "requirements.txt": "fastapi==2\n"})
+        (self.bin / "pip-fails").touch()
+        run = self.update()
+        self.assertEqual(run["phase"], "failed")
+        self.assertIn("no matching distribution", run["message"])
+        self.assertIn("went back to the previous version", run["message"])
+        self.assertEqual(self.head(), ("main", self.first))
+        self.assertEqual(((self.root / "server.py").read_text(), self.git(self.root, "status", "--porcelain")), ("2", ""))
+        self.assertEqual(self.noted("installed"), "fastapi==2\nfastapi==1\n")
+
+    def test_a_failure_before_the_move_changes_nothing(self) -> None:
+        self.commit("three", {"server.py": "3", "requirements.txt": "fastapi==2\n"})
+        (self.bin / "no-pip").touch()
+        with mock.patch.object(self.runner.shutil, "which", return_value=None):
+            self.assertIn("Nothing was changed", self.update()["message"])
+        self.assertEqual(self.head(), ("main", self.first))
+        (self.root / "notes.txt").write_text("mine")
+        run = self.update()
+        self.assertEqual(run["phase"], "failed")
+        self.assertIn("notes.txt", run["message"])
+        self.assertIn("Nothing was changed", run["message"])
+        self.assertEqual(self.head(), ("main", self.first))
+
+    def test_the_installers_environment_takes_packages_through_uv(self) -> None:
+        (self.bin / "no-pip").touch()
+        with mock.patch.object(self.runner.shutil, "which", return_value="/usr/bin/uv"):
+            runner = self.runner.Runner(self.runner._options([
+                str(self.base), "--root", str(self.root), "--branch", "main", "--restart", "foreground"]))
+            self.assertEqual(runner.package_command(), [
+                "/usr/bin/uv", "pip", "install", "--python", str(self.bin / "python"), "-r", "requirements.txt"])
+
+    # --- restart -----------------------------------------------------------------
+
+    def serve(self) -> tuple[subprocess.Popen, str]:
+        """A stub Space of its own process, and its health address."""
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        script = self.base / "stub.py"
+        script.write_text(_SERVER)
+        process = subprocess.Popen([shutil.which("python3"), str(script)], env={**os.environ, "PORT": str(port)})
+        threading.Thread(target=process.wait, daemon=True).start()       # reaped as soon as it ends
+        self.addCleanup(process.kill)
+        return process, f"http://127.0.0.1:{port}/health"
+
+    def test_a_native_install_restarts_through_its_own_script(self) -> None:
+        latest = self.commit("three", {"server.py": "3"})
+        _, health = self.serve()
+        run = self.update("--server-pid", "1111", "--native-pid", "2222", "--health", health, restart="native")
+        self.assertEqual((run["phase"], run["message"]), ("ok", "Updated"))
+        self.assertEqual(self.noted("restarts"), "restart-owned 2222 1111\n")
+        self.assertEqual(self.head(), ("main", latest))
+        # restart-owned stops the server's children, and the runner is one: it must outlive that.
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    def test_a_restart_that_was_refused_or_did_not_come_back_says_so(self) -> None:
+        latest = self.commit("three", {"server.py": "3"})
+        args = ("--server-pid", "1111", "--native-pid", "2222", "--health", "http://127.0.0.1:1/health")
+        with mock.patch.object(self.runner, "_HEALTH_TIMEOUT_S", 0.1):
+            run = self.update(*args, restart="native")
+            self.assertEqual(run["phase"], "failed")
+            self.assertIn("didn't answer", run["message"])
+            (self.bin / "restart-fails").touch()
+            run = self.update("--reinstall", *args, restart="native")
+        self.assertIn("The native runner changed", run["message"])
+        self.assertIn("new version is installed", run["message"])
+        self.assertEqual(self.head(), ("main", latest))
+
+    def test_a_supervised_server_is_stopped_and_waited_for(self) -> None:
+        self.commit("three", {"server.py": "3"})
+        old, _ = self.serve()
+        _, health = self.serve()                # what the supervisor starts in its place
+        run = self.update("--server-pid", str(old.pid), "--health", health, restart="managed")
+        self.assertEqual((run["phase"], run["message"]), ("ok", "Updated"))
+        self.assertEqual(old.wait(10), -signal.SIGTERM)
+
+    def test_a_run_stopped_by_its_own_restart_is_done_once_space_is_back(self) -> None:
+        folder = self.runs / "20261225T000000Z-000000"
+        folder.mkdir(parents=True)
+        for at, phase in ((self.updates._STARTED - 5, "ok"), (self.updates._STARTED + 5, "failed")):
+            (folder / "state.json").write_text(json.dumps(
+                {"phase": "backend", "message": "Restarting Space", "at": "x", "restarting_at": at}))
+            run = self.client.get("/api/coworker/updates/runs/latest").json()
+            self.assertEqual((run["phase"], sorted(run)), (phase, ["at", "message", "phase", "run_id"]))
+        self.assertIn("./install.sh", run["message"])
 
 
 class LsRemoteHeadsTests(unittest.TestCase):
