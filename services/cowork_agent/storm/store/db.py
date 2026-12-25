@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, TypeVar
 
 from services.cowork_agent.storm.redact import redact_data
-from services.cowork_agent.storm.store import migrations
+from services.cowork_agent.storm.store import backup, migrations
 from services.errors import ServiceError
 from services.storage.layout import engine_dir
 from services.timestamps import now_iso
@@ -329,6 +329,13 @@ def _connect(path: Path) -> sqlite3.Connection:
                                f"PRAGMA user_version = {SCHEMA_VERSION};\nCOMMIT;")
         elif older is not None:
             try:
+                copy = backup.before_upgrade(conn, path, older)
+            except backup.BackupFailed as exc:
+                raise StoreFailed(f"The store at {path} must be upgraded from schema {older} to {SCHEMA_VERSION}, and "
+                                  f"the copy made first failed: {exc}. Nothing in the store was changed. Free some "
+                                  "disk space, or fix what the message names, then restart XO Space.") from exc
+            log.info("storm store: %s was copied to %s before its upgrade", path, copy)
+            try:
                 migrations.migrate(conn, older, SCHEMA_VERSION, verify=_difference)
             except migrations.MigrationMismatch as exc:
                 raise StoreRefused(_migration_failed_message(path, older, str(exc))) from exc
@@ -344,6 +351,10 @@ def _connect(path: Path) -> sqlite3.Connection:
                 # crash at boot. The trace is for whoever fixes the build.
                 log.exception("storm store: migrating %s from schema %s failed", path, older)
                 raise StoreRefused(_migration_failed_message(path, older, f"{type(exc).__name__}: {exc}")) from exc
+            finally:
+                # Rolled back, the store is still what was copied: every failed start would add a copy.
+                if conn.execute("PRAGMA user_version").fetchone()[0] == older:
+                    copy.unlink(missing_ok=True)
             log.info("storm store: %s migrated from schema %s to %s", path, older, SCHEMA_VERSION)
     except BaseException:
         conn.close()

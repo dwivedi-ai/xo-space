@@ -309,6 +309,8 @@ def _description(relative_path: str, *, is_dir: bool) -> str:
             return "Collected items, append-only, rotated at 2 MB"
     if relative_path == "secrets/token.json":
         return "Connector credentials (GitHub, Vercel); values are never shown"
+    if relative_path == "secrets/xo-session.json":
+        return "XO sign-in; the value is never shown"
     if relative_path == "settings/onboarding.json":
         return "Installation and onboarding state"
     if name == "state.json":

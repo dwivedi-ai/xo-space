@@ -125,6 +125,7 @@ _INLINE_SECRET_RE = re.compile(
 _TOKEN_PREFIX_RE = re.compile(
     r"\b(?:ghp_[A-Za-z0-9_]+|gho_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|ak_[A-Za-z0-9_-]+)\b"
 )
+_URL_PASSWORD_RE = re.compile(r"""(://[^\s/:@"'<>\\]+:)[^\s/@"'<>\\]+(?=@)""")  # https://name:password@host
 # One lock for everything the log writer touches: the size check, the
 # rotation rename and the append happen as one step, so two threads finishing
 # commands together (scheduler jobs, a request shelling out) cannot both
@@ -169,6 +170,7 @@ class CommandResult:
 def _redact_text(text: str) -> str:
     redacted = _AUTH_HEADER_RE.sub(rf"\1{_REDACTED}", text)
     redacted = _INLINE_SECRET_RE.sub(rf"\1{_REDACTED}", redacted)
+    redacted = _URL_PASSWORD_RE.sub(rf"\1{_REDACTED}", redacted)
     return _TOKEN_PREFIX_RE.sub(_REDACTED, redacted)
 
 

@@ -31,8 +31,9 @@ A write is accepted when:
 
 "The address it was sent to" must also be one rebinding cannot reach:
 
-- ``localhost`` or an IP literal (rebinding needs a DNS name), compared by
-  scheme, host and port; or
+- ``localhost`` or an IP literal (rebinding needs a DNS name), or, while Space
+  listens on the network, a name only that network can give out
+  (:func:`names_own_network`), compared by scheme, host and port; or
 - an ``https`` hostname. The server listens on plain http, so an https Origin
   means the browser reached a TLS-terminating proxy that answers for that name
   (e.g. a Coder app URL). A rebinding page cannot produce one: its browser
@@ -43,6 +44,10 @@ A write is accepted when:
 WebSockets are not writes and pass the guard untouched (a handshake is a GET,
 and browsers apply no CORS to it), so a route that accepts one checks the
 handshake itself with :func:`websocket_allowed`, under the same rules.
+
+Every request, a read or a WebSocket too, must also be sent to a name Space
+answers under (:class:`HostGuard`, :func:`host_allowed`). :func:`_is_address` is
+the one place that says which names count like an address.
 
 "Loopback peer" means the TCP connection, not ``request.client``. A proxy on
 the same machine (the Coder agent) connects from 127.0.0.1 and sends
@@ -57,6 +62,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from collections.abc import Iterable
 from urllib.parse import urlsplit
 
@@ -77,6 +83,12 @@ TRUSTED_ORIGINS_KEY = "xo.trusted_origins"
 REFUSED_DETAIL = (
     "This change came from another website, so Space refused it. Make changes from "
     "Space's own pages, or add a trusted frontend's origin to ALLOWED_ORIGINS."
+)
+
+
+NAME_REFUSED_DETAIL = (
+    "Space doesn't answer under this name. Open Space as localhost, by its IP address or by its computer's "
+    "name, or add this address to ALLOWED_ORIGINS."
 )
 
 
@@ -125,6 +137,49 @@ def _is_localhost_or_ip(host: str) -> bool:
     return True
 
 
+_HOSTNAME = re.compile(r"[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_])?")
+#: Endings kept for private networks. A new one needs its reason here.
+_NETWORK_ENDINGS = (
+    ".internal",        # reserved for private networks, never delegated (ICANN, 2024)
+    ".local",           # answered by the devices on the network itself (mDNS, RFC 6762)
+    ".home.arpa",       # reserved for home networks (RFC 8375)
+)
+
+
+#: Endings private networks use without being reserved for them: Space answers
+#: under them and never counts them as an address.
+_ANSWERED_ENDINGS = (
+    # Used on private networks (RFC 6762, appendix G). Some are applied for as
+    # public endings: before a release, drop any that IANA's root zone lists.
+    ".corp", ".home", ".intranet", ".lan", ".private",
+    # Tailscale's own names: it gives each the address of that machine, or of
+    # its relays, and lets nobody add a record.
+    ".ts.net",
+)
+
+
+def names_own_network(host: str) -> bool:
+    """A name only the person's own network can give out: without a dot
+    (``mybox``, a container called ``space``), or one of ``_NETWORK_ENDINGS``."""
+    return bool(_HOSTNAME.fullmatch(host)) and ("." not in host or host.endswith(_NETWORK_ENDINGS))
+
+
+def listens_on_network() -> bool:
+    """Whether ``HOST`` lets other devices connect; unset, it is loopback."""
+    host = os.environ.get("HOST", "").strip().lower() or "127.0.0.1"
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host != "localhost"
+
+
+def _is_address(host: str) -> bool:
+    """A host that counts as this server's address for pages' writes,
+    WebSockets and guarded reads. A name of the own network does only while
+    Space listens on that network."""
+    return _is_localhost_or_ip(host) or (names_own_network(host) and listens_on_network())
+
+
 def _parse_origin(origin: str) -> tuple[str, str, int] | None:
     """``(scheme, host, port)`` of a well-formed http(s) Origin, else None."""
     if any(char.isspace() for char in origin):
@@ -147,7 +202,7 @@ def _names_address(origin: tuple[str, str, int], host: str | None, port: int | N
     origin_scheme, origin_host, origin_port = origin
     if origin_host != host:
         return False
-    if _is_localhost_or_ip(origin_host):
+    if _is_address(origin_host):
         return (origin_scheme, origin_port) == (scheme, port if port is not None else _default_port(scheme))
     return origin_scheme == "https" and port in (None, origin_port)
 
@@ -234,8 +289,9 @@ class BrowserWriteGuard:
 
 
 def add_browser_write_guard(app, trusted_origins: Iterable[str]) -> None:
-    """Guard every write. Call before :func:`add_forwarding_middleware`, so the
-    TCP peer is recorded (outermost) before this runs."""
+    """Guard every name and every write. Call before :func:`add_forwarding_middleware`,
+    so the TCP peer is recorded (outermost) before these run."""
+    app.add_middleware(HostGuard)       # inside the write guard, which records the trusted origins it reads
     app.add_middleware(BrowserWriteGuard, trusted_origins=list(trusted_origins))
 
 
@@ -285,6 +341,68 @@ def coder_host_suffix(template: str | None = None) -> str | None:
     return suffix if suffix.startswith("--") or suffix.startswith(".") else None
 
 
+def _addressed(request: Request) -> tuple[str, int | None] | None:
+    """Host and port the request was sent to, else None."""
+    try:
+        host, port = request.url.hostname, request.url.port
+    except ValueError:
+        return None
+    host = (host or "").lower().rstrip(".")
+    return (host, port) if host else None
+
+
+def host_allowed(request: Request) -> bool:
+    """Whether Space answers at all under the name this request was sent to:
+
+    - what :func:`read_host_allowed` lets in;
+    - a name of the person's own network, whatever Space listens on, or one
+      of ``_ANSWERED_ENDINGS``;
+    - a name a browser reached through an https proxy in front of Space
+      (``Sec-Fetch-Site``, or an ``Origin`` that may write here);
+    - a name without a port, which is how a program calls through a proxy,
+      unless Space itself listens on 80 or 443.
+
+    To be let in is the least a name can get: writes, sockets, project files
+    and stored keys each have their own, narrower check.
+    """
+    if read_host_allowed(request):
+        return True
+    addressed = _addressed(request)
+    if addressed is None:
+        return False
+    host, port = addressed
+    if not _HOSTNAME.fullmatch(host):
+        return False
+    if names_own_network(host) or host.endswith(_ANSWERED_ENDINGS):
+        return True
+    if "sec-fetch-site" in request.headers:
+        return True
+    if "origin" in request.headers and write_allowed(request, request.scope.get(TRUSTED_ORIGINS_KEY, frozenset())):
+        return True
+    own_port = (request.scope.get("server") or (None, None))[1]
+    return port is None and own_port not in (None, 80, 443)
+
+
+class HostGuard:
+    """Refuse every request sent to a name Space doesn't answer under."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        seen = scope if scope["type"] == "http" else {**scope, "type": "http", "method": "GET", "scheme": "http"}
+        if host_allowed(Request(seen)):
+            await self.app(scope, receive, send)
+        elif scope["type"] == "http":
+            await JSONResponse({"detail": NAME_REFUSED_DETAIL}, status_code=403)(scope, receive, send)
+        else:
+            await receive()                                     # the handshake; closing it unaccepted answers 403
+            await send({"type": "websocket.close", "code": 1008, "reason": "name not allowed"})
+
+
 def read_host_allowed(request: Request) -> bool:
     """Whether a read of private content (a project's files) may be answered
     for the address this request was sent to.
@@ -296,7 +414,7 @@ def read_host_allowed(request: Request) -> bool:
 
     - ``localhost``, ``*.localhost`` or an IP literal (rebinding needs a name;
       a same-machine proxy such as the coworker UI's sets Host to the
-      upstream address);
+      upstream address), and what :func:`_is_address` counts like one;
     - a host:port that an entry of the CORS allow list (``ALLOWED_ORIGINS``)
       names, which this API already trusts with its answers;
     - this workspace's own Coder app hosts (one label, then the suffix of
@@ -305,14 +423,11 @@ def read_host_allowed(request: Request) -> bool:
     Any other name is refused, whatever its port: open Space through
     another hostname by adding its origin to ``ALLOWED_ORIGINS``.
     """
-    try:
-        host, port = request.url.hostname, request.url.port
-    except ValueError:
+    addressed = _addressed(request)
+    if addressed is None:
         return False
-    if not host:
-        return False
-    host = host.lower().rstrip(".")
-    if _is_localhost_or_ip(host) or host.endswith(".localhost"):
+    host, port = addressed
+    if _is_address(host) or host.endswith(".localhost"):
         return True
     for origin in request.scope.get(TRUSTED_ORIGINS_KEY, ()):
         parsed = _parse_origin(origin)
@@ -324,6 +439,24 @@ def read_host_allowed(request: Request) -> bool:
         label = host[: -len(suffix)]
         return bool(label) and "." not in label and all(c.isalnum() or c == "-" for c in label)
     return False
+
+
+def key_read_allowed(request: Request, *, behind_coder: bool = False) -> bool:
+    """Whether a read of stored key values may be answered. One of these holds:
+
+    - :func:`read_host_allowed` answers for the address;
+    - the request carries ``Sec-Fetch-Site``, which a browser adds over https
+      and on localhost;
+    - ``behind_coder`` (a route another server reads through Coder's proxy):
+      this is a Coder workspace, and the address has no port.
+    """
+    if read_host_allowed(request) or "sec-fetch-site" in request.headers:
+        return True
+    try:
+        port = request.url.port
+    except ValueError:
+        return False
+    return behind_coder and port is None and bool(os.environ.get(CODER_PROXY_ENV))
 
 
 def is_local_mutation(request: Request) -> bool:

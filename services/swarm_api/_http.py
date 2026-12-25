@@ -30,8 +30,8 @@ def base_url() -> str:
 
 
 def auth_token() -> str | None:
-    """The bearer token for the swarm: XO_API_KEY when set, else the in-memory
-    session token. Lazy import: routers.auth owns the token state and pulls in
+    """The bearer token for the swarm: XO_API_KEY when set, else the saved
+    browser sign-in's. Lazy import: routers.auth owns the token state and pulls in
     the FastAPI app, which unit tests must not load."""
     try:
         from routers.auth.auth import get_auth_token

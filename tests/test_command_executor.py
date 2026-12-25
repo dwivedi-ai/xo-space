@@ -180,6 +180,7 @@ class RunSpecTests(unittest.TestCase):
                 "sk-live-secret\n"
                 "AUTHORIZATION: basic abc123\n"
                 "Authorization: token github_pat_secretvalue\n"
+                "https://someone:url-secretvalue@git.example.com/a/b.git http://localhost:5002/a@b\n"
                 "--token=gho_secretvalue"
             ),
             duration_seconds=0.1,
@@ -202,7 +203,9 @@ class RunSpecTests(unittest.TestCase):
         self.assertIn("--token [REDACTED]", entry)
         self.assertIn("--code=[REDACTED]", entry)
         self.assertIn("Authorization: token [REDACTED]", entry)
+        self.assertIn("https://someone:[REDACTED]@git.example.com/a/b.git http://localhost:5002/a@b", entry)
         for secret in (
+            "url-secretvalue",
             "abc123",
             "ghp_secretvalue",
             "gho_secretvalue",
