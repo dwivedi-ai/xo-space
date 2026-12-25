@@ -24,9 +24,10 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Sequence
 
-from services.cowork_agent.registry.agent_registry import resolve_runtime, set_preferred_runtime, space_agent
+from services.cowork_agent.registry.agent_registry import resolve_runtime, runtimes, set_preferred_runtime, space_agent
 from services.cowork_agent.storm.health import Health
 from services.errors import ServiceError
+from services.runtime_lifecycle import stand_in
 from services.xo_manifest import write_static_manifest
 
 SPACE_KEY = "runtime_policy"
@@ -131,7 +132,9 @@ def choose(policy: Policy, health: Sequence[Health], *, wanted: str | None, serv
     still taken (the thread waits for the reset, saying so); one that is not
     logged in, can't be reached or isn't allowed is refused (``NoRuntime``).
     Without an explicit ``wanted``, work that can go to an open runtime isn't
-    started on one whose limit warns, when fallback is on."""
+    started on one whose limit warns, when fallback is on; and when the one
+    asked for isn't installed, the first signed-in one stands in for it,
+    whatever ``fallback`` says."""
     by = {h.agent: h for h in health}
     if wanted is not None and not policy.permits(wanted):
         raise NoRuntime("runtime_not_allowed", f"{wanted} isn't allowed in this project; it allows "
@@ -141,6 +144,9 @@ def choose(policy: Policy, health: Sequence[Health], *, wanted: str | None, serv
     if asked is None:
         raise NoRuntime("no_runtime", "No allowed runtime is installed here.")
     primary = by.get(asked) or Health(asked, installed=False)
+    if wanted is None and not primary.installed and (other := _stands_in(policy, health, asked)) is not None:
+        waits = "" if other.usable else f" It can't start now ({other.why_not}), so this thread waits for it."
+        return Choice(other.agent, f"{asked} isn't installed here, so this thread runs on {other.agent}.{waits}", asked)
     others = [h for h in health if h.agent != asked and policy.permits(h.agent) and h.usable]
     others.sort(key=lambda h: h.limit == "warn")
     if primary.usable and not (wanted is None and policy.fallback and primary.limit == "warn"
@@ -158,6 +164,15 @@ def choose(policy: Policy, health: Sequence[Health], *, wanted: str | None, serv
     code = ("auth_required" if primary.error is None else primary.error["code"]) if primary.installed else "no_runtime"
     raise NoRuntime(code, f"{asked} can't run this thread: {primary.why_not}."
                           + ("" if policy.fallback else " Fallback to another runtime is off in this project."))
+
+
+def _stands_in(policy: Policy, health: Sequence[Health], asked: str) -> Health | None:
+    """The runtime that takes the work of ``asked``, which isn't installed: one that can start now first, then
+    in ``boot_rank`` order."""
+    rank = {m.name: i for i, m in enumerate(runtimes())}
+    there = [h for h in health if h.agent != asked and policy.permits(h.agent) and h.installed and h.logged_in
+             and h.error is None]
+    return min(there, key=lambda h: (not h.usable, rank.get(h.agent, len(rank))), default=None)
 
 
 # ── stored ───────────────────────────────────────────────────────────────────
@@ -202,7 +217,7 @@ async def write(engine: Any, fields: Mapping[str, Any], providers: Sequence[str]
         chat_router.write_setting(w, project_key(chat_id) if chat_id else SPACE_KEY, stored)
     await engine.write(put)
     if chat_id is None:
-        await _mirror(stored.get("default"))
+        await _mirror(stored)
     return await read(engine, chat_id)
 
 
@@ -212,16 +227,19 @@ async def set_default(engine: Any, agent: str, providers: Sequence[str]) -> None
 
 
 async def load(engine: Any) -> None:
-    """Mirror the Space's stored default into the registry; at boot."""
+    """Mirror the Space's stored default into the registry, and see who answers for it; at boot."""
     from services.cowork_agent.storm.chats import router as chat_router
 
     space = await engine.store.read(lambda conn: chat_router.read_setting(conn, SPACE_KEY, {}))
-    await _mirror(space.get("default"))
+    stand_in.watch(engine.advisory)
+    await _mirror(space)
 
 
-async def _mirror(default: str | None) -> None:
+async def _mirror(space: Mapping[str, Any]) -> None:
     """Hand the registry the Space's default; xo.json follows a change of the Space's agent."""
     before = space_agent()
-    set_preferred_runtime(default)
+    set_preferred_runtime(space.get("default"))
     if space_agent() != before:
         await write_static_manifest()
+    stand_in.allow(space.get("allowed"))
+    await stand_in.refresh()

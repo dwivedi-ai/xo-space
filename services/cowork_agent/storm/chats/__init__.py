@@ -39,7 +39,7 @@ from services.cowork_agent.storm.records import intents
 from services.cowork_agent.storm.worktrees import place
 from services.errors import ServiceError
 from services.periodic import run_forever
-from services.cowork_agent.registry.agent_registry import default_runtime, resolve_runtime
+from services.cowork_agent.registry.agent_registry import default_runtime, resolve_runtime, wanted_runtime
 
 T = TypeVar("T")
 log = logging.getLogger(__name__)
@@ -632,7 +632,7 @@ class Chats:
         facts = await advisory.read_runtimes(runtime_health.CHECK_WAIT_S)
         health = [runtime_health.known(f, self.engine.pool, advisory=advisory) for _, f in sorted(facts.items())]
         try:
-            first = runtime_policy.choose(policy, health, wanted=None, server_default=default_runtime()).agent
+            first = runtime_policy.choose(policy, health, wanted=None, server_default=wanted_runtime()).agent
         except runtime_policy.NoRuntime:
             first = None
         reachable = (h.agent for h in health if h.installed and h.logged_in and policy.permits(h.agent))
@@ -703,7 +703,7 @@ class Chats:
         the sentence said on the thread when it isn't the one asked for or
         must wait. Refuses (409) when none can take the work."""
         choice = runtime_policy.choose(await self.runtime_policy(chat), await self.runtime_health(),
-                                       wanted=wanted and resolve_runtime(wanted), server_default=default_runtime())
+                                       wanted=wanted and resolve_runtime(wanted), server_default=wanted_runtime())
         if choice.fell_back_from:
             log.info("storm chats: %s's new thread runs on %s, not %s", chat["id"], choice.agent,
                      choice.fell_back_from)

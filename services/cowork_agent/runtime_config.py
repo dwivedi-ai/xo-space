@@ -30,8 +30,9 @@ from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.registry import agent_env
 from services.cowork_agent.registry.agent_env import load_env_entries
 from services.cowork_agent.registry.agent_registry import (
-    all_agents, default_runtime, get_active_agent, preferred_runtime, runtimes,
+    all_agents, chosen, default_runtime, get_active_agent, preferred_runtime, runtimes,
 )
+from services import supervised
 from services.errors import ServiceError
 from services.runtime_lifecycle.registry import cli_installed
 
@@ -176,7 +177,7 @@ def _listen_port() -> int:
 
 def effective_settings() -> dict[str, Any]:
     return {
-        "agent_name": get_active_agent().name,
+        "agent_name": chosen(get_active_agent().name),
         "watcher_enabled": _as_bool(
             os.getenv("QUIRQ_WATCHER_ENABLED"),
             default=True,
@@ -206,11 +207,11 @@ def saved_settings() -> dict[str, Any] | None:
         return None
     saved_agent = values.get("AGENT_NAME")
     if not saved_agent:
-        agent = get_active_agent().name
+        agent = chosen(get_active_agent().name)
     elif _is_exception(saved_agent) or preferred_runtime() is None:
         agent = saved_agent
     else:
-        agent = default_runtime()       # the Space setting outranks the saved seed
+        agent = chosen(default_runtime())       # the Space setting outranks the saved seed
     return {
         "agent_name": agent,
         "watcher_enabled": _as_bool(
@@ -339,7 +340,7 @@ async def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
     # choice: then the saved seed stays. Leaving the current runtime unchanged
     # records nothing, so the boot order keeps applying until someone chooses.
     took = (agent in {m.name for m in runtimes()} and not _is_exception(get_active_agent().name)
-            and not (agent == default_runtime() and preferred_runtime() is None)
+            and not (agent == chosen(default_runtime()) and preferred_runtime() is None)
             and await _set_space_default(agent))
     agent_line = _parse_env_file(runtime_config_file()).get("AGENT_NAME") if took else agent
     interval = f"{clean['watcher_interval_seconds']:g}"
@@ -486,6 +487,8 @@ def _root_apply_command() -> str:
     Falls back to the website one-liner if that script is not on disk, so a
     checkout without ``install.sh`` never shows a broken command.
     """
+    if supervised.on():
+        return "xo-space restart"
     if _as_bool(os.getenv("QUIRQ_MANAGED_CONTAINER"), default=False):
         return INSTALL_COMMAND
     script = Path(__file__).resolve().parents[2] / "install.sh"

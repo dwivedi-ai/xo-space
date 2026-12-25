@@ -31,6 +31,7 @@ from services.cowork_agent.storm.engine.admission import LIMIT, Pool
 from services.cowork_agent.storm.engine.model import AlreadyDecided, Ask
 from services.cowork_agent.storm.engine.ports import RunsAggregate, Writes
 from services.cowork_agent.storm.store import StoredEvent
+from services.runtime_lifecycle import stand_in
 from tests.fakes import claude, install, scenario
 from utils.commands import live_processes
 
@@ -352,6 +353,7 @@ class Kit:
         """Shut the engine down and check it left nothing running: no process
         of this server and no row in the process registry."""
         await storm_engine.shutdown()
+        stand_in.reset()                    # the registry's, process-wide: the next test reads its own machine
         # Advisory reads are fixture-owned tasks; finish their model-free probes
         # before asserting that the launcher has no remaining children.
         if self.reads:
