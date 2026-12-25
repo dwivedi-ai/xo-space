@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from app.db.repositories import worktrees as worktrees_db
 from services.cowork_agent.storm.engine import Engine, Writes
 from services.cowork_agent.storm.worktrees import state as git_state
 from services.cowork_agent.storm.worktrees import trees
@@ -170,15 +171,7 @@ class Tracker:
     # ── the tick: refs that changed, and the backstop ────────────────────
 
     async def tick(self) -> None:
-        def read(conn) -> list[tuple]:
-            return conn.execute(
-                "SELECT t.chat_id, t.ts, t.worktree_path, t.resolved_at, g.state, g.checked_at, t.branch, "
-                "t.updated_at "
-                "FROM threads t LEFT JOIN thread_git g ON g.chat_id = t.chat_id AND g.thread_ts = t.ts "
-                "WHERE t.branch IS NOT NULL AND t.worktree_path IS NOT NULL AND t.deleted_at IS NULL "
-                # A removed project's threads have nothing left to read.
-                "AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.id = t.chat_id AND c.retired_at IS NOT NULL)").fetchall()
-        rows = await self.engine.store.read(read)
+        rows = await self.engine.store.read(worktrees_db.tracked_trees)
         now = self.engine.clock.time()
         live: dict[Path, list[tuple[str, str, str]]] = {}
         gone: dict[Path, list[tuple[str, str, str]]] = {}
@@ -277,10 +270,7 @@ class Tracker:
 
     async def _refresh(self, chat_id: str, ts: str, pr: bool | None, *, fresh: bool) -> dict[str, Any] | None:
         engine = self.engine
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT t.worktree_path, t.branch, t.base_commit, g.state, g.pr_checked_at, g.tree_detail FROM threads t "
-            "LEFT JOIN thread_git g ON g.chat_id = t.chat_id AND g.thread_ts = t.ts WHERE t.chat_id = ? AND t.ts = ?",
-            (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: worktrees_db.tree_and_git(conn, chat_id, ts))
         if row is None or not row[0] or not row[1]:
             return None
         path, branch, base_commit, stored, pr_checked_at, stored_detail = row
@@ -307,18 +297,12 @@ class Tracker:
                     now_state, asked = git_state.merge_pr(now_state, found), True
 
         def record(w: Writes) -> None:
-            before = w.execute("SELECT state FROM thread_git WHERE chat_id = ? AND thread_ts = ?",
-                               (chat_id, ts)).fetchone()
-            if w.execute("SELECT 1 FROM threads WHERE chat_id = ? AND ts = ? AND purged_at IS NULL",
-                         (chat_id, ts)).fetchone() is None:
+            before = worktrees_db.git_state(w, chat_id, ts)
+            if not worktrees_db.thread_not_purged(w, chat_id, ts):
                 return                      # the thread went meanwhile (its chat was removed, or it was purged)
             now_state["tree"]["checked_at"] = w.now
-            w.execute("INSERT INTO thread_git (chat_id, thread_ts, state, checked_at, pr_checked_at, tree_detail) "
-                      "VALUES (?, ?, json(?), ?, ?, json(?)) ON CONFLICT (chat_id, thread_ts) DO UPDATE SET "
-                      "state = excluded.state, checked_at = excluded.checked_at, "
-                      "pr_checked_at = coalesce(excluded.pr_checked_at, thread_git.pr_checked_at), "
-                      "tree_detail = excluded.tree_detail",
-                      (chat_id, ts, json.dumps(now_state), w.now, w.now if asked else None, json.dumps(detail)))
+            worktrees_db.store_git_state(w, chat_id, ts, json.dumps(now_state), w.now, w.now if asked else None,
+                                         json.dumps(detail))
             if git_state.changed(json.loads(before[0]) if before else None, now_state):
                 w.append(EVENT, {"ts": ts, "git": now_state}, chat_id=chat_id, thread_ts=ts)
         # Once git has answered, the answer is stored even if the caller stops waiting.

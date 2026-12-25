@@ -1302,14 +1302,14 @@ class LiveFindingsTests(Case):
         await engine.deliver(sid, message(1, "Run touch parked2.txt"))
         await kit.recorder.seen("session", session_id=sid, status="waiting_on_person")
         (item, ask), = desk.opened
-        with self.assertLogs("services.cowork_agent.storm.engine.engine", level="ERROR"):
+        with self.assertLogs("services.cowork_agent.storm.engine.decisions", level="ERROR"):
             await storm_engine.shutdown()
         self.assertEqual(kit.rows("SELECT state, parked FROM review_items"), [("open", 0)])
         kit.scenario(started(claude.tool_call(SID, "t2", "Bash", TOUCH),
                              claude.can_use_tool("p2", "Bash", TOUCH, tool_use_id="t2"),
                              claude.permission_answer("p2", "allow"), claude.tool_result(SID, "t2", "done"),
                              *claude.text_turn(SID, "created it", message_id="m2"), claude.idle(SID)))
-        with self.assertLogs("services.cowork_agent.storm.engine.engine", level="ERROR"):
+        with self.assertLogs("services.cowork_agent.storm.engine.decisions", level="ERROR"):
             engine = await kit.boot(desk=desk)
             async with kit.pacing():
                 await kit.until(lambda: f"decision:{sid}" in engine._timers)

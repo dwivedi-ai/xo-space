@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
+from app.db.repositories import agent_tools as agent_tools_db, sessions as sessions_db
 from services.cowork_agent import project_layout
 from services.cowork_agent.storm import chats as chats_pkg
 from services.cowork_agent.storm.chats import router, rows
@@ -65,9 +66,8 @@ async def _risk(t: ToolCall, detail: Mapping[str, Any]) -> tuple[Tier | None, tu
     caller = t.caller
     if not any(detail.get(k) for k in ("command", "paths", "url")):
         return None, ()
-    preset, project_pid = await t.engine.store.read(lambda conn: conn.execute(
-        "SELECT s.preset, c.project_pid FROM sessions s LEFT JOIN chats c ON c.id = s.chat_id WHERE s.id = ?",
-        (caller.session_id,)).fetchone())
+    preset, project_pid = await t.engine.store.read(
+        lambda conn: sessions_db.preset_and_project_pid(conn, caller.session_id))
     places, ref = await asyncio.to_thread(
         policy_view, session_id=caller.session_id, role=caller.role, preset=preset, cwd=caller.cwd,
         thread_ts=caller.thread_ts, project_pid=project_pid, project_config_paths=t.engine.project_config_paths)
@@ -144,8 +144,7 @@ def _own_item(w: Writes, t: ToolCall, review_id: str, *, in_chat: bool) -> tuple
     """``(state, session)`` of an item the caller may touch: an ask it raised
     itself (never a CLI's permission or XO's own item, ch 12 §5.3), or, for a
     coordinator, any item of its chat."""
-    row = w.execute("SELECT state, session_id, chat_id, origin, kind FROM review_items WHERE id = ?",
-                    (review_id,)).fetchone()
+    row = agent_tools_db.review_item_owner(w, review_id)
     mine = row is not None and (row[2] == t.caller.chat_id if in_chat else
                                 (row[1], row[3]) == (t.caller.session_id, "agent") and row[4] in ASK_KINDS)
     if not mine:
@@ -172,8 +171,7 @@ async def list_review(t: ToolCall) -> dict[str, Any]:
     a.choice(t.args, "state", ("open",))
 
     def fn(w: Writes) -> dict[str, Any]:
-        found = w.execute("SELECT id, thread_ts, kind, risk, title, created_at FROM review_items WHERE chat_id = ? "
-                          "AND state = 'open' ORDER BY urgency, seq", (t.caller.chat_id,)).fetchall()
+        found = agent_tools_db.open_items(w, t.caller.chat_id)
         return {"items": [dict(zip(("review_id", "thread_id", "kind", "risk", "title", "created_at"), r))
                           for r in found]}
     return await t.write(fn)
@@ -195,11 +193,9 @@ async def annotate_review(t: ToolCall) -> dict[str, Any]:
 
 
 def _annotate(w: Writes, review_id: str, *, by: str, session: str, note: str) -> None:
-    row = w.execute("SELECT annotations, chat_id, thread_ts, session_id FROM review_items WHERE id = ?",
-                    (review_id,)).fetchone()
+    row = agent_tools_db.review_item_annotations(w, review_id)
     entry = {"by": by, "session_id": session, "note": redact(note), "at": w.now}
-    w.execute("UPDATE review_items SET annotations = json(?) WHERE id = ?",
-              (json.dumps([*json.loads(row[0]), entry]), review_id))
+    agent_tools_db.set_review_item_annotations(w, review_id, json.dumps([*json.loads(row[0]), entry]))
     w.append("review.annotated", {"id": review_id, **entry}, chat_id=row[1], thread_ts=row[2], session_id=row[3])
 
 

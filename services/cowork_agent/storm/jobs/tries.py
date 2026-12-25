@@ -28,6 +28,7 @@ import weakref
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
+from app.db.repositories import jobs as jobs_db
 from services.cowork_agent.storm import personas
 from services.cowork_agent.storm.chats import Chats, envelope, rows
 from services.cowork_agent.storm.chats.delivery import OWNER
@@ -143,13 +144,6 @@ async def start(chats: Chats, *, project: str | None, task: str | None, persona:
 
 # ── a finished try's worktree ────────────────────────────────────────────
 
-#: A finished try with its tree still there: (chat, ts) of each, or of one when ``ts`` is given.
-_LEFT = ("SELECT t.chat_id, t.ts FROM threads t JOIN messages m ON m.id = t.ts "
-         "WHERE json_extract(m.extra, '$.try') AND t.worktree_path IS NOT NULL AND t.deleted_at IS NULL "
-         "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.type = 'worktree.removed' AND +e.chat_id = t.chat_id "
-         "AND +e.thread_ts = t.ts)")
-
-
 class Tries:
     """An engine listener: a try's session went cold, so its tree may go."""
 
@@ -168,8 +162,7 @@ class Tries:
     async def tidy(self, chat_id: str | None = None, ts: str | None = None) -> None:
         """Remove the tree of each finished try (of ``ts``, else all)."""
         def read(conn) -> list[tuple[str, str]]:
-            found = conn.execute(_LEFT + (" AND t.chat_id = ? AND t.ts = ?" if ts else ""),
-                                 (chat_id, ts) if ts else ()).fetchall()
+            found = jobs_db.try_trees_left(conn, chat_id, ts)
             return [(c, t) for c, t in found if rows.get_thread(conn, c, t)["state"] in FINISHED]
         for chat, thread in await self.engine.store.read(read):
             try:

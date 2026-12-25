@@ -40,6 +40,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
+from app.db.repositories import agent_tools as agent_tools_db, turns as turns_db
 from services.cowork_agent.scopes import VisualizerScope
 from services.cowork_agent.storm import jobs as storm_jobs
 from services.cowork_agent.storm import made as made_mod
@@ -122,10 +123,7 @@ async def update_memory(t: ToolCall) -> dict[str, Any]:
         written = await asyncio.to_thread(memory.write, chat_id, path, content, if_version=if_version)
 
         def fn(w: Writes) -> dict[str, Any]:
-            w.execute("INSERT INTO memory_versions (chat_id, path, version, updated_by_session, updated_at) "
-                      "VALUES (?, ?, ?, ?, ?) ON CONFLICT (chat_id, path) DO UPDATE SET version = excluded.version, "
-                      "updated_by_session = excluded.updated_by_session, updated_at = excluded.updated_at",
-                      (chat_id, path, written["version"], session_id, w.now))
+            agent_tools_db.set_memory_version(w, chat_id, path, written["version"], session_id, w.now)
             return written
         return await t.write(fn)
 
@@ -301,8 +299,7 @@ def _own_task(w: Writes, t: ToolCall) -> tasks.Task:
         return found
     thread = rows.get_thread(w, caller.chat_id, caller.thread_ts)
     root = rows.get_message(w, caller.thread_ts)
-    brief = w.execute("SELECT from_session, note FROM hops WHERE chat_id = ? AND thread_ts = ? AND kind = 'brief' "
-                      "ORDER BY seq LIMIT 1", (caller.chat_id, caller.thread_ts)).fetchone()
+    brief = agent_tools_db.first_brief(w, caller.chat_id, caller.thread_ts)
     earlier = (root or {}).get("extra", {}).get("continued_from")
     before = tasks.of_thread(w, caller.chat_id, earlier) if earlier else None
     if root is not None and founders_own(root):
@@ -397,7 +394,7 @@ async def submit_result(t: ToolCall) -> dict[str, Any]:
 
     def fn(w: Writes) -> dict[str, Any]:
         task = _own_task(w, t)
-        cost = w.execute("SELECT sum(cost_usd) FROM turns WHERE session_id = ?", (caller.session_id,)).fetchone()[0]
+        cost = turns_db.session_cost(w, caller.session_id)
         result, made = results.create(w, task, submitted_by=caller.session_id, agent=caller.agent, model=model,
                                       summary=summary, artifacts=artifacts, cost_usd=cost, request_key=key)
         task = tasks.move(w, task, state="done", actor=caller.session_id)
@@ -518,13 +515,9 @@ def _open_questions(w: Writes, session_id: str) -> list[dict[str, Any]]:
     """The caller's own asks still waiting: to the founder (open items it
     raised) and to a coordinator (asks not yet answered)."""
     items = [{"to": "founder", "review_id": r[0], "kind": r[1], "title": r[2], "blocking": bool(r[3]),
-              "asked_at": r[4]} for r in w.execute(
-        "SELECT id, kind, title, blocking, created_at FROM review_items WHERE session_id = ? AND origin = 'agent' "
-        "AND state = 'open' ORDER BY seq", (session_id,))]
+              "asked_at": r[4]} for r in agent_tools_db.open_asks_of_session(w, session_id)]
     hops = [{"to": "workspace" if r[1] == "workspace-coordinator" else "coordinator", "hop_id": r[0],
-             "asked_at": r[2]} for r in w.execute(
-        "SELECT id, to_role, created_at FROM hops WHERE from_session = ? AND kind = 'ask' AND state <> 'answered' "
-        "ORDER BY seq", (session_id,))]
+             "asked_at": r[2]} for r in agent_tools_db.unanswered_asks(w, session_id)]
     return items + hops
 
 
@@ -551,9 +544,8 @@ async def read_state(t: ToolCall) -> dict[str, Any]:
                "open_questions": _open_questions(w, caller.session_id), **timers.mine(w, caller)}
         if caller.role.endswith("coordinator"):
             out["open_items"] = [dict(zip(("review_id", "thread_id", "kind", "risk", "blocking", "title",
-                                           "created_at"), r)) for r in w.execute(
-                "SELECT id, thread_ts, kind, risk, blocking, title, created_at FROM review_items WHERE chat_id = ? "
-                "AND state = 'open' ORDER BY urgency, seq", (caller.chat_id,))]
+                                           "created_at"), r))
+                                 for r in agent_tools_db.open_items_with_blocking(w, caller.chat_id)]
         if caller.role == "workspace-coordinator" and caller.chat_id:
             out["requests"] = _requests_view(w, caller.chat_id)
         return out
@@ -571,8 +563,7 @@ def _requests_view(w: Writes, workspace_chat: str) -> list[dict[str, Any]]:
     since = iso_dt(parse_ts(w.now) - timedelta(days=requests.LISTED_DAYS))
     out = []
     for request in requests.of_workspace(w, workspace_chat, since=since, limit=REQUESTS_LISTED):
-        chat = w.execute("SELECT project_name, project_pid FROM chats WHERE id = ?",
-                         (request["project_chat"],)).fetchone()
+        chat = agent_tools_db.chat_project(w, request["project_chat"])
         served = []
         for chat_id, ts in requests.threads(w, request["id"]):
             task = tasks.of_thread(w, chat_id, ts)

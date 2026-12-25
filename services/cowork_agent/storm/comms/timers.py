@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from app.db.repositories import sessions as sessions_db
 from services.cowork_agent.storm.comms import args as a
 from services.cowork_agent.storm.comms.calls import Caller, CommsError, ToolCall
 from services.cowork_agent.storm.comms.tools import ID_MAX, SHORT_TEXT_MAX, TIME_MAX, WORD_MAX
@@ -89,8 +90,7 @@ async def _event(t: ToolCall, event: str, about: str | None) -> str:
     if event == "pool_reopened":
         if about is not None:
             raise CommsError("invalid_argument", "pool_reopened waits for your own account: leave about out.")
-        pool = await t.engine.store.read(lambda conn: conn.execute(
-            "SELECT pool FROM sessions WHERE id = ?", (t.caller.session_id,)).fetchone()[0])
+        pool = await t.engine.store.read(lambda conn: sessions_db.pool_of(conn, t.caller.session_id))
         if pool is None or t.engine.pool(pool_agent(pool), pool_account(pool)).state not in HOLDS:
             raise CommsError("not_waiting", "Your account's usage limit isn't holding work now: nothing to wait for.")
         return timers.on(event, pool)
@@ -183,9 +183,8 @@ async def lease(t: ToolCall) -> dict[str, Any]:
     expires_at = iso(t.engine.clock.time() + seconds) if seconds else None
 
     def fn(w: Writes) -> dict[str, Any]:
-        holder = (pid, ticks) if pid is not None else w.execute(
-            "SELECT pid, start_ticks FROM procs WHERE session_id = ? AND epoch = ? ORDER BY started_at DESC LIMIT 1",
-            (caller.session_id, caller.epoch)).fetchone() or (None, None)
+        holder = (pid, ticks) if pid is not None else sessions_db.latest_process_of_epoch(
+            w, caller.session_id, caller.epoch) or (None, None)
         task = _open_task(w, caller)
         try:
             held, _made = leases.acquire(w, resource=resource, holder_session=caller.session_id, holder_pid=holder[0],

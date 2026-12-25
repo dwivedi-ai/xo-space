@@ -51,6 +51,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from app.db.repositories import sessions as sessions_db
 from services.cowork_agent.storm.control import sweep
 from services.cowork_agent.storm.control.halt import Halted
 from services.cowork_agent.storm.engine import Engine, Wake, Writes
@@ -63,9 +64,6 @@ log = logging.getLogger(__name__)
 
 #: Why a halted session's turn ended, in its pause note.
 PAUSED_MID_TURN = "because the founder paused this work"
-#: The sessions of each scope that takes a ``run`` intent (``retired_at`` is checked apart).
-_IN_SCOPE = {"space": "1 = 1", "chat": "chat_id = :id", "coordinator": "chat_id = :id AND role LIKE '%coordinator'",
-             "thread": "chat_id = :chat AND thread_ts = :ts", "session": "id = :id"}
 
 
 @dataclass(frozen=True)
@@ -172,16 +170,14 @@ async def _hold(engine: Engine, value: str, scope: str, scope_id: str, cites: st
         if value == "stopped":
             for session_id, status, epoch, chat_id, thread_ts in sessions:
                 ids = records.Ids(session_id, chat_id, thread_ts)
-                gone = [r[0] for r in w.execute("UPDATE wakes SET state = 'dropped', done_at = ? WHERE session_id = ? "
-                                                "AND state = 'queued' RETURNING id", (w.now, session_id)).fetchall()]
+                gone = [r[0] for r in sessions_db.drop_session_queue(w, session_id, w.now)]
                 if gone:
                     scrub(w.tx, gone)
                     w.append("wake.dropped", {"ids": gone, "reason": "stopped"}, **ids.columns(epoch=epoch))
                     dropped += gone
                 if status == "queued":          # it waited to run those: it is cold now
                     records.set_status(w, ids, "cold", epoch, {"reason": "stopped"})
-                for (item,) in w.execute("SELECT id FROM review_items WHERE session_id = ? AND state = 'open' "
-                                         "ORDER BY seq", (session_id,)).fetchall():
+                for (item,) in sessions_db.open_review_items(w, session_id):
                     engine.desk.withdraw(w, item, "stopped")
                     withdrawn.append(item)
         return intent, [s[0] for s in sessions], dropped, withdrawn
@@ -205,8 +201,7 @@ async def _hold(engine: Engine, value: str, scope: str, scope_id: str, cites: st
 def _sessions(w: Writes, scope: str, scope_id: str) -> list[tuple[str, str, int, str | None, str | None]]:
     """The scope's sessions that aren't retired: (id, status, epoch, chat, thread)."""
     chat, _, ts = scope_id.partition("/")
-    return w.execute(f"SELECT id, status, epoch, chat_id, thread_ts FROM sessions WHERE retired_at IS NULL AND "
-                     f"{_IN_SCOPE[scope]} ORDER BY seq", {"id": scope_id, "chat": chat, "ts": ts}).fetchall()
+    return sessions_db.not_retired_in_scope(w, scope, scope_id=scope_id, chat=chat, ts=ts)
 
 
 async def _halt(engine: Engine, session_ids: list[str], why: str) -> list[Halted]:

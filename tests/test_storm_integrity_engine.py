@@ -487,7 +487,7 @@ class PlainAndCoordinatorTests(Case):
         self.engine = await self.kit.boot(desk=self.queue, checks=[Broken()])
         await self.queue.start(self.engine)
         sid = await self.kit.session()
-        with self.assertLogs("services.cowork_agent.storm.engine.engine", "ERROR") as logged:
+        with self.assertLogs("services.cowork_agent.storm.engine.admitting", "ERROR") as logged:
             await self.engine.deliver(sid, message(1))
             await self.kit.recorder.seen("turn.finished", session_id=sid)
         self.assertIn("the turn starts", logged.output[0])

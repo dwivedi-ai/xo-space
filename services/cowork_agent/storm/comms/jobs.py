@@ -23,6 +23,7 @@ import asyncio
 import re
 from typing import Any, Mapping
 
+from app.db.repositories import agent_tools as agent_tools_db
 from services.cowork_agent.storm import chats as chats_pkg
 from services.cowork_agent.storm.chats import check_pin, rows
 from services.cowork_agent.storm.comms import args as a
@@ -157,7 +158,7 @@ async def create_job(t: ToolCall) -> dict[str, Any]:
 
 def _projects(w: Writes) -> dict[str, str]:
     """Each project chat's folder name, by chat id."""
-    return dict(w.execute("SELECT id, project_name FROM chats WHERE kind = 'project'").fetchall())
+    return dict(agent_tools_db.project_names(w))
 
 
 def _view(timer: Timer, project: str | None) -> dict[str, Any]:

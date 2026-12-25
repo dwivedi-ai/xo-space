@@ -39,6 +39,7 @@ import logging
 import os
 from typing import Any, Awaitable, Callable, Coroutine, Mapping, Sequence
 
+from app.db.repositories import jobs as jobs_db, sessions as sessions_db
 from services.cowork_agent.storm.chats import ChatRefused, envelope, rows
 from services.cowork_agent.storm.engine import IntentRefused, Wake, Writes
 from services.cowork_agent.storm.engine.admission import HOLDS
@@ -184,13 +185,11 @@ class TimerLoop:
                 if event == "task_done" and (task := tasks.get(conn, about)) is not None and task.state in tasks.ENDED:
                     gone.append((timer, f"task {about} ended: {task.state}"))
                 elif event == "lease_freed" and leases.held(conn, about) is None:
-                    released = conn.execute("SELECT released_why FROM leases WHERE resource = ? "
-                                            "AND released_at IS NOT NULL ORDER BY released_at DESC, rowid DESC "
-                                            "LIMIT 1", (about,)).fetchone()
+                    released = jobs_db.lease_release_reason_row(conn, about)
                     why = f" ({released[0]})" if released else ""
                     gone.append((timer, f"the lease on {about} ended{why}"))
                 elif event == "pool_reopened":
-                    pool = conn.execute("SELECT state FROM pools WHERE id = ?", (about,)).fetchone()
+                    pool = sessions_db.pool_state_row(conn, about)
                     if pool is not None and pool[0] not in HOLDS:
                         gone.append((timer, f"the usage limit on {about} lifted"))
             return gone
@@ -211,8 +210,7 @@ class TimerLoop:
         try:
             if timer.role == "thread":
                 def thread_fire(w: Writes) -> None:
-                    thread = w.execute("SELECT session_id FROM threads WHERE chat_id = ? AND ts = ?",
-                                       (timer.chat_id, timer.thread_ts)).fetchone()
+                    thread = jobs_db.thread_session_row(w, timer.chat_id, timer.thread_ts)
                     fire(w, thread[0] if thread else None)
                 await self.engine.write(thread_fire)
             else:

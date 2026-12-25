@@ -60,6 +60,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+from app.db.repositories import jobs as jobs_db, sessions as sessions_db
 from services.cowork_agent.storm.chats import ChatRefused, Chats, check_pin, envelope, rows
 from services.cowork_agent.storm.engine import EngineUnavailable, Wake, Writes
 from services.cowork_agent.storm.jobs import runs as run_records
@@ -106,10 +107,6 @@ SECRET_KEPT_OUT = ("Its title or prompt holds a secret, which XO's store keeps o
                    "secrets-store entry instead.")
 #: What a run record from the scheduler keeps as a timer's last fire.
 _RUN_KEYS = ("status", "trigger", "chat_id", "thread_ts", "already", "code", "reason")
-#: The allowed ``create_job`` items whose job isn't registered yet.
-_UNREGISTERED = ("SELECT id FROM review_items WHERE kind = 'create_job' AND state = 'decided' "
-                 "AND json_extract(decision, '$.decision') = 'allow' AND json_extract(decision, '$.job_id') IS NULL "
-                 "AND json_extract(decision, '$.job_error') IS NULL ORDER BY seq")
 
 _jobs: "Jobs | None" = None
 
@@ -175,8 +172,7 @@ def record_result(w: Writes, *, chat_id: str, thread_ts: str, found: bool | None
     """A thread handed back: when it is a job's run, record on the job whether
     it found something and its summary (``timers.result``). None for any
     other thread, or a job deleted since."""
-    row = w.execute("SELECT json_extract(extra, '$.job.id'), json_extract(extra, '$.job.fire_at') FROM messages "
-                    "WHERE id = ? AND chat_id = ?", (thread_ts, chat_id)).fetchone()
+    row = jobs_db.job_of_root_message(w, thread_ts, chat_id)
     if row is None or row[0] is None or (timer := timers.get(w, row[0])) is None:
         return None
     return timers.result(w, timer, chat_id=chat_id, thread_ts=thread_ts, fire_at=row[1], found=found,
@@ -420,10 +416,7 @@ class Jobs:
         """Record on ``item`` the job it made (``job_id``, with a
         ``job.registered`` event) or why it made none (``job_error``, and
         the agent is told), once."""
-        if not w.execute("UPDATE review_items SET decision = json_set(decision, ?, ?) WHERE id = ? "
-                         "AND json_extract(decision, '$.job_id') IS NULL "
-                         "AND json_extract(decision, '$.job_error') IS NULL",
-                         (f"$.{key}", value, item["id"])).rowcount:
+        if not jobs_db.settle_item(w, item["id"], key, value):
             return
         if key == "job_id":
             w.append("job.registered", {"review_id": item["id"], key: value}, chat_id=item["chat_id"],
@@ -438,7 +431,7 @@ class Jobs:
         was retired (it takes no more input)."""
         w.append("job.refused", {"review_id": item["id"], "job_error": why}, chat_id=item["chat_id"],
                  session_id=item["session_id"], thread_ts=item["thread_ts"])
-        live = w.execute("SELECT 1 FROM sessions WHERE id = ? AND retired_at IS NULL", (item["session_id"],)).fetchone()
+        live = sessions_db.unretired_row(w, item["session_id"])
         if live is None:
             return
         note = NOT_REGISTERED.format(title=item["detail"]["job"]["name"], item=item["id"], why=why.rstrip("."))
@@ -448,7 +441,7 @@ class Jobs:
 
     async def recover(self) -> None:
         """At start: every job the person allowed that isn't registered yet."""
-        for (item_id,) in await self.engine.store.read(lambda conn: conn.execute(_UNREGISTERED).fetchall()):
+        for (item_id,) in await self.engine.store.read(jobs_db.unregistered_items):
             await self.register(await self.chats.queue.get_item(item_id))
 
     # ── from the scheduler ───────────────────────────────────────────────
@@ -535,10 +528,7 @@ def _checked_extras(extras: Mapping[str, Any]) -> dict[str, Any]:
 
 def _runs(conn, job_id: str, limit: int, before: str | None) -> list[dict[str, Any]]:
     """``Jobs.runs``, read from the job's ``timer`` events."""
-    events = conn.execute(
-        "SELECT json_extract(data, '$.action'), data FROM events WHERE type = 'timer' AND "
-        "json_extract(data, '$.id') = ? AND json_extract(data, '$.action') IN ('fire', 'result') ORDER BY seq DESC",
-        (job_id,)).fetchall()
+    events = jobs_db.fire_events(conn, job_id)
     said: dict[str, dict[str, Any]] = {}
     fires: list[dict[str, Any]] = []
     for action, data in events:
