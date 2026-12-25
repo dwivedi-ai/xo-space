@@ -81,8 +81,8 @@ TRANSPORT_CLIENT_KEY = "xo.transport_client"
 TRUSTED_ORIGINS_KEY = "xo.trusted_origins"
 
 REFUSED_DETAIL = (
-    "This change came from another website, so Space refused it. Make changes from "
-    "Space's own pages, or add a trusted frontend's origin to ALLOWED_ORIGINS."
+    "Space refused this change: it came from another website, or from Space opened under an address it doesn't "
+    "save under. If you trust the address your browser shows, add it to ALLOWED_ORIGINS."
 )
 
 
@@ -269,6 +269,30 @@ def write_allowed(request: Request, trusted_origins: frozenset[str]) -> bool:
     if origin.strip().rstrip("/").lower() in trusted_origins:
         return True
     return origin_allowed(request) or _proxied_origin_allowed(request)
+
+
+def sent_from_listed_address(request: Request) -> bool:
+    """Whether the ``Origin`` is an entry of the trusted origins *and* exactly
+    the address (scheme, host and port) the request was sent to, directly or
+    through a proxy on this machine: Space itself, opened under a name the
+    person listed. A trusted site at any other address isn't that."""
+    origin = request.headers.get("origin", "").strip().rstrip("/").lower()
+    parsed = _parse_origin(origin)
+    if (parsed is None or origin not in request.scope.get(TRUSTED_ORIGINS_KEY, frozenset())
+            or not _same_origin_fetch(request)):
+        return False
+    try:
+        host, addresses = request.url.hostname or "", [(request.url.hostname, request.url.port)]
+    except ValueError:
+        return False
+    forwarded = _forwarded_address(request) if is_loopback_peer(request) else None
+    # A proxy sends its target as Host, or the name the browser used. Under any
+    # other name, X-Forwarded-Host is a trusted site's page naming itself.
+    if forwarded is not None and (_is_localhost_or_ip(host) or host == forwarded[0]):
+        addresses.append(forwarded)
+    scheme = request.url.scheme
+    return any(parsed == (scheme, name, port if port is not None else _default_port(scheme))
+               for name, port in addresses)
 
 
 class BrowserWriteGuard:
