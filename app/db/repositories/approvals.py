@@ -6,7 +6,7 @@ caller makes sense of the rows, and owns the transaction and the events."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 if TYPE_CHECKING:
     import sqlite3

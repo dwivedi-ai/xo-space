@@ -6,7 +6,7 @@ caller makes sense of the rows, and owns the transaction and the events."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 if TYPE_CHECKING:
     import sqlite3
@@ -30,8 +30,8 @@ def in_shown_thread(alias: str) -> str:
             "AND d.deleted_at IS NOT NULL)")
 
 
-HOP_COLUMNS = ("id, seq, chat_id, thread_ts, kind, from_role, from_session, to_role, to_session, via, cause, message_ids, "
-               "note, wake_id, state, created_at, delivered_at, answered_at")
+HOP_COLUMNS = ("id, seq, chat_id, thread_ts, kind, from_role, from_session, to_role, to_session, via, cause, "
+               "message_ids, note, wake_id, state, created_at, delivered_at, answered_at")
 
 
 def get(conn: sqlite3.Connection | Writes, message_id: str) -> tuple | None:
@@ -45,11 +45,6 @@ def extra_of(conn: sqlite3.Connection | Writes, message_id: str) -> tuple | None
 def place_of(conn: sqlite3.Connection | Writes, message_id: str) -> tuple | None:
     """``(chat_id, thread_ts)``."""
     return conn.execute("SELECT chat_id, thread_ts FROM messages WHERE id = ?", (message_id,)).fetchone()
-
-
-def with_client_id(conn: sqlite3.Connection | Writes, chat_id: str, client_id: str) -> tuple | None:
-    return conn.execute(f"SELECT {MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? AND client_id = ?",
-                        (chat_id, client_id)).fetchone()
 
 
 def attachment_ids(conn: sqlite3.Connection | Writes, chat_id: str) -> sqlite3.Cursor:

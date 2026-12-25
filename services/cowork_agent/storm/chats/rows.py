@@ -66,10 +66,10 @@ def get_chat(conn, chat_id: str) -> dict[str, Any] | None:
 
 def workspace_chat(w: Writes) -> dict[str, Any]:
     """The one workspace chat, created the first time it is needed."""
-    row = chats_db.workspace(w)
+    row = chats_db.workspace_chat(w)
     if row is None:
         chats_db.add_workspace(w, new_id("chat"), w.now)
-        row = chats_db.workspace(w)
+        row = chats_db.workspace_chat(w)
     return chat_view(row)
 
 
@@ -176,7 +176,7 @@ def add_message(w: Writes, *, chat_id: str, author_kind: str, text: str, thread_
     written (a retried POST stores one message). ``message_id`` is for a
     thread's root whose id was needed first (its worktree is named by it)."""
     if client_id is not None:
-        row = messages_db.with_client_id(w, chat_id, client_id)
+        row = messages_db.message_of_client(w, chat_id, client_id)
         if row is not None:
             return message_view(row)
     message_id = message_id or new_id("cmsg")

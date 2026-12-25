@@ -249,7 +249,7 @@ def _input(conn, session_id: str, *, unheard: bool = False) -> dict[str, Any] | 
     role, chat_id, thread_ts, retired, _status = row
     since = chat_sessions_db.last_input_through(conn, session_id)
     since = since[0] if since else 0
-    through = chat_sessions_db.newest_event(conn)[0]
+    through = chat_sessions_db.last_event_seq(conn)[0]
     turns = [{"id": t, "status": s, "error": e, "requeued": bool(json.loads(q or "[]")), "seq": n}
              for n, t, s, e, q in chat_sessions_db.finished_turns_between(conn, session_id, since, through)]
     # A turn whose wakes went back to the queue doesn't end its input: it runs again.

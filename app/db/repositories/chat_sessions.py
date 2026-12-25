@@ -7,7 +7,7 @@ caller makes sense of the rows, and owns the transaction and the events."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 from app.db.repositories.messages import in_shown_thread
 
@@ -536,9 +536,6 @@ def goals_not_in(conn: sqlite3.Connection | Writes, states: Sequence[str]) -> li
 
 
 # ── events ───────────────────────────────────────────────────────────────────
-
-def newest_event(conn: sqlite3.Connection | Writes) -> tuple:
-    return conn.execute("SELECT coalesce(max(seq), 0) FROM events").fetchone()
 
 
 def last_finished_turn_event(conn: sqlite3.Connection | Writes, session_id: str) -> tuple:

@@ -7,7 +7,7 @@ caller makes sense of the rows, and owns the transaction and the events."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 if TYPE_CHECKING:
     import sqlite3
@@ -19,10 +19,6 @@ CHAT_COLUMNS = "id, kind, project_pid, project_name, created_at, settings, retir
 
 def get(conn: sqlite3.Connection | Writes, chat_id: str) -> tuple | None:
     return conn.execute(f"SELECT {CHAT_COLUMNS} FROM chats WHERE id = ?", (chat_id,)).fetchone()
-
-
-def workspace(conn: sqlite3.Connection | Writes) -> tuple | None:
-    return conn.execute(f"SELECT {CHAT_COLUMNS} FROM chats WHERE kind = 'workspace'").fetchone()
 
 
 def add_workspace(conn: sqlite3.Connection | Writes, chat_id: str, created_at: str) -> None:
