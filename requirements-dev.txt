@@ -23,4 +23,4 @@ jsonschema>=4.21
 # `unittest discover` — the gate every contributor runs — keeps working
 # without pytest installed at all; pytest is the richer local runner
 # (-k, -x, --lf) and the one syncplan §14 names.
-pytest>=8.4,<9
+pytest>=9.2.0,<10
