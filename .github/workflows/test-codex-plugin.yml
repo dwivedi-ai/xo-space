@@ -5,26 +5,22 @@ on:
     paths:
       - '.agents/plugins/**'
       - 'plugins/**'
-      - 'plugins/claude_code/scripts/**'
       - 'install.sh'
       - 'app/core/commands/**'
       - 'app/core/environment.py'
       - 'scripts/check_plugin_sync.sh'
       - 'tests/plugins/**'
-      - 'tests/plugins/test_discovery.py'
       - '.github/workflows/test-codex-plugin.yml'
   push:
     branches: [main, development]
     paths:
       - '.agents/plugins/**'
       - 'plugins/**'
-      - 'plugins/claude_code/scripts/**'
       - 'install.sh'
       - 'app/core/commands/**'
       - 'app/core/environment.py'
       - 'scripts/check_plugin_sync.sh'
       - 'tests/plugins/**'
-      - 'tests/plugins/test_discovery.py'
       - '.github/workflows/test-codex-plugin.yml'
 
 # Runs on plugin-path PRs into any branch, with the system Python (3.12 on

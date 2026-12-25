@@ -555,24 +555,27 @@ allows the review item (`approved_by: {review_id}`).
 
 ---
 
-## 8. Recent cleanup (2026-06-08)
+## 8. Where things went (December 2026)
 
-The agent-modular refactor was finished and tidied:
+The program moved into `app/` in one commit, with `git mv`, so `git log --follow` and `git blame` still reach
+the earlier history. For older branches, notes and links:
 
-- **`config/models/` reorg**: model clients moved into per-model folders:
-  `claude_code/client.py` and `codex/client.py` (was flat
-  `claude_code_client.py` / `codex_code_client.py`).
-- **De-branched shared code**: `skill_installer.py` now resolves install
-  targets from each manifest's `home_dir` (was hardcoded `~/.claude`/`~/.openclaw`);
-  the `connect/claude-code` and `connect/codex` auth routers write the token to the
-  active agent's `env_file` (was hardcoded `~/.openclaw/.env`). Codex's
-  openclaw-gateway config writes are intentionally left (old but needed; schema
-  is openclaw-specific) and allowlisted.
-- **Dead code removed**: the unused `seed_openclaw_status` alias.
-- **Modularity invariant documented**: §6 codifies "no agent name in core
-  code"; two tests in the repo now check it, and comments too.
+| before | now |
+|---|---|
+| `services/cowork_agent/adapters/<name>/`, `config/agents/<name>/*.json` | `app/agents/<name>/` |
+| `services/cowork_agent/adapters/*.py`, `services/cowork_agent/registry/` | `app/agents/shared/` |
+| `services/cowork_agent/storm/{engine,runs}/` | `app/services/engine/` |
+| `services/cowork_agent/storm/chats/`, `storm/comms/`, `storm/review/` | `app/services/chats/`, `agent_tools/`, `approvals/` and `policy/` |
+| `services/cowork_agent/storm/{store,records}/` | `app/db/`, `app/db/repositories/` |
+| `services/cowork_agent/visualizer/` | `app/services/projects/metadata/`, `app/services/activity/`; its JSON schemas `app/core/storage/schema/` |
+| `services/cowork_agent/connectors/`, `services/swarm_api/` | `app/integrations/` |
+| `services/project_files/`, `services/coworker/` | `app/services/projects/files/`, `app/services/projects/` |
+| `services/advisory/`, `services/telemetry/`, `services/runtime_lifecycle/` | `app/services/limits/`, `app/services/usage/`, `app/agents/shared/lifecycle/` |
+| `routers/cowork_agent/`, `routers/cowork_agent/bff/` | `app/routers/`, by subject |
+| `services/storage/`, `utils/commands/` | `app/core/storage/`, `app/core/commands/` |
+| `space_ui/` | gone; Space serves xo-coworker's build |
 
-Full record: `docs/refactor/STATUS.md` and `HANDOFF.md` (local).
+The move itself changed no web address and no database.
 
 ---
 
