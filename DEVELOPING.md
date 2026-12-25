@@ -480,7 +480,8 @@ Uninstall removes the state root but keeps `secrets/`, so credentials
 ### One executor for external commands
 
 Every subprocess xo-space starts goes through the `utils/commands/` package
-(`__init__.py` is the executor; `scheduler.py`, beside it, runs registered
+(`__init__.py` passes its names on; `running.py`, `streams.py` and
+`terminal.py` start the processes; `scheduler.py`, beside them, runs registered
 commands manually or on a fixed interval; see [Setup process controls and commands](#setup-process-controls-and-commands)):
 
 `run(argv, ...)` / `run_sync(argv, ...)` for Python callers with a literal
@@ -1140,7 +1141,8 @@ a Space feature (the Deploy panel), so it lives in `services/launchpad/`:
   failures, the owner's decisions, the detection settings and the Dockerfile
   templates. The script runs it, agents read it, and `GET /api/deploy/flow`
   serves it to the UI.
-- `launchpad.py` is the script, standalone (stdlib plus `utils.commands`):
+- `launchpad.py` is the script, standalone (stdlib plus `utils.commands` and the
+  files beside it, which `services/launchpad/__init__.py` lists):
   `check` reads files only, and `preflight`, `deploy`, `watch`, `apps`, `link`
   and `unlink` do every GitHub and Launchpad call, emitting JSON events. It
   calls the `xo-launchpad` CLI pinned in `requirements.txt`, from this

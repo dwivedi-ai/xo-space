@@ -30,7 +30,7 @@ from services.cowork_agent.connectors.composio.sessions import (  # noqa: F401
     _ORPHANED_SESSION_IDS, _PROXY_TOKENS, _SESSION_LOCK, _SESSION_MCP_CACHE_TTL, STORE_VERSION,
     NoToolkitsEnabled, account_for_proxy_token, account_for_proxy_token_local, _backend_stamp,
     _cached_session, _delete_remote_session, _disabled_tools_config, drain_orphaned_sessions,
-    _ensure_sessions_loaded, get_session, invalidate_session, _load_store, max_accounts_per_toolkit,
+    _ensure_sessions_loaded, get_session, _load_store, max_accounts_per_toolkit,
     _persist_session_id, prune_scope_to_live_accounts, _session_config, _update_payload, _write_store,
 )
 
@@ -42,8 +42,8 @@ pass_on(__name__, {
                "_sleep", "gateway_install_agents", "install_gateways", "install_into_gateway",
                "kick_gateway_sweep"),
     sessions: ("_LEGACY_SESSIONS_PATHS", "_SESSIONS_LOADED", "_SESSIONS_PATH", "_SESSION_ID",
-               "_STORE_ACCOUNT", "_session_mcp_cache", "build_mcp_server_entry", "proxy_token",
-               "sync_session"),
+               "_STORE_ACCOUNT", "_session_mcp_cache", "build_mcp_server_entry",
+               "invalidate_session", "proxy_token", "sync_session"),
 })
 
 log = logging.getLogger(__name__)
