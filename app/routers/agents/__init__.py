@@ -1,1 +1,1 @@
-"""Endpoints about the agents that run on this machine."""
+"""Routes for the Space's runtimes as people manage them (their lifecycle)."""

@@ -1,5 +1,5 @@
 """Installs each local agent's declared boot-time skills: catalog names listed under
-``startup_skills`` in ``config/agents/<agent>/settings.json``. Agents that declare none install
+``startup_skills`` in ``app/agents/<agent>/settings.json``. Agents that declare none install
 nothing. In the background because it shells out to the network (npx/git): the start may not wait on it.
 """
 
@@ -9,7 +9,7 @@ from app.workers.worker import Worker
 
 
 def _run():
-    from services.cowork_agent.skill_catalog import install_startup_skills
+    from app.services.skills.catalog import install_startup_skills
     return install_startup_skills()
 
 

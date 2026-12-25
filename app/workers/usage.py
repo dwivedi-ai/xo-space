@@ -8,7 +8,7 @@ from app.workers.worker import Worker
 
 
 def _run():
-    from services import telemetry
+    from app.services import usage as telemetry
     return telemetry.run()
 
 

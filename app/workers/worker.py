@@ -29,7 +29,7 @@ class Worker:
     #: What it waits for, for the log: "waits until <this>".
     waits_until: str = ""
     look_every_s: float = 5.0
-    #: Whether the Doctor judges it (``services.background``).
+    #: Whether the Doctor judges it (``app.core.background``).
     registered: bool = True
     #: Returning is normal for it, not a failure.
     finishes_by_design: bool = False

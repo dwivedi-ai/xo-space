@@ -3,7 +3,7 @@
 import httpx
 from unittest import mock
 
-from services.cowork_agent.adapters.opencode import model_servers as ms
+from app.agents.opencode import model_servers as ms
 
 OLLAMA, LMSTUDIO, VLLM, LLAMA = (f"http://127.0.0.1:{p}/v1" for p in (11434, 1234, 8000, 8080))
 

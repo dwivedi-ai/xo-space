@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 if TYPE_CHECKING:
     import sqlite3
 
-    from services.cowork_agent.storm.engine.ports import Writes
+    from app.db.transaction import Writes
 
 
 def paused_and_status(conn: sqlite3.Connection | Writes, session_id: str | None) -> tuple | None:

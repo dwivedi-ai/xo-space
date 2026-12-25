@@ -6,26 +6,27 @@ edit here.
 ## Project overview
 
 - FastAPI backend that brokers chat and auth flows.
-- Uses the local coding CLIs (the agents under `services/cowork_agent/adapters/`) for assistant responses.
+- Uses the local coding CLIs (the agents under `app/agents/`) for assistant responses.
 - Primary API behavior should remain backward compatible.
 
 ## Architecture conventions
 
 - `server.py` only starts the program: `app/main.py` builds the app, `app/lifespan.py` holds the start and stop
   order, `app/workers/` one file per background task. A path into the checkout, the state root and the projects
-  root come from `app/core/paths.py`; no other module counts folders upwards (`tests/test_paths.py`).
-- Keep endpoint handlers in `routers/` via `APIRouter`.
+  root come from `app/core/paths/__init__.py`; no other module counts folders upwards (`tests/core/test_paths.py`).
+- Keep endpoint handlers in `app/routers/` via `APIRouter`.
+- Request and answer forms (Pydantic) live in `app/schemas/`, one file per subject; route files import them.
 - Keep business logic in focused clients/services (thin route handlers).
 - Preserve request/response contracts unless explicitly asked to change.
 - Routes that serve the xo-cowork frontend live under `routers/cowork_agent/`, with shared helpers under `services/cowork_agent/`.
-- Placement rule of thumb: only functions specific to running an agent go under `services/cowork_agent/`. Anything a person uses as much as the agent does (the Inbox, connections polling, the swarm client) is a property of the Space and is a top-level package under `services/` (`services/inbox/`, `services/connections/`, `services/swarm_api/`, and `services/project_files/`: reading, diffing, saving and undoing a project's files, which an agent engine only reads from). Add-ons that exist only for the xo-coworker UI go in `services/coworker/` (routes under `/api/coworker/` in `routers/cowork_agent/coworker/`), reusing the core's primitives without copying them, so Space's core stays small. Judge by the consumer, not the dependency: connections depend on Composio, which the agent also uses, and still belong at the top level. What those packages share is Space-level too: `services/storage/` (the file primitives), `services/timestamps.py`, `services/errors.py` (`ServiceError`, the base of every typed service failure), `services/periodic.py` (`run_forever`, the shared poll loop), `services/git_safe.py` (XO's own git runner: no hooks, fsmonitor or transports) and `routers/cowork_agent/bff/errors.py` (`http_error`, `ForbidExtra`). `services/connections` never imports the inbox; the inbox registers a new-events listener with it. See DEVELOPING.md section 7.
-- Every external command runs through `utils/commands/` (`run` / `run_spec` over an argv list, `safe_arg`
-  for untrusted values). No `shell=True`, no command strings; `tests/test_command_executor.py` enforces
+- Placement rule of thumb: only functions specific to running an agent go under `services/cowork_agent/`. Anything a person uses as much as the agent does (the Inbox, connections polling, the swarm client) is a property of the Space and is a top-level package under `services/` (`app/services/inbox/`, `app/services/connections/`, `app/integrations/swarm_api/`, and `app/services/projects/files/`: reading, diffing, saving and undoing a project's files, which an agent engine only reads from). Add-ons that exist only for the xo-coworker UI go in `services/coworker/` (routes under `/api/coworker/` in `routers/cowork_agent/coworker/`), reusing the core's primitives without copying them, so Space's core stays small. Judge by the consumer, not the dependency: connections depend on Composio, which the agent also uses, and still belong at the top level. What those packages share is Space-level too: `app/core/storage/` (the file primitives), `app/utils/timestamps.py`, `app/core/errors.py` (`ServiceError`, the base of every typed service failure), `app/core/periodic.py` (`run_forever`, the shared poll loop), `app/core/git_safe.py` (XO's own git runner: no hooks, fsmonitor or transports) and `app/routers/shared/errors.py` (`http_error`; `ForbidExtra` is in `app/schemas/common.py`). `app/services/connections` never imports the inbox; the inbox registers a new-events listener with it. See DEVELOPING.md section 7.
+- Every external command runs through `app/core/commands/` (`run` / `run_spec` over an argv list, `safe_arg`
+  for untrusted values). No `shell=True`, no command strings; `tests/utils/test_command_executor.py` enforces
   it and holds the migration backlog.
-- Every call to xo-swarm-api goes through `services/swarm_api/` (one transport in `_http.py`, one module
+- Every call to xo-swarm-api goes through `app/integrations/swarm_api/` (one transport in `_http.py`, one module
   per feature). No other module reads `CHAT_API_BASE_URL` or builds a swarm URL;
-  `tests/test_swarm_api.py` enforces it.
-- Project sharing (`services/cowork_agent/project_sharing/`, internally "the relay") is core, agent-free
+  `tests/integrations/test_swarm_api.py` enforces it.
+- Project sharing (`app/services/projects/sharing/`, internally "the relay") is core, agent-free
   code: `config.py` is its only env reader, `service.py` its only router-facing surface, and per-repo
   bookmarks live under `~/.quirq/sharing/`, never in a project's `.xo/`.
 
@@ -33,15 +34,15 @@ edit here.
 
 - This is a **broker**: core code never names a specific agent. The active
   backend is resolved from `AGENT_NAME` through one seam, the capability loader
-  `services/cowork_agent/adapters/loader.py` (`load_capability` /
+  `app/agents/shared/loader.py` (`load_capability` /
   `try_load_capability`). A capability is a module `adapters/<name>/<cap>.py`; a
   missing module means the router returns its empty/501 shape, while an import
   error inside an existing module fails loudly instead of hiding a broken install.
 - **Agent-specific code lives in exactly two trees:**
-  `services/cowork_agent/adapters/<name>/` and `config/agents/<name>/`. Nowhere
+  `app/agents/<name>/` and `app/agents/<name>/`. Nowhere
   else may name an agent (`openclaw`/`hermes`/`claude_code`), in code or in a
   comment, or hold code that serves one agent only.
-- Agents are **auto-discovered** from `config/agents/<name>/manifest.json`
+- Agents are **auto-discovered** from `app/agents/<name>/manifest.json`
   (`registry/agent_registry.py`), and capabilities from the modules under
   `adapters/<name>/` (`adapters/loader.py`); there is no registry dict. Adding
   an agent = drop those folders, zero core edits.
@@ -62,8 +63,8 @@ edit here.
 - The project venv is `venv/bin/python` (system `python3` lacks fastapi).
 - After touching core, uphold the modularity invariant (no agent name in core,
   comments included, and nothing there for one agent only; see DEVELOPING.md
-  §6): `venv/bin/python -m pytest -q tests/test_modularity.py
-  tests/test_agent_only_code.py`.
+  §6): `venv/bin/python -m pytest -q tests/repo/test_modularity.py
+  tests/repo/test_agent_only_code.py`.
 - Import gate + route parity: `venv/bin/python scripts/check_route_parity.py`
   (must pass). It asserts the invariant (every agent's surface is the shared
   core plus exactly its own `adapters/<name>/routes.py`) instead of a

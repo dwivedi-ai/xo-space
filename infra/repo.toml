@@ -17,7 +17,7 @@ platforms."linux-x86_64" = { source = "oci://ghcr.io/quirq-ai/toolchains/python@
 [[targets]]
 name = "server"
 kind = "python-service"
-srcs = ["server.py", "requirements.txt", "app/**", "config/**", "routers/**", "services/**", "utils/**", "install/**"]
+srcs = ["server.py", "requirements.txt", "app/**"]
 params = { entry = "server.py", port_env = "PORT", ready_path = "/health" }
 
 # The full pytest suite. It reads scripts, docs and plugin bundles across the repo, so it is never
@@ -25,24 +25,24 @@ params = { entry = "server.py", port_env = "PORT", ready_path = "/health" }
 [[targets]]
 name = "tests"
 kind = "pytest"
-srcs = ["tests/**", "pytest.ini", "requirements-dev.txt", "*.sh", "*.md", "scripts/**", "plugin/**", "plugins/**", ".agents/**", ".claude-plugin/**", ".github/**", "brand/**", ".env.example", "Dockerfile"]
+srcs = ["tests/**", "pytest.ini", "requirements-dev.txt", "*.sh", "*.md", "scripts/**", "plugins/claude_code/**", "plugins/**", ".agents/**", ".claude-plugin/**", ".github/**", "brand/**", ".env.example", "Dockerfile"]
 deps = ["server"]
 cacheable = false
-params = { shards = "auto", args = ["--ignore=tests/test_repo_checks.py"] }
+params = { shards = "auto", args = ["--ignore=tests/repo/test_repo_checks.py"] }
 
 # The checks the hand-written tests.yml and test-codex-plugin.yml ran besides pytest, one target
-# each (tests/test_repo_checks.py). The install.sh and uninstall.sh harnesses run inside `tests`.
+# each (tests/repo/test_repo_checks.py). The install.sh and uninstall.sh harnesses run inside `tests`.
 # plugin-bundles uses the runner's bash, which no pin covers, so it is never reused from cache.
 [[targets]]
 name = "route-parity"
 kind = "pytest"
-srcs = ["pytest.ini", "requirements-dev.txt", "tests/__init__.py", "tests/test_repo_checks.py", "tests/required_tools.py", "scripts/check_route_parity.py"]
+srcs = ["pytest.ini", "requirements-dev.txt", "tests/__init__.py", "tests/repo/test_repo_checks.py", "tests/kits/required_tools.py", "scripts/check_route_parity.py"]
 deps = ["server"]
-params = { args = ["tests/test_repo_checks.py::RouteParity"] }
+params = { args = ["tests/repo/test_repo_checks.py::RouteParity"] }
 
 [[targets]]
 name = "plugin-bundles"
 kind = "pytest"
-srcs = ["pytest.ini", "requirements-dev.txt", "tests/__init__.py", "tests/test_repo_checks.py", "tests/required_tools.py", "scripts/check_plugin_sync.sh", "plugin/**", "plugins/**"]
-params = { args = ["tests/test_repo_checks.py::PluginBundles"] }
+srcs = ["pytest.ini", "requirements-dev.txt", "tests/__init__.py", "tests/repo/test_repo_checks.py", "tests/kits/required_tools.py", "scripts/check_plugin_sync.sh", "plugins/claude_code/**", "plugins/**"]
+params = { args = ["tests/repo/test_repo_checks.py::PluginBundles"] }
 cacheable = false

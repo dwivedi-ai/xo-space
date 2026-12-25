@@ -8,23 +8,23 @@ from app.workers.worker import Worker
 
 
 def _enabled() -> bool:
-    from services.cowork_agent.github_poller import poller_enabled
+    from app.services.issues.sync import poller_enabled
     return poller_enabled()
 
 
 def _ready() -> bool:
-    from services.cowork_agent.github_poller import _remote_ref
-    from services.cowork_agent.visualizer.workspace_index import list_project_ids
+    from app.services.issues.sync import _remote_ref
+    from app.core.paths.workspace_index import list_project_ids
     return any(_remote_ref(project) is not None for project in list_project_ids())
 
 
 def _run():
-    from services.cowork_agent.github_poller import start_github_poller
+    from app.services.issues.sync import start_github_poller
     return start_github_poller()
 
 
 def _started() -> str:
-    from services.cowork_agent.github_poller import poll_interval_seconds
+    from app.services.issues.sync import poll_interval_seconds
     return f"GitHub poller: background task started ({poll_interval_seconds():.0f}s interval)"
 
 

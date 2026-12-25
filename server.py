@@ -5,7 +5,7 @@ few more names from it, so it stays here.
 """
 
 if __name__ == "__main__":      # first, so even import-time prints carry their time (uvicorn imports this as ``server``)
-    from utils.stamped_output import stamp_lines
+    from app.core.log_output import stamp_lines
     stamp_lines()
 
 from app.main import app, run  # noqa: E402,F401

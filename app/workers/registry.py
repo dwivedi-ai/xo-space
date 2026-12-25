@@ -27,7 +27,7 @@ from app.workers import (
     xo_status,
 )
 from app.workers.worker import Worker
-from services import background
+from app.core import background
 
 WORKERS: dict[str, Worker] = {
     module.WORKER.name: module.WORKER

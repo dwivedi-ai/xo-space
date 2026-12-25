@@ -3,7 +3,7 @@
 # Web Framework
 # Floor at 0.141.1: up to 0.115 a request body with no Content-Type was still
 # parsed as JSON, so a route's own "send application/json" guard answered 415
-# where newer FastAPI refuses the body first with 422 (tests/test_doctor_routes.py
+# where newer FastAPI refuses the body first with 422 (tests/routers/test_doctor.py
 # asserts the 422). An unpinned floor let two installs of the same commit
 # disagree about that. Bump deliberately; the suite runs on 0.141.1.
 fastapi>=0.141.1
@@ -29,19 +29,19 @@ anyio>=4.2.0
 # release that added websockets.asyncio.client.unix_connect.
 websockets>=13.0
 
-# Time zones — calendar schedules (utils/schedule_rule.py) name IANA zones
+# Time zones — calendar schedules (app/utils/schedule_rule.py) name IANA zones
 # through the stdlib's zoneinfo, which needs a zone database: tzdata ships one
 # for a container without /usr/share/zoneinfo.
 tzdata>=2024.1
 
 python-multipart>=0.0.20
 
-# Read the size and main colour of pictures (services/media_info.py).
+# Read the size and main colour of pictures (app/utils/media_info.py).
 Pillow>=11.3.0
 
 # YAML — hermes keeps its config in ~/.hermes/config.yaml, so the hermes
 # adapter (adapters/hermes/routes.py, top-level import), the config editor
-# (routers/cowork_agent/config.py) and the Composio MCP writer
+# (app/routers/agents/config.py) and the Composio MCP writer
 # (connectors/composio/mcp.py) all need it. It was undeclared and only ever
 # present transitively; with a clean install AGENT_NAME=hermes did not boot at
 # all (ModuleNotFoundError: yaml). Floor at the 6.x line — the repo only calls
@@ -66,7 +66,7 @@ mcp>=1.28.1
 # deps automatically.
 composio>=0.18,<0.19
 
-# XO Launchpad CLI — the deploy script (services/launchpad/launchpad.py) runs
+# XO Launchpad CLI — the deploy script (app/services/launchpad/launchpad.py) runs
 # it from this environment's own bin/ (venv/bin/xo-launchpad), never from PATH,
 # for every Launchpad call: app create/get/list/status/logs/events, env, port,
 # health, storage. Stdlib-only. Not on PyPI and untagged, so pinned to the commit.

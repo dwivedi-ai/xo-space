@@ -570,7 +570,7 @@ prepare_state_root() {
 }
 
 # ==============================================================
-# Port. utils/local_port.py only auto-falls-back for the historical
+# Port. app/core/local_port.py only auto-falls-back for the historical
 # default 5002, so an explicit port is handed straight to Uvicorn.
 # Check it here to fail with something actionable instead of a
 # traceback — reusing the app's own bind check rather than a second
@@ -586,7 +586,7 @@ ensure_port_available() {
 import os
 import sys
 
-from utils.local_port import is_port_available
+from app.core.local_port import is_port_available
 
 host = os.environ["QUIRQ_CHECK_HOST"]
 port = int(os.environ["QUIRQ_CHECK_PORT"])
@@ -881,7 +881,7 @@ main() {
 
     # The pages Space serves (install/ui-build.json names the build). Space runs
     # without them and fetches them at its next start, so this never stops it.
-    QUIRQ_STATE_ROOT="$state_root" "$VENV_PYTHON" -m services.ui_build install ||
+    QUIRQ_STATE_ROOT="$state_root" "$VENV_PYTHON" -m app.services.ui_build install ||
         printf "The UI wasn't installed; Space fetches it when it starts.\n"
 
     printf '\nQuirq source: %s (%s)\nXO projects: %s\nQuirq state: %s\n' \

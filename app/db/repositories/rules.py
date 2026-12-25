@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import sqlite3
 
-    from services.cowork_agent.storm.engine.ports import Writes
+    from app.db.transaction import Writes
 
 
 RULE_COLUMNS = ("id, seq, scope, project_pid, thread_ts, tool, match, effect, sentence, tier, from_item, created_at, "

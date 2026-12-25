@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Sequence
 if TYPE_CHECKING:
     import sqlite3
 
-    from services.cowork_agent.storm.engine.ports import Writes
+    from app.db.transaction import Writes
 
 MESSAGE_COLUMNS = ("id, seq, chat_id, thread_ts, author_kind, author_id, author_session_id, text, reply_to, "
                    "client_id, extra, created_at")

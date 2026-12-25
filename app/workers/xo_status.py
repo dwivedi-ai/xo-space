@@ -9,7 +9,7 @@ from app.workers.worker import Worker
 
 
 def _run():
-    from services.xo_manifest import seed_agent_status
+    from app.agents.shared.xo_manifest import seed_agent_status
     return seed_agent_status()
 
 

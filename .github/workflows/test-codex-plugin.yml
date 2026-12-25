@@ -5,26 +5,26 @@ on:
     paths:
       - '.agents/plugins/**'
       - 'plugins/**'
-      - 'plugin/scripts/**'
+      - 'plugins/claude_code/scripts/**'
       - 'install.sh'
-      - 'utils/commands/**'
-      - 'utils/runtime_env.py'
+      - 'app/core/commands/**'
+      - 'app/core/environment.py'
       - 'scripts/check_plugin_sync.sh'
-      - 'tests/test_codex_plugin_*.py'
-      - 'tests/test_plugin_discovery.py'
+      - 'tests/plugins/**'
+      - 'tests/plugins/test_discovery.py'
       - '.github/workflows/test-codex-plugin.yml'
   push:
     branches: [main, development]
     paths:
       - '.agents/plugins/**'
       - 'plugins/**'
-      - 'plugin/scripts/**'
+      - 'plugins/claude_code/scripts/**'
       - 'install.sh'
-      - 'utils/commands/**'
-      - 'utils/runtime_env.py'
+      - 'app/core/commands/**'
+      - 'app/core/environment.py'
       - 'scripts/check_plugin_sync.sh'
-      - 'tests/test_codex_plugin_*.py'
-      - 'tests/test_plugin_discovery.py'
+      - 'tests/plugins/**'
+      - 'tests/plugins/test_discovery.py'
       - '.github/workflows/test-codex-plugin.yml'
 
 # Runs on plugin-path PRs into any branch, with the system Python (3.12 on
@@ -48,7 +48,7 @@ jobs:
       - name: Validate package and lifecycle
         run: |
           # One file per `bash -n`: given several, bash parses only the first.
-          bash -n plugins/quirq/scripts/space.sh
-          bash -n plugin/scripts/discover.sh
+          bash -n plugins/codex/scripts/space.sh
+          bash -n plugins/claude_code/scripts/discover.sh
           bash scripts/check_plugin_sync.sh
-          .venv/bin/python -m unittest tests.test_codex_plugin_package tests.test_codex_plugin_runtime tests.test_plugin_discovery
+          .venv/bin/python -m unittest tests.plugins.test_codex_package tests.plugins.test_codex_runtime tests.plugins.test_discovery

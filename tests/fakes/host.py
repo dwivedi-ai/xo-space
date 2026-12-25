@@ -1,6 +1,6 @@
 """A ``Host`` for runtime tests: the contract's callbacks with scripted answers.
 
-Its launcher is the real executor (``utils.commands.spawn_stream``), so a
+Its launcher is the real executor (``app.core.commands.spawn_stream``), so a
 runtime under test starts its fake CLI exactly as it will start the real one
 in the engine. Everything the runtime asks is recorded for the test to check.
 """
@@ -11,13 +11,8 @@ import inspect
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
-from services.cowork_agent.adapters.contract import (
-    PermissionDecision,
-    PermissionRequest,
-    Question,
-    ToolResult,
-)
-from utils.commands import StreamProcess, spawn_stream
+from app.agents.shared.contract import PermissionDecision, PermissionRequest, Question, ToolResult
+from app.core.commands import StreamProcess, spawn_stream
 
 
 class Launcher:

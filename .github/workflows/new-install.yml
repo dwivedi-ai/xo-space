@@ -55,10 +55,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {part: life, tests: "tests/test_new_install_command.py::LifeTests"}
-          - {part: update, tests: "tests/test_new_install_command.py::UpdateTests"}
-          - {part: service, tests: "tests/test_new_install_command.py::ServiceTests tests/test_new_install_command.py::PartTests"}
-          - {part: others, tests: "tests/test_new_install_download.py tests/test_supervised_hooks.py tests/test_agent_stand_in.py"}
+          - {part: life, tests: "tests/install/test_command.py::LifeTests"}
+          - {part: update, tests: "tests/install/test_command.py::UpdateTests"}
+          - {part: service, tests: "tests/install/test_command.py::ServiceTests tests/install/test_command.py::PartTests"}
+          - {part: others, tests: "tests/install/test_download.py tests/core/test_supervised.py tests/agents/shared/test_stand_in.py"}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
