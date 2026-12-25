@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from services.cowork_agent.local_state import quirq_state_dir
+from services.storage.paths import quirq_state_dir
 from services.cowork_agent.project_layout import (
     runtime_dir_for_project,
     workspace_runtime_dir,

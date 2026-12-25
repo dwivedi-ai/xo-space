@@ -25,7 +25,6 @@ background streaming to remote or local OTLP endpoints (Datadog, Jaeger, Langfus
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
@@ -286,12 +285,3 @@ def export_otlp_traces(
     except Exception as exc:
         logger.warning(f"Failed to export OTLP traces to {target_endpoint}: {exc}")
         return False
-
-
-async def async_export_otlp_traces(
-    spans: List[Dict[str, Any]],
-    endpoint: str = "",
-    headers: Optional[Dict[str, str]] = None,
-) -> bool:
-    """Non-blocking async wrapper to export OTLP traces without blocking main FastAPI event loop."""
-    return await asyncio.to_thread(export_otlp_traces, spans, endpoint, headers)

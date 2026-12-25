@@ -20,7 +20,7 @@ from routers.cowork_agent.storm import storm_routers
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm.engine import Writes
 from services.cowork_agent.storm.engine.ports import iso
-from services.cowork_agent.storm.worktrees import git as wgit
+from services import git_safe as wgit
 from services.cowork_agent.storm.worktrees import place, trees
 from services.cowork_agent.storm.worktrees import service
 from services.project_files import events as file_events

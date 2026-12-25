@@ -12,19 +12,16 @@ from pathlib import Path
 from typing import Any, Optional
 
 from services.cowork_agent.project_layout import workspace_xo_dir, xo_projects_root
-from services.cowork_agent.visualizer.atomic_write import ChangeGate
+from services.storage.atomic_write import ChangeGate
 from services.cowork_agent.visualizer.git_provenance import git_provenance, is_git_repo
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.reader import read_json
 from services.cowork_agent.visualizer.sinks.project_json import refresh_git
 from services.cowork_agent.visualizer.workspace_index import list_project_ids
 
 logger = logging.getLogger(__name__)
 
-#: The registry, and the file it replaces. Readers keep the fallback for one
-#: release (``scopes.WorkspaceVisualizerScope.read_projects``).
+#: The registry.
 FILENAME = "projects.json"
-LEGACY_FILENAME = "workspace.json"
-
 #: 1 was ``workspace.json``'s array-of-names shape.
 SCHEMA = 2
 
@@ -49,10 +46,6 @@ def _now_iso() -> str:
 
 def path() -> Path:
     return workspace_xo_dir() / FILENAME
-
-
-def legacy_path() -> Path:
-    return workspace_xo_dir() / LEGACY_FILENAME
 
 
 def git_refresh_seconds() -> float:

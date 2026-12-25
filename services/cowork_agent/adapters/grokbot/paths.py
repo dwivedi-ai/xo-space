@@ -40,9 +40,6 @@ ENV_SAND_GATEWAY_URL = "SAND_GATEWAY_URL"
 ENV_GROKBOT_DEFAULT_AGENT_ID = "GROKBOT_DEFAULT_AGENT_ID"
 
 _WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", "[::]"})
-_SUBAGENT_PREFIX = "sand-subagent-"
-
-
 class SandInvalidAgentIdError(ValueError):
     """Host ``assertValidSandAgentId`` — folder name is not a safe agent id."""
 
@@ -59,27 +56,6 @@ def _first_nonempty(*values: str | None) -> str | None:
 
 def _expand(raw: str) -> Path:
     return Path(os.path.expanduser(raw)).expanduser()
-
-
-def sand_root_candidates() -> list[Path]:
-    """Ordered candidate roots, env overrides first."""
-    out: list[Path] = []
-    data_root = (os.getenv(ENV_SAND_DATA_ROOT) or "").strip()
-    if data_root:
-        out.append(_expand(data_root))
-    user_data = (os.getenv(ENV_SAND_USER_DATA_DIR) or "").strip()
-    if user_data:
-        out.append(_expand(user_data) / SAND_DATA_DIRNAME)
-    out.extend((DEFAULT_SAND_ROOT, AGENT_DATA_ALIAS, Path.home() / SAND_DATA_DIRNAME))
-    seen: set[str] = set()
-    unique: list[Path] = []
-    for path in out:
-        key = str(path)
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(path)
-    return unique
 
 
 def resolve_sand_root() -> Path:
@@ -132,10 +108,6 @@ def is_valid_sand_agent_id(agent_id: str) -> bool:
 def assert_valid_sand_agent_id(agent_id: str) -> None:
     if not is_valid_sand_agent_id(agent_id):
         raise SandInvalidAgentIdError(f"Invalid Sand agent id: {agent_id}")
-
-
-def is_subagent_id(agent_id: str) -> bool:
-    return agent_id.startswith(_SUBAGENT_PREFIX)
 
 
 def transcript_path(agent_id: str, root: Path | None = None) -> Path:

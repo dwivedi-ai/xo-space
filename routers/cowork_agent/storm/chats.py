@@ -14,7 +14,7 @@ from routers.cowork_agent.bff.read_host import require_read_host
 from routers.cowork_agent.bff.ui_writer import require_ui_writer
 from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm import chats
-from services.cowork_agent.storm.chats import attachments, catchup, deletion, delivery, views, work
+from services.cowork_agent.storm.chats import attachments, catchup, deletion, delivery, views
 from services.cowork_agent.storm.jobs import tries
 from services.project_files.address import EDIT_MAX_BYTES
 from services.errors import ServiceError
@@ -95,10 +95,6 @@ class TryBody(ForbidExtra):
         return self
 
 
-def _types(types: Optional[str]) -> list[str] | None:
-    return [t.strip() for t in types.split(",") if t.strip()] if types else None
-
-
 def _service() -> chats.Chats:
     return chats.current()
 
@@ -125,23 +121,6 @@ async def try_once(body: TryBody) -> dict:
 async def get_chat(chat_id: str) -> dict:
     try:
         return await views.get_chat(_service(), chat_id)
-    except ServiceError as exc:
-        raise storm_error(exc)
-
-
-@router.get("/api/chat/chats/{chat_id}/work")
-async def get_work(chat_id: str) -> dict:
-    try:
-        return await work.snapshot(_service(), chat_id)
-    except ServiceError as exc:
-        raise storm_error(exc)
-
-
-@router.get("/api/chat/chats/{chat_id}/tasks/{task_id}/reports")
-async def get_task_reports(chat_id: str, task_id: str, before: Optional[int] = Query(None, ge=1),
-                           limit: int = Query(50, ge=1, le=work.REPORTS_MAX)) -> dict:
-    try:
-        return await work.reports(_service(), chat_id, task_id, limit=limit, before=before)
     except ServiceError as exc:
         raise storm_error(exc)
 
@@ -270,24 +249,3 @@ async def mark_seen(chat_id: str, body: Optional[Seen] = None) -> dict:
         return {"seen": await catchup.set_seen(_service(), chat_id, seen_seq=body.seen_seq if body else None)}
     except ServiceError as exc:
         raise storm_error(exc)
-
-
-@router.get("/api/chat/chats/{chat_id}/thread-events")
-async def chat_thread_events(chat_id: str, thread: Optional[str] = None, after_seq: int = Query(0, ge=0),
-                             since: Optional[str] = Query(None, max_length=40),
-                             limit: int = Query(200, ge=1, le=catchup.MAX_LIMIT),
-                             types: Optional[str] = Query(None, max_length=500)) -> dict:
-    try:
-        found = await catchup.thread_events(_service(), chat_id, thread=thread, after_seq=after_seq, since=since,
-                                            limit=limit, types=_types(types))
-    except ServiceError as exc:
-        raise storm_error(exc)
-    return {"events": found, **_cursors(found, limit, None)}
-
-
-@router.get("/api/chat/chats/{chat_id}/threads/{ts}/events")
-async def thread_events(chat_id: str, ts: str, after_seq: int = Query(0, ge=0),
-                        since: Optional[str] = Query(None, max_length=40),
-                        limit: int = Query(200, ge=1, le=catchup.MAX_LIMIT),
-                        types: Optional[str] = Query(None, max_length=500)) -> dict:
-    return await chat_thread_events(chat_id, thread=ts, after_seq=after_seq, since=since, limit=limit, types=types)

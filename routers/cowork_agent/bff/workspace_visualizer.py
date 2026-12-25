@@ -18,19 +18,13 @@ from fastapi import APIRouter, Query
 from routers.cowork_agent.bff._visualizer_models import (
     ActivityResponse,
     OpenSession,
-    SessionCostSummary,
-    SessionListResponse,
     TimelineEvent,
     TimelineResponse,
-    UsageAnalyticsResponse,
-    UsageSummaryCardResponse,
     Workitem,
     _ForbidExtra,
 )
-from routers.cowork_agent.bff import _usage_views
 from routers.cowork_agent.bff._visualizer_presenter import (
     bad_query as _bad_query,
-    check_dates as _check_dates,
     parse_types_param as _parse_types_param,
 )
 # The workspace rollup borrows five names from the project-tier router rather
@@ -46,112 +40,10 @@ from services.cowork_agent import scopes
 from services.cowork_agent.visualizer.workitems_store import (
     VALID_STATUSES as _WORKITEM_STATUSES,
 )
-from services.cowork_agent.visualizer.workspace.sessionslist import usage_rows
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-
-
-
-def _usage_scope() -> _usage_views.Scope:
-    """Every project's sessions (from the usage service; see ``_usage_views``)."""
-    return _usage_views.Scope(None, usage_rows())
-
-
-# ── /api/xo-projects/usage — UsageStats-shaped aggregate ─────────────────────
-#
-# The canonical ``/api/usage`` response shape, over every xo-project's sessions,
-# so the xo-coworker dashboard's ``useUsage`` hook can show the workspace picture.
-
-@router.get("/api/xo-projects/usage")
-def workspace_usage_dashboard(
-    days: int = Query(30, ge=1, le=365),
-) -> dict:
-    """Workspace-aggregated ``UsageStats`` (UI-facing shape)."""
-    return _usage_views.dashboard(_usage_scope(), days)
-
-
-# ── /api/xo-projects/usage/summary/card ──────────────────────────────────────
-
-
-@router.get(
-    "/api/xo-projects/usage/summary/card",
-    response_model=UsageSummaryCardResponse,
-)
-def workspace_usage_summary_card(
-    days: int = Query(5, ge=1, le=365),
-) -> UsageSummaryCardResponse:
-    """Workspace-wide usage card (all projects combined)."""
-    return _usage_views.summary_card(_usage_scope(), days)
-
-
-# ── /api/xo-projects/usage/analytics ─────────────────────────────────────────
-
-
-@router.get(
-    "/api/xo-projects/usage/analytics",
-    response_model=UsageAnalyticsResponse,
-)
-def workspace_usage_analytics(
-    days: Optional[int] = Query(None, ge=1, le=365),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-) -> UsageAnalyticsResponse:
-    """Workspace-wide analytics dashboard. Mirrors ``/api/usage/analytics``."""
-    _check_dates(start, end)
-    return _usage_views.analytics(_usage_scope(), days, start, end)
-
-
-# ── /api/xo-projects/usage/sessions ──────────────────────────────────────────
-
-
-@router.get(
-    "/api/xo-projects/usage/sessions",
-    response_model=SessionListResponse,
-)
-def workspace_usage_sessions() -> SessionListResponse:
-    """Workspace-wide session list: one row per session across all projects, each
-    tagged with ``projectId``."""
-    return _usage_views.sessions(_usage_scope(), with_project=True)
-
-
-# ── /api/xo-projects/usage/summary ───────────────────────────────────────────
-
-
-@router.get(
-    "/api/xo-projects/usage/summary",
-    response_model=SessionCostSummary,
-)
-def workspace_usage_summary(
-    days: Optional[int] = Query(None, ge=1, le=365),
-    start: Optional[str] = Query(None),
-    end: Optional[str] = Query(None),
-) -> SessionCostSummary:
-    """Workspace-wide aggregate ``SessionCostSummary``. ``sessionId`` is the sentinel
-    ``"all-projects"``; ``sessions[]`` lists every session across every project."""
-    _check_dates(start, end)
-    return _usage_views.summary(_usage_scope(), days, start, end)
-
-
-# ── /api/xo-projects/usage/sessions/{session_id} ─────────────────────────────
-
-
-@router.get(
-    "/api/xo-projects/usage/sessions/{session_id}",
-    response_model=SessionCostSummary,
-)
-def workspace_usage_one_session(session_id: str) -> SessionCostSummary:
-    """Single-session detail across the whole workspace, by composite key or the
-    runtime's own session id."""
-    rows = usage_rows()
-    row = rows.get(session_id) or next((r for r in rows.values() if r.get("nativeSessionId") == session_id), None)
-    native = (row.get("nativeSessionId") or session_id) if row else session_id
-    return _usage_views.one_session(_usage_views.Scope(None, rows), native)
 
 
 # ── /api/xo-projects/activity ────────────────────────────────────────────────

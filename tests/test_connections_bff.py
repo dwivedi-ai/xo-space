@@ -38,7 +38,6 @@ EXPECTED_PATHS = {
     "/api/connections/{toolkit}",
     "/api/connections/{toolkit}/poll",
     "/api/connections/{toolkit}/account",
-    "/api/connections/{toolkit}/events",
 }
 
 
@@ -53,7 +52,7 @@ def _err(code: str, status: int = 400) -> service.ConnectionsError:
 
 
 class ConnectionsRoutesTests(unittest.TestCase):
-    def test_router_exposes_exactly_five_paths_right_after_the_inbox(self) -> None:
+    def test_router_exposes_exactly_four_paths_right_after_the_inbox(self) -> None:
         app = FastAPI()
         app.include_router(routes.router)
         self.assertEqual(set(app.openapi()["paths"]), EXPECTED_PATHS)
@@ -85,7 +84,6 @@ class ConnectionsRoutesTests(unittest.TestCase):
                         c.delete(f"/api/connections/{tk}"),
                         c.post(f"/api/connections/{tk}/poll"),
                         c.post(f"/api/connections/{tk}/account"),
-                        c.get(f"/api/connections/{tk}/events"),
                     ]
                     for r in responses:
                         self.assertEqual(r.status_code, 404)
@@ -177,21 +175,6 @@ class ConnectionsRoutesTests(unittest.TestCase):
             r = client().post("/api/connections/figma_x/account")
         self.assertEqual((r.status_code, r.json()["detail"]["code"]), (404, "unknown_toolkit"))
         self.assertEqual(client().get("/api/connections/gmail/account").status_code, 405, "POST only")
-
-    def test_events_limit_is_bounded_by_the_query_and_defaults_to_50(self) -> None:
-        with patch.object(service, "events", return_value=[EVENT]) as ev:
-            c = client()
-            r = c.get("/api/connections/gmail/events")
-            self.assertEqual((r.status_code, r.json()), (200, {"toolkit": "gmail", "events": [EVENT]}))
-            ev.assert_called_with("gmail", limit=50)
-            self.assertEqual(c.get("/api/connections/gmail/events?limit=500").status_code, 200)
-            ev.assert_called_with("gmail", limit=500)
-            self.assertEqual(c.get("/api/connections/gmail/events?limit=1").status_code, 200)
-            ev.assert_called_with("gmail", limit=1)
-            self.assertEqual(c.get("/api/connections/gmail/events?limit=0").status_code, 422)
-            self.assertEqual(c.get("/api/connections/gmail/events?limit=501").status_code, 422)
-            self.assertEqual(c.get("/api/connections/gmail/events?limit=abc").status_code, 422)
-            self.assertEqual(ev.call_count, 3)
 
     def test_router_is_thin_and_names_no_agent(self) -> None:
         src = (ROOT / "routers" / "cowork_agent" / "bff" / "connections.py").read_text(encoding="utf-8")

@@ -4,13 +4,9 @@ from __future__ import annotations
 
 import contextvars
 from contextlib import contextmanager
-from typing import Iterable, Iterator
+from typing import Iterator
 
-from services.cowork_agent.project_layout import (
-    list_projects,
-    list_unscaffolded_dirs,
-    xo_projects_root,
-)
+from services.cowork_agent.project_layout import list_projects, list_unscaffolded_dirs
 
 # The memo lives in a ContextVar rather than a threading.local because the
 # watcher runs its tick through ``asyncio.to_thread``, which copies the calling
@@ -74,23 +70,3 @@ def list_project_ids() -> list[str]:
     # Hand out a fresh list: callers own it (``workspace_json`` puts it
     # straight into a payload) and must not be able to poison the memo.
     return sorted(_scanned())
-
-
-def iter_project_xo_dirs() -> Iterable[tuple[str, "Path"]]:
-    """Yield ``(project_id, <project>/.xo/)`` for every project.
-
-    The watcher's per-project sink loop uses this. Imported lazily to
-    keep ``Path`` out of the public type surface where it isn't
-    needed.
-    """
-    from pathlib import Path
-    from services.cowork_agent.project_layout import xo_dir
-
-    for pid in list_project_ids():
-        yield pid, xo_dir(pid)
-
-
-def workspace_root() -> "Path":
-    """Re-exported for sinks that need the root without importing
-    ``project_layout`` directly."""
-    return xo_projects_root()

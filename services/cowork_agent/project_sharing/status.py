@@ -178,10 +178,6 @@ def record_repo_error(repo: str, project, err: str, pending_github: bool = False
 
 # ── readers ──────────────────────────────────────────────────────────────────
 
-def member_repos() -> set[str]:
-    return {repo for repo, r in _state["repos"].items() if r.get("shared")}
-
-
 def snapshot() -> dict:
     snap = copy.deepcopy({k: v for k, v in _state.items() if k != "recent"})
     snap["recent"] = list(_state["recent"])

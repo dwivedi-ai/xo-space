@@ -369,8 +369,6 @@ class RouteTests(unittest.TestCase):
                                 headers={"X-XO-UI-Writer": self.key})
         self.assertEqual(undo.status_code, 200, undo.text)
         self.assertEqual((self.project / "a.md").read_text(), "one\n")
-        listed = self.client.get("/api/xo-projects/demo/edits").json()
-        self.assertEqual([i["kind"] for i in listed["items"]], ["undo", "save"])
 
     def test_saves_need_the_ui_writer_key(self) -> None:
         for key in (None, "", "0" * 64):

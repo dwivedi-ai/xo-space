@@ -68,7 +68,6 @@ SEEN_CAP = 500
 ERROR_MAX = 300
 CONFIG_FIELDS = ("enabled", "interval_s", "collectors")
 STATE_FIELDS = ("last_poll_at", "last_ok_at", "last_error", "cursors", "events_total")
-ACCOUNT_FIELDS = ("label", "connected_account_id", "checked_at")
 _ROTATE_BYTES = 2 * 1024 * 1024      # tests patch this; never write 2 MB to exercise it
 _MAX_ROTATIONS_KEEP = 3
 _ROTATION_RE = re.compile(r"events\.\d{8}T\d{6}Z\.jsonl")

@@ -1,6 +1,6 @@
 """The Space foundation under ``services/inbox`` and ``services/connections``:
-the file primitives in ``services/storage`` (and the aliases at their former
-paths), ``services/timestamps``, ``services/errors`` with its BFF glue in
+the file primitives in ``services/storage``, ``services/timestamps``,
+``services/errors`` with its BFF glue in
 ``routers/cowork_agent/bff/errors.py``, and the new-events listener registry
 that replaced the connections -> inbox import."""
 
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,7 +23,7 @@ from services.connections import service as connections_service
 from services.connections import store as connections_store
 from services.inbox import service as inbox_service
 from services.inbox import store as inbox_store
-from services.storage import atomic_write, flock, paths, reader
+from services.storage import paths
 from utils import runtime_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,19 +33,8 @@ def read(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-class StorageMoveTests(unittest.TestCase):
-    OLD_TO_NEW = {
-        "services.cowork_agent.visualizer.flock": flock,
-        "services.cowork_agent.visualizer.atomic_write": atomic_write,
-        "services.cowork_agent.visualizer.reader": reader,
-        "services.cowork_agent.local_state": paths,
-    }
-
-    def test_former_paths_are_the_storage_modules_not_copies(self) -> None:
-        for old, new in self.OLD_TO_NEW.items():
-            with self.subTest(old=old):
-                self.assertIs(importlib.import_module(old), new)
-                self.assertIs(sys.modules[old], new)
+class StoragePathsTests(unittest.TestCase):
+    def test_the_state_root_is_the_one_the_scheduler_uses(self) -> None:
         self.assertIs(paths.quirq_state_dir, runtime_env.quirq_state_dir)
 
 

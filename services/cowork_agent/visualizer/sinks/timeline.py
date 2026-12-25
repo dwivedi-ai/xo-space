@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Iterable, Optional
 
-from services.cowork_agent.visualizer.atomic_write import append_jsonl
+from services.storage.atomic_write import append_jsonl
 from services.cowork_agent.visualizer.ingest.events import (
     WORKITEM_ACTIONS,
     Event,

@@ -139,7 +139,7 @@ class OffsetStore:
         if not self._dirty:
             return
         # Import here to avoid a circular import in tests.
-        from services.cowork_agent.visualizer.atomic_write import write_json_atomic
+        from services.storage.atomic_write import write_json_atomic
         write_json_atomic(
             self.store_path,
             # ``schema`` replaced ``version``; the reader only needs ``offsets``.

@@ -7,7 +7,7 @@ redirects every on-disk store into a temp dir.
 Three traps this file works around, all easy to reintroduce:
 
 - `service._write_store` and `action_prefs.bulk_set` take a lock via
-  `visualizer.flock.locked`, which places its sentinel under
+  `services.storage.flock.locked`, which places its sentinel under
   `quirq_state_dir()/.locks/`: the developer's real `~/.quirq` unless
   `QUIRQ_STATE_ROOT` points elsewhere. It is patched below.
 - `identity._TOKEN_TTL_SECONDS` and `session_identity._SESSION_TTL` are evaluated
@@ -488,28 +488,6 @@ class MultiAccountTests(_ComposioBase):
         # toolkit_meta("notion").slug is uppercase; lowercasing for Composio now
         # happens on xo-swarm-api's side of this call, not here.
         self.assertEqual(captured["toolkit_slugs"], ["NOTION"])
-
-    def test_set_alias_normalizes_before_calling_the_swarm(self) -> None:
-        # Clearing sends None, not "": turning that into the empty string
-        # Composio's update() actually needs to clear an alias is now
-        # xo-swarm-api's job (routes/composio_connections.py), not this
-        # module's.
-        seen: list[tuple[str, object]] = []
-        with patch.object(
-            swarm_client, "set_alias",
-            side_effect=lambda cid, alias: seen.append((cid, alias)),
-        ):
-            self.assertIsNone(service.set_alias("ca_1", "  "))
-            self.assertEqual(service.set_alias("ca_1", "  work  "), "work")
-        self.assertEqual(seen, [("ca_1", None), ("ca_1", "work")])
-
-    def test_failed_alias_write_raises_rather_than_reporting_success(self) -> None:
-        with patch.object(
-            swarm_client, "set_alias",
-            side_effect=swarm_client.SwarmComposioError("composio is down"),
-        ):
-            with self.assertRaises(RuntimeError):
-                service.set_alias("ca_1", "work")
 
     # ---- connecting a second account ----
 
@@ -1142,14 +1120,11 @@ class RouterTests(unittest.IsolatedAsyncioTestCase, _ComposioBase):
                 await router_mod.put_toolkit_prefs("gmail", body, user_id=ACCOUNT)
         self.assertEqual(raised.exception.status_code, 404)
 
-    async def test_prefs_round_trip_through_the_router(self) -> None:
+    async def test_prefs_are_saved_through_the_router(self) -> None:
         body = router_mod.PrefsBody(actions={"GMAIL_SEND_EMAIL": False})
         with patch.object(service, "sync_session"):
             await router_mod.put_toolkit_prefs("gmail", body, user_id=ACCOUNT)
-            response = await router_mod.get_toolkit_prefs("gmail", user_id=ACCOUNT)
-        self.assertEqual(
-            json.loads(response.body)["actions"], {"GMAIL_SEND_EMAIL": False}
-        )
+        self.assertEqual(action_prefs.load_prefs()["gmail"], {"GMAIL_SEND_EMAIL": False})
 
     async def test_toolkits_report_the_account_count_and_multi_account_state(self) -> None:
         rows = [
@@ -1219,61 +1194,6 @@ class RouterTests(unittest.IsolatedAsyncioTestCase, _ComposioBase):
             with self.assertRaises(HTTPException) as raised:
                 await router_mod.connect("gmail", body, user_id=ACCOUNT)
         self.assertEqual(raised.exception.status_code, 409)
-
-    async def test_alias_on_an_account_you_do_not_own_is_a_404(self) -> None:
-        body = router_mod.AliasBody(alias="work")
-        with patch.object(service, "list_connections", return_value=[]):
-            with self.assertRaises(HTTPException) as raised:
-                await router_mod.put_account_alias(
-                    "gmail", "ca_someone_else", body, user_id=ACCOUNT,
-                )
-        self.assertEqual(raised.exception.status_code, 404)
-
-    async def test_alias_collision_through_the_router_is_a_409(self) -> None:
-        rows = [
-            {"toolkit": "GMAIL", "connected_account_id": "ca_1", "alias": None,
-             "status": "ACTIVE"},
-            {"toolkit": "GMAIL", "connected_account_id": "ca_2", "alias": "work",
-             "status": "ACTIVE"},
-        ]
-        body = router_mod.AliasBody(alias="work")
-        with patch.object(service, "list_connections", return_value=rows):
-            with self.assertRaises(HTTPException) as raised:
-                await router_mod.put_account_alias(
-                    "gmail", "ca_1", body, user_id=ACCOUNT,
-                )
-        self.assertEqual(raised.exception.status_code, 409)
-        self.assertIn("ca_2", raised.exception.detail)
-
-    async def test_alias_write_failure_is_a_502(self) -> None:
-        rows = [{"toolkit": "GMAIL", "connected_account_id": "ca_1",
-                 "alias": None, "status": "ACTIVE"}]
-        body = router_mod.AliasBody(alias="work")
-        with patch.object(service, "list_connections", return_value=rows), \
-                patch.object(
-                    service, "set_alias", side_effect=RuntimeError("composio said no")
-                ):
-            with self.assertRaises(HTTPException) as raised:
-                await router_mod.put_account_alias(
-                    "gmail", "ca_1", body, user_id=ACCOUNT,
-                )
-        self.assertEqual(raised.exception.status_code, 502)
-
-    async def test_clearing_an_alias_re_syncs_the_session(self) -> None:
-        # The alias is resolved inside the session, so a rename the session has
-        # not seen would leave the agent naming an account that does not exist.
-        rows = [{"toolkit": "GMAIL", "connected_account_id": "ca_1",
-                 "alias": "work", "status": "ACTIVE"}]
-        body = router_mod.AliasBody(alias=None)
-        with patch.object(service, "list_connections", return_value=rows), \
-                patch.object(service, "set_alias", return_value=None) as set_alias, \
-                patch.object(service, "sync_session") as sync:
-            response = await router_mod.put_account_alias(
-                "gmail", "ca_1", body, user_id=ACCOUNT,
-            )
-        set_alias.assert_called_once_with("ca_1", None)
-        sync.assert_called_once_with(ACCOUNT)
-        self.assertIsNone(json.loads(response.body)["alias"])
 
     async def test_callback_reports_provider_failure_as_400(self) -> None:
         response = await router_mod.composio_callback(
@@ -1642,13 +1562,6 @@ class SpaceScopeTests(_ComposioBase):
 
 
 class SpaceScopeRouteTests(unittest.IsolatedAsyncioTestCase, _ComposioBase):
-    async def test_scope_route_reports_this_workspace_s_choice(self) -> None:
-        _enable("gmail", "ca_1")
-        response = await router_mod.get_toolkit_scope("gmail", user_id=ACCOUNT)
-        body = json.loads(response.body)
-        self.assertTrue(body["workspace_enabled"])
-        self.assertEqual(body["pinned_account_ids"], ["ca_1"])
-
     async def test_pinning_an_account_the_user_does_not_hold_is_a_422(self) -> None:
         # Caught here rather than at session creation, where one bad id fails every
         # toolkit at once.

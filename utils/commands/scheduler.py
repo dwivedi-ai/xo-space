@@ -55,7 +55,7 @@ This is the scheduling half of the command utility (the executor is the
 package ``__init__``). ``utils/`` sits below ``services/`` and must not import
 it; the two environment facts it shares with the services layer — the Quirq
 state root and the watcher's tick interval — come from ``utils/runtime_env.py``,
-which is also what ``local_state`` and the watcher use. One definition each.
+which is also what ``services/storage/paths.py`` and the watcher use. One definition each.
 """
 
 from __future__ import annotations
@@ -557,14 +557,6 @@ def set_agent_runner(runner: AgentRunner) -> None:
     global _agent_runner
     with _lock:
         _agent_runner = runner
-
-
-def clear_agent_runner(runner: AgentRunner) -> None:
-    """Storm's shutdown: agent jobs wait again (a runner registered since stays)."""
-    global _agent_runner
-    with _lock:
-        if _agent_runner is runner:
-            _agent_runner = None
 
 
 def _commands_running() -> int:

@@ -52,7 +52,7 @@ in git's config, which is one of the files checked here, so an agent that
 wrote one would have XO run it; and both trust the index, where
 ``update-index --assume-unchanged`` or ``--skip-worktree`` hides an edit.
 ``ls-tree`` and ``cat-file`` only read objects, and every XO git call has
-lazy fetching off and no transport allowed (``worktrees/git.py``), so a
+lazy fetching off and no transport allowed (``services/git_safe.py``), so a
 partial-clone config can't make them run a transport command either.
 """
 
@@ -72,7 +72,7 @@ from typing import Iterator, Mapping, Sequence
 
 from services.cowork_agent.storm.redact import redact
 from services.cowork_agent.storm.review.paths import glob_match
-from services.cowork_agent.storm.worktrees.git import git, git_bytes
+from services.git_safe import git, git_bytes
 from services.errors import ServiceError
 from services.xo_structure import ATTACHMENTS_DIRNAME, TODOS, WORKITEMS, WORKTREES_DIRNAME, XO_DIRNAME
 

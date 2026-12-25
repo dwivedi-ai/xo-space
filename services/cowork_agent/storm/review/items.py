@@ -19,8 +19,6 @@ from services.cowork_agent.storm.review.rules import (
 from services.cowork_agent.storm.review.tiers import Assessment, Part, Reason, Tier
 from services.timestamps import iso, parse_ts
 
-KINDS = ("permission", "question", "approval", "action", "create_project", "create_job", "usage", "integrity",
-         "suggestion")
 #: The decisions each kind takes (ch 15 §5.1; ch 17 §2.5). A suggestion
 #: (ch 15 §9) is approved (pause it) or denied (dismissed); an integrity
 #: report is marked seen with ``done``.

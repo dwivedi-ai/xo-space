@@ -165,7 +165,6 @@ class CodexSession:
         self._session_allowed: set[str] = set()
         self._notes: list[str] = []             # system notes waiting for the root's next input
         self._after: dict[Any, Callable[[], Awaitable[None]]] = {}   # what follows a request's answer
-        self._collaboration: str | None = "plan" if spec.permissions.mode == "plan" else None
         self._plan_active = False
         self._plan_task: asyncio.Task | None = None
         self._plan_starting: asyncio.Future | None = None   # an approved plan's turn, being started

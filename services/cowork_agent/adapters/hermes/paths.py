@@ -21,8 +21,6 @@ _HERMES = get_agent("hermes")
 
 HERMES_DIR = _HERMES.home_dir
 HERMES_PROFILES_DIR = _HERMES.agents_dir
-HERMES_CONFIG_FILE = _HERMES.config_file
-
 # ── API config ───────────────────────────────────────────────────────────────
 
 HERMES_API_URL = _HERMES.api_url

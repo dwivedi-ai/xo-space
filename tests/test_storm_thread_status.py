@@ -175,41 +175,6 @@ class ThreadStatusTests(CommsTestCase):
             "type = 'thread' AND thread_ts = ? ORDER BY seq DESC LIMIT 1", (self.root["id"],))
             == [("failed", "stopped")])
 
-    async def test_panel_snapshot_contains_current_work_and_cannot_cross_chat_boundaries(self):
-        goal = await self.call(self.pc_token, "set_goal", message_id=self.root["id"], title="Login goal",
-                               ends_at="2099-01-01T00:00:00Z")
-        await self.call(self.token_, "wake_me", at="2099-01-01T00:00:00Z", note="Check the build.")
-        await self.call(self.token_, "lease", resource="browser-seat")
-        response = await self.http.get(f"/api/chat/chats/{self.chat['id']}/work")
-        self.assertEqual(response.status_code, 200, response.text)
-        data = response.json()
-        self.assertEqual([g["id"] for g in data["goals"]], [goal["goal_id"]])
-        self.assertEqual([t["thread_ts"] for t in data["tasks"]], [self.root["id"]])
-        self.assertNotIn("instructions", data["tasks"][0])
-        self.assertNotIn("request_key", data["tasks"][0])
-        self.assertEqual(data["timers"][0]["note"], "Check the build.")
-        self.assertEqual(data["leases"][0]["resource"], "browser-seat")
-        other = await self.project("other")
-        empty = (await self.http.get(f"/api/chat/chats/{other['id']}/work")).json()
-        self.assertTrue(all(empty[key] == [] for key in ("goals", "tasks", "timers", "leases")))
-
-    async def test_a_tasks_reports_are_listed_newest_first_and_paged(self):
-        for text in ("Found the bad URL.", "Fixed it locally.", "Pushed the fix."):
-            await self.call(self.token_, "report", text=text)
-        data = (await self.http.get(f"/api/chat/chats/{self.chat['id']}/work")).json()
-        task = data["tasks"][0]
-        self.assertEqual((task["report_count"], task["last_report"]), (3, "Pushed the fix."))
-        url = f"/api/chat/chats/{self.chat['id']}/tasks/{task['id']}/reports"
-        page = (await self.http.get(url, params={"limit": 2})).json()
-        self.assertEqual(([r["text"] for r in page["reports"]], page["total"]),
-                         (["Pushed the fix.", "Fixed it locally."], 3))
-        rest = (await self.http.get(url, params={"limit": 2, "before": page["next_before"]})).json()
-        self.assertEqual(([r["text"] for r in rest["reports"]], rest["next_before"]), (["Found the bad URL."], None))
-        other = await self.project("other")
-        missing = await self.http.get(f"/api/chat/chats/{other['id']}/tasks/{task['id']}/reports")
-        self.assertEqual((missing.status_code, missing.json()["detail"]["code"]), (404, "task_not_found"))
-
-
 class ReopenFrameTests(CommsTestCase):
     """A message to a resolved thread reopens it and queues its input in one transaction, never showing it stalled."""
 
@@ -272,4 +237,3 @@ class ReopenFrameTests(CommsTestCase):
         done = await self.call(self.pc_token, "message_thread", thread_id=self.root["id"], note="One more thing.")
         self.assertTrue(done["reopened"])
         self.assert_never_stalled(await self.settled())
-

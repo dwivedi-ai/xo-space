@@ -25,36 +25,7 @@ class _ForbidExtra(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-# ── /usage/analytics ──────────────────────────────────────────────────────────
-
-
-class AnalyticsStats(_ForbidExtra):
-    totalCost: float
-    totalTokens: int
-    totalMessages: int
-    avgLatencyMs: int
-
-
-class CostAndTokensEntry(_ForbidExtra):
-    date: str
-    tokens: int
-    cost: float
-
-
-class MessagesEntry(_ForbidExtra):
-    date: str
-    total: int
-    user: int
-    assistant: int
-    toolCalls: int
-
-
-class PerformanceEntry(_ForbidExtra):
-    date: str
-    avgMs: int
-    p95Ms: int
-    minMs: int
-    maxMs: int
+# ── /usage/summary (a SessionCostSummary) ─────────────────────────────────────
 
 
 class ToolUsageEntry(_ForbidExtra):
@@ -66,44 +37,6 @@ class ToolUsage(_ForbidExtra):
     totalCalls: int
     uniqueTools: int
     tools: list[ToolUsageEntry]
-
-
-class ModelUsageEntry(_ForbidExtra):
-    model: str
-    provider: str
-    calls: int
-    tokens: int
-    cost: float
-
-
-class UsageAnalyticsResponse(_ForbidExtra):
-    stats: AnalyticsStats
-    costAndTokens: list[CostAndTokensEntry]
-    messages: list[MessagesEntry]
-    performance: list[PerformanceEntry]
-    toolUsage: ToolUsage
-    modelUsage: list[ModelUsageEntry]
-
-
-# ── /usage/summary/card ───────────────────────────────────────────────────────
-
-
-class DailyCostEntry(_ForbidExtra):
-    date: str
-    cost: float
-    tokens: int
-    messages: int
-
-
-class UsageSummaryCardResponse(_ForbidExtra):
-    days: int
-    totalCost: float
-    totalMessages: int
-    totalTokens: int
-    dailyCost: list[DailyCostEntry]
-
-
-# ── /usage/summary (the full SessionCostSummary) ──────────────────────────────
 
 
 class TokenTotals(_ForbidExtra):
@@ -193,33 +126,9 @@ class SessionCostSummary(_ForbidExtra):
     toolUsage: ToolUsage = ToolUsage(totalCalls=0, uniqueTools=0, tools=[])
     modelUsage: list[ModelUsageWithTotals] = []
 
-    # Only populated on the workspace/aggregate ``/usage/summary`` —
-    # absent on a single-session ``/usage/sessions/{id}`` response.
+    # Only on the summary itself, not on the sessions inside it.
     sessionCount: Optional[int] = None
     sessions: Optional[list["SessionCostSummary"]] = None
-
-
-# ── /usage/sessions ───────────────────────────────────────────────────────────
-
-
-class SessionListItem(_ForbidExtra):
-    sessionId: str
-    sessionFile: str
-    messageCount: int
-    totalTokens: int
-    totalCost: float
-    firstActivity: Optional[int] = None
-    lastActivity: Optional[int] = None
-    # Workspace scope adds projectId; project scope omits.
-    projectId: Optional[str] = None
-
-
-class SessionListResponse(_ForbidExtra):
-    # Present on project scope (filterable by ``agent_id``); omitted on
-    # workspace scope where multiple agents may appear in one list.
-    agentId: Optional[str] = None
-    count: int
-    sessions: list[SessionListItem]
 
 
 # ── /todos ────────────────────────────────────────────────────────────────────
@@ -257,50 +166,6 @@ class TodosResponse(_ForbidExtra):
 
 
 # Request bodies for the agent-facing todos CRUD endpoints.
-
-
-class CreateTodoRequest(_ForbidExtra):
-    """POST /api/xo-projects/{id}/todos — create a new todo.
-
-    ``runtime`` is required so the watcher's read path can keep them
-    discriminable from Claude-derived rows. ``session_id`` defaults
-    to the ``"_project"`` pseudo-session so callers that don't have
-    a session concept don't have to invent one. Both fields are
-    sanitised (alnum + a small set of separators) before any FS
-    touch.
-    """
-
-    runtime: str
-    content: str
-    description: Optional[str] = None
-    active_form: Optional[str] = None
-    session_id: Optional[str] = None
-    # Deliberately a plain string, NOT ``TodoStatus``: the store validates it
-    # and the routes map that to the documented ``400 invalid_status``.
-    status: Optional[str] = None  # defaults to "pending" server-side
-
-
-class UpdateTodoRequest(_ForbidExtra):
-    """PATCH /api/xo-projects/{id}/todos/{todo_id}.
-
-    All fields optional — only those provided are touched. ``status``
-    is the common case; ``content`` / ``description`` / ``active_form``
-    let runtimes refine the todo after creation.
-    """
-
-    status: Optional[str] = None
-    content: Optional[str] = None
-    description: Optional[str] = None
-    active_form: Optional[str] = None
-
-
-class DeleteTodoResponse(_ForbidExtra):
-    """DELETE /api/xo-projects/{id}/todos/{todo_id} — idempotent
-    (returns ``deleted: false`` when the todo wasn't present)."""
-
-    project_id: str
-    todo_id: str
-    deleted: bool
 
 
 # ── /peers ────────────────────────────────────────────────────────────────────
