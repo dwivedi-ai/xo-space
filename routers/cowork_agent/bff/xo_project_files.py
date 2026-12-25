@@ -1,10 +1,10 @@
-"""Project file routes (save, changes, edits, undo, versions, file ops); every write needs the UI writer key."""
+"""Project file routes (save, changes, edits, undo, versions, file ops); every write must come from Space's own page or carry the UI writer key."""
 
 from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import Field
 
 from routers.cowork_agent.bff.errors import ForbidExtra, refused_response
@@ -22,12 +22,12 @@ from services.timestamps import parse_ts
 router = APIRouter(dependencies=[Depends(require_read_host)])
 
 
-_SAVING_IS_THE_UI_S = ("Saving project files is only for the XO UI (its proxy adds X-XO-UI-Writer). Agents edit "
+_SAVING_IS_THE_UI_S = ("Saving project files is only for Space's own page, open as localhost or over https. Agents edit "
                        "files with their own tools.")
 
 
-def _require_writer(presented: Optional[str]) -> None:
-    check_ui_writer(presented, _SAVING_IS_THE_UI_S)
+def _require_writer(request: Request, presented: Optional[str]) -> None:
+    check_ui_writer(request, presented, _SAVING_IS_THE_UI_S)
 
 
 def _saved(result: Saved) -> dict[str, Any]:
@@ -54,11 +54,11 @@ class SaveRequest(ForbidExtra):
 
 
 @router.put("/api/xo-projects/{project_id}/file")
-def save_project_file(project_id: str, body: SaveRequest,
+def save_project_file(project_id: str, body: SaveRequest, request: Request,
                       x_xo_ui_writer: Optional[str] = Header(default=None),
                       x_xo_restore_of: Optional[str] = Header(default=None, max_length=80)) -> Any:
     """Save one file if it is still at ``base_version``; ``X-XO-Restore-Of`` records it as a restore of that version."""
-    _require_writer(x_xo_ui_writer)
+    _require_writer(request, x_xo_ui_writer)
     touch(project_id)
     try:
         return _saved(save(project_id, body.relative_path, body.content, body.base_version,
@@ -106,10 +106,10 @@ def project_edits(project_id: str, relative_path: Optional[str] = None, worktree
 
 
 @router.post("/api/xo-projects/{project_id}/edits/{edit_id}/undo")
-def undo_project_edit(project_id: str, edit_id: str,
+def undo_project_edit(project_id: str, edit_id: str, request: Request,
                       x_xo_ui_writer: Optional[str] = Header(default=None)) -> Any:
     """Undo one edit (put back its version, move a rename back, or restore a delete from the trash)."""
-    _require_writer(x_xo_ui_writer)
+    _require_writer(request, x_xo_ui_writer)
     touch(project_id)
     try:
         return _saved(undo(project_id, edit_id))
@@ -158,10 +158,10 @@ class MkdirRequest(ForbidExtra):
 
 
 @router.post("/api/xo-projects/{project_id}/files/rename")
-def rename_project_file(project_id: str, body: RenameRequest,
+def rename_project_file(project_id: str, body: RenameRequest, request: Request,
                         x_xo_ui_writer: Optional[str] = Header(default=None)) -> Any:
     """Rename or move a file or folder, making missing parent folders."""
-    _require_writer(x_xo_ui_writer)
+    _require_writer(request, x_xo_ui_writer)
     touch(project_id)
     try:
         moved = ops.rename(project_id, body.relative_path, body.new_relative_path, confirm=body.confirm)
@@ -172,10 +172,10 @@ def rename_project_file(project_id: str, body: RenameRequest,
 
 
 @router.post("/api/xo-projects/{project_id}/files/delete")
-def delete_project_file(project_id: str, body: DeleteRequest,
+def delete_project_file(project_id: str, body: DeleteRequest, request: Request,
                         x_xo_ui_writer: Optional[str] = Header(default=None)) -> Any:
     """Move a file or folder into Space's trash (never into the project); undoable via ``/edits/{id}/undo``."""
-    _require_writer(x_xo_ui_writer)
+    _require_writer(request, x_xo_ui_writer)
     touch(project_id)
     try:
         done = ops.delete(project_id, body.relative_path, base_version=body.base_version, confirm=body.confirm)
@@ -185,10 +185,10 @@ def delete_project_file(project_id: str, body: DeleteRequest,
 
 
 @router.post("/api/xo-projects/{project_id}/files/mkdir")
-def make_project_folder(project_id: str, body: MkdirRequest,
+def make_project_folder(project_id: str, body: MkdirRequest, request: Request,
                         x_xo_ui_writer: Optional[str] = Header(default=None)) -> Any:
     """Make a folder: 200 ``{relative_path}``."""
-    _require_writer(x_xo_ui_writer)
+    _require_writer(request, x_xo_ui_writer)
     touch(project_id)
     try:
         return {"relative_path": ops.mkdir(project_id, body.relative_path, confirm=body.confirm)}

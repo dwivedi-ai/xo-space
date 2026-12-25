@@ -20,6 +20,7 @@
     ├── upkeep/        what the storage upkeep did, and its working files
     ├── run/           live processes' folders and the engine lock; nothing to keep
     ├── cache/         safe to delete: rebuilt automatically
+    │                  (ui/ holds the downloaded pages, fetched again at startup)
     ├── logs/          safe to delete
     ├── quarantine/    moved aside by a person; delete by hand
     └── .locks/        internal

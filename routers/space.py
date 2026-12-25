@@ -1,32 +1,20 @@
-"""Space: the local workspace knowledge graph.
+"""Space's own server: its status, set-up status, stop and restart.
 
-Serves the Space UI folder as static files under /space, plus a tiny control
-API the UI uses for its server on/off widget and the Setup tab's self-update.
-
-The folder location comes from SPACE_DIR (env), defaulting to space_ui/ in the
-repo. The UI's DATA comes from the workspace .xo directory via /xo/*.json
-(routers/xo_data.py), not from this mount.
+The pages themselves are ``routers.ui``'s.
 """
 
 import asyncio
 import os
 import signal
 import time
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from routers.browser_guard import is_local_mutation
 from routers.branding import router as branding_router
 from routers.theme import router as theme_router
-
-# Bundled UI (space_ui/ at the repo root); SPACE_DIR env var overrides, e.g.
-# to point at a live xo-atlas checkout during UI development.
-DEFAULT_SPACE_DIR = str(Path(__file__).resolve().parent.parent / "space_ui")
-SPACE_DIR = Path(os.getenv("SPACE_DIR", DEFAULT_SPACE_DIR)).expanduser()
 
 router = APIRouter(prefix="/space", tags=["space"])
 router.include_router(branding_router)
@@ -36,16 +24,18 @@ _SERVER_INSTANCE = str(time.time_ns())
 
 @router.get("/server/status")
 async def space_server_status():
-    """Lightweight status for the Space UI widget (also see /health)."""
+    """Lightweight status for the UI (also see /health)."""
+    from services import ui_build
     from services.cowork_agent.runtime_config import restart_mode
 
+    ui_folder = ui_build.folder()
     return {
         "status": "on",
         "instance_id": _SERVER_INSTANCE,
         "restart_mode": restart_mode(),
         "pid": os.getpid(),
-        "space_dir": str(SPACE_DIR),
-        "space_dir_exists": SPACE_DIR.exists(),
+        "space_dir": str(ui_folder),
+        "space_dir_exists": ui_folder.exists(),
     }
 
 
@@ -230,11 +220,3 @@ async def session_prompts_data(agent: str, sid: str):
         _session_prompts_cache.pop(oldest, None)
     _session_prompts_cache[(agent, sid)] = (now, data)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
-
-
-def mount_space(app):
-    """Mount the Space folder at /space (index.html served at /space/)."""
-    if SPACE_DIR.exists():
-        app.mount("/space", StaticFiles(directory=str(SPACE_DIR), html=True), name="space")
-    else:
-        print(f"⚠️ Space folder not found at {SPACE_DIR}; /space not mounted (set SPACE_DIR to change)")

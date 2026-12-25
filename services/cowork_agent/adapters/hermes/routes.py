@@ -38,10 +38,11 @@ from urllib.parse import urlparse
 
 import httpx
 import yaml
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from routers.page_guard import refuse_pages
 from services.cowork_agent.registry.agent_registry import get_agent
 from services.cowork_agent.adapters.hermes import gateway_pool
 from services.cowork_agent.helpers import _mask_sensitive
@@ -456,7 +457,7 @@ async def hermes_profile_config_set(profile: str, body: HermesConfigSetBody):
 # ── Raw secrets (.env) ───────────────────────────────────────────────────────
 
 
-@router.get("/api/agents/hermes/{profile}/secrets")
+@router.get("/api/agents/hermes/{profile}/secrets", dependencies=[Depends(refuse_pages)])
 async def hermes_profile_secrets_get(profile: str, request: Request):
     """Return ``<profile>/.env`` as a list of entries. Values are NEVER
     masked here — the FE's secrets tab wants the raw values to let the
@@ -484,7 +485,7 @@ class HermesSecretsPutBody(BaseModel):
     entries: list[EnvEntry]
 
 
-@router.put("/api/agents/hermes/{profile}/secrets")
+@router.put("/api/agents/hermes/{profile}/secrets", dependencies=[Depends(refuse_pages)])
 async def hermes_profile_secrets_put(profile: str, body: HermesSecretsPutBody):
     """Replace the entire ``<profile>/.env`` with the provided entries.
     Existing comments/blank lines are NOT preserved — for surgical edits
