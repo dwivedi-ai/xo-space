@@ -2,7 +2,7 @@
 
 ``.xo/`` travels through git, so a merge can leave conflict markers in
 ``todos.json``. Agents resolve those conflicts, which only works while the file
-still holds both sides: a todo write must refuse it and
+still holds both sides: a todo write must refuse it (409 through the API) and
 leave its bytes exactly as they were.
 """
 
@@ -15,7 +15,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from routers.cowork_agent.bff import visualizer as visualizer_routes
 from services.cowork_agent.visualizer import todos_store
 
 PROJECT = "demo"
@@ -96,6 +99,30 @@ class StoreTests(_Sandbox):
     def test_reading_one_todo_stays_lenient(self) -> None:
         self.todos.write_bytes(CONFLICTED)
         self.assertIsNone(todos_store.get_todo(self.todos, "aaaa0001"))
+
+
+class RouteTests(_Sandbox):
+    def client(self) -> TestClient:
+        app = FastAPI()
+        app.include_router(visualizer_routes.router)
+        return TestClient(app)
+
+    def test_writes_answer_409_and_leave_the_file_alone(self) -> None:
+        self.todos.write_bytes(CONFLICTED)
+        base = f"/api/xo-projects/{PROJECT}/todos"
+        c = self.client()
+        answers = [
+            c.post(base, json={"runtime": "r", "content": "new"}),
+            c.patch(f"{base}/aaaa0001", json={"status": "completed"}),
+            c.delete(f"{base}/bbbb0002"),
+        ]
+        for answer in answers:
+            with self.subTest(method=answer.request.method):
+                self.assertEqual(answer.status_code, 409, answer.text)
+                detail = answer.json()["detail"]
+                self.assertEqual(detail["code"], "corrupt_document")
+                self.assertNotIn(str(self.todos), detail["message"])
+        self.assertEqual(self.todos.read_bytes(), CONFLICTED)
 
 
 if __name__ == "__main__":
