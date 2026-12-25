@@ -111,8 +111,7 @@ class Source:
         Row enumeration is shared (see
         :mod:`app.agents.shared.sessions.discovery`); the
         OpenClaw-specific part is the composite-key parse
-        (``openclaw:<agent>:<surface>:<8hex>`` — see
-        ``app/agents/openclaw/transcript.py:128`` for the same parse)
+        (``openclaw:<agent>:<surface>:<8hex>``)
         and the agent → jsonl path translation.
         """
         if not _OPENCLAW_AGENTS_DIR.is_dir():
@@ -121,8 +120,8 @@ class Source:
             native = row.get("nativeSessionId")
             if not isinstance(native, str) or not native:
                 continue
-            # Fall back to "main" if the parse fails — matches the
-            # default in app/agents/openclaw/transcript.py:128.
+            # Fall back to "main", OpenClaw's default agent, if the
+            # parse fails.
             agent = "main"
             if ":" in composite:
                 parts = composite.split(":")

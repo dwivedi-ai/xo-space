@@ -1,5 +1,5 @@
 """GET /api/coworker/xo-projects/{id}/version: a file's exact bytes at a
-commit (services/coworker/versions), for the coworker UI's Changes view."""
+commit (app/services/projects/files/at_commit), for the coworker UI's Changes view."""
 
 from __future__ import annotations
 

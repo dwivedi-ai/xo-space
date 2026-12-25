@@ -1,4 +1,4 @@
-"""What a worktree changed (services/project_files/changes, GET /changes):
+"""What a worktree changed (app/services/projects/files/changes, GET /changes):
 git's own patches, against the merge base, without running anything the
 repository's config or attributes name and without trusting its index;
 plus the routes around saving (the writer key, the Host check)."""

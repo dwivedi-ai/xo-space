@@ -282,7 +282,7 @@ def project_tree(project_id: str, relative_path: str = "", hidden: bool = False)
 # same helper the tree listing uses.
 
 # PREVIEW_MAX_BYTES, PREVIEW_SUFFIXES and the reader live in
-# services/project_files/read (text is judged by content: a file is text when
+# app/services/projects/files/read (text is judged by content: a file is text when
 # its first 8 KB hold no NUL and decode as UTF-8; the suffixes the previewer
 # always showed keep their preview). A file that isn't text answers 415
 # ``preview_unsupported``. ``purpose=edit`` reads up to the edit cap whole,

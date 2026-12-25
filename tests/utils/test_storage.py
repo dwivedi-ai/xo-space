@@ -1,6 +1,6 @@
 """The Space foundation under ``app/services/inbox`` and ``app/services/connections``:
-the file primitives in ``app/core/storage``, ``services/timestamps``,
-``services/errors`` with its BFF glue in
+the file primitives in ``app/core/storage``, ``app/utils/timestamps``,
+``app/core/errors`` with its BFF glue in
 ``app/routers/shared/errors.py``, and the new-events listener registry
 that replaced the connections -> inbox import."""
 

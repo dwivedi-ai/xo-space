@@ -1,7 +1,7 @@
 """File primitives every part of a Space builds on.
 
 Space-level: usable by the people-facing packages (``app/services/inbox``,
-``app/services/connections``) and by the agent tree (``services/cowork_agent``)
+``app/services/connections``) and by the agent tree (``app/agents``)
 alike, so nothing generic about files lives under either.
 
 * :mod:`flock`         ``locked(path)``: the advisory lock around one

@@ -13,7 +13,7 @@ a comma-separated list of source ids that the telemetry builder honors.
 
 This is a Space-level package (a person configures collection; the agent
 only reads it), so it lives beside the inbox and connections rather than
-under ``services/cowork_agent``.
+under ``app/agents``.
 """
 
 from __future__ import annotations

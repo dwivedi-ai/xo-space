@@ -7,7 +7,7 @@ here, so every project on every machine carries the same ``.xo/``:
 - scaffolded: ``project_layout.scaffold_project`` (``POST /api/files/mkdir``
   with ``scaffold: true``, and agent creation);
 - cloned through ``POST /api/xo-projects``
-  (``services/project_management.clone_project``);
+  (``app/services/projects/management.clone_project``);
 - auto-cloned by project sharing (``project_sharing/clone.py``);
 - cloned or copied by hand straight into the projects root, which the watcher
   picks up on its next tick (:func:`ensure_xo_structure_if_changed`).

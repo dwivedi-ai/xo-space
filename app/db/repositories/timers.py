@@ -4,7 +4,7 @@
 One table holds three kinds:
 
 * ``at``: once, at ``due_at``; or, for a job on a calendar rule (its
-  definition's ``schedule``, ``utils/schedule_rule``), at each time the rule
+  definition's ``schedule``, ``app/utils/schedule_rule``), at each time the rule
   gives: each fire moves ``due_at`` to the rule's next time after it;
 * ``every``: an agent job repeating on the grid its ``due_at`` keeps: each
   fire moves ``due_at`` to the slot after the latest one due, so a late fire

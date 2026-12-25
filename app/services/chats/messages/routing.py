@@ -6,7 +6,7 @@
   decision model chosen, the chat's coordinator routes (``agent``). ``off``
   refuses new timeline messages (409 ``router_off``). No env switches.
 * **Decision models** are connected like provider keys: a provider, a model
-  and an API key, kept in ``router.env`` (``services/decision_models/keys``),
+  and an API key, kept in ``router.env`` (``app/integrations/decision_models/keys``),
   never shown again. A decision model only routes (forward, start a thread,
   follow up a thread), on the coordinator's behalf through the same comms
   tools; when it abstains, is unsure or fails, the message goes to the

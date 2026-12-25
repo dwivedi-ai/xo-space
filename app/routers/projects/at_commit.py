@@ -1,5 +1,5 @@
 """GET /api/coworker/xo-projects/{project_id}/version: one project file's
-bytes at a commit (``services/coworker/versions``).
+bytes at a commit (``app/services/projects/files/at_commit``).
 
 The Changes view shows a changed image before (``commit`` = /changes'
 ``base_commit``) and after (the core's /image, the working copy), and

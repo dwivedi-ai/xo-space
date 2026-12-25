@@ -399,7 +399,7 @@ from the identity sink. `ensure_xo_structure(project_id)` is additive only: it
 creates what is missing, never rewrites an existing file (an unparseable one
 included), touches nothing outside `.xo/`, and never raises. It runs on every
 way a project comes to exist: `project_layout.scaffold_project`,
-`services/project_management.clone_project`, project sharing's auto-clone, and
+`app/services/projects/management.clone_project`, project sharing's auto-clone, and
 the watcher tick, which covers a folder cloned by hand into the projects root
 (`ensure_xo_structure_if_changed` costs one `lstat` per project while `.xo/` is
 unchanged). A `.xo/` holding `space.json` or `projects.json` belongs to a

@@ -58,7 +58,7 @@ class CheckoutHygiene(unittest.TestCase):
                          "before tests/kits/required_tools.py took its snapshot")
 
     def test_env_file_patterns(self) -> None:
-        for path in (".env", "services/cowork_agent/registry/.env", "atk/settings/runtime.env",
+        for path in (".env", "app/agents/shared/registry/.env", "atk/settings/runtime.env",
                      ".env.local"):
             self.assertTrue(is_env_file(path), path)
         for path in ("environment.py", "tests/fixtures/env/README.md", ".envrc"):

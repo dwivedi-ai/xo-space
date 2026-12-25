@@ -5,7 +5,7 @@ thread is rooted on ("Morning triage · 09:00", ch 11 §7.1).
 Times read in the UTC offset the job's ``first_run_at`` was given in (the
 scheduler keeps it as ``utc_offset``), so they read as the owner wrote them.
 The scheduler's model is a fixed interval from an anchor. An agent job may
-instead carry a calendar rule in a named zone (``utils/schedule_rule``) as
+instead carry a calendar rule in a named zone (``app/utils/schedule_rule``) as
 its definition's ``schedule``: ``split`` takes it apart from what the
 scheduler checks, and ``first_due`` says when it starts.
 

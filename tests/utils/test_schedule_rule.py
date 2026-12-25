@@ -1,4 +1,4 @@
-"""Calendar rules in a named time zone (``utils/schedule_rule``): when they
+"""Calendar rules in a named time zone (``app/utils/schedule_rule``): when they
 run, across the clock changes, and how they read."""
 
 from __future__ import annotations
