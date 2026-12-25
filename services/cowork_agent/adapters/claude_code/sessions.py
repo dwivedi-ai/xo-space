@@ -16,8 +16,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from services.cowork_agent.helpers import derive_title_native_claude, parse_jsonl
-from services.cowork_agent.engine.messages import convert_native_claude_messages
+from services.cowork_agent.adapters.claude_code.messages import convert_native_claude_messages
+from services.cowork_agent.helpers import parse_jsonl, strip_workspace_preamble
 from services.cowork_agent.engine.sessions_io import find_session_file
 from services.cowork_agent.engine import sessions_io as _session_index
 from services.cowork_agent.adapters.claude_code._project_encoding import encode_path
@@ -30,6 +30,33 @@ USES_PROJECT_SESSIONS = True
 # publishes; used to tell our rows apart from the other project-tied backends'
 # in a shared index.
 _BACKEND = "claude_code"
+
+
+def derive_title_native_claude(records: list[dict]) -> str:
+    """Extract a title from native Claude Code JSONL records (type=user/assistant)."""
+    for r in records:
+        if r.get("type") != "user":
+            continue
+        # Skip runtime-injected meta records (Skill payloads etc.) so the
+        # sidebar title is never sourced from a several-thousand-character
+        # skill body when the user's first real prompt happened to load one.
+        if r.get("isMeta") is True:
+            continue
+        msg = r.get("message", {})
+        content = msg.get("content", "")
+        if isinstance(content, str):
+            text = content.strip()
+        elif isinstance(content, list):
+            text = "".join(
+                b.get("text", "") for b in content
+                if isinstance(b, dict) and b.get("type") == "text"
+            ).strip()
+        else:
+            continue
+        text = strip_workspace_preamble(text)
+        if text and not text.startswith("Read HEARTBEAT.md"):
+            return text[:80] + ("..." if len(text) > 80 else "")
+    return "Untitled Session"
 
 
 def _native_file(native_session_id: str, directory: str) -> Path | None:

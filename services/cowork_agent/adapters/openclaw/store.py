@@ -17,8 +17,18 @@ from services.cowork_agent.adapters.openclaw.paths import (
     OPENCLAW_DIR,
     OPENCLAW_JSON,
 )
-from services.cowork_agent.registry.settings import _WORKSPACE_SEED_FILES
 from services.cowork_agent.helpers import normalize_agent_id
+
+#: The files a new agent's workspace starts with.
+_WORKSPACE_SEED_FILES = (
+    "AGENTS.md",
+    "SOUL.md",
+    "TOOLS.md",
+    "USER.md",
+    "HEARTBEAT.md",
+    "IDENTITY.md",
+    "BOOTSTRAP.md",
+)
 
 
 # ── openclaw.json read/write ─────────────────────────────────────────────────

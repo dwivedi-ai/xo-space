@@ -16,18 +16,12 @@ here via ``load_capability('agents', …)`` instead of branching on
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi.responses import JSONResponse
 
-from services.cowork_agent.helpers import (
-    _path_must_be_under_home,
-    _read_json_file_safe,
-    _read_text_limited,
-    _redact_secrets_nested,
-    _summarize_auth_profiles,
-    normalize_agent_id,
-)
+from services.cowork_agent.helpers import normalize_agent_id
 from services.cowork_agent.adapters.openclaw.store import (
     _agent_model_to_display,
     apply_agent_list_entry,
@@ -39,7 +33,85 @@ from services.cowork_agent.adapters.openclaw.store import (
     write_openclaw_config,
 )
 from services.cowork_agent.adapters.openclaw.paths import AGENTS_DIR
-from services.cowork_agent.registry.settings import _WORKSPACE_DOC_FILES
+
+#: The files in an agent's workspace that its detail shows, and how much of each is read.
+_WORKSPACE_DOC_FILES = (
+    "IDENTITY.md",
+    "SOUL.md",
+    "USER.md",
+    "AGENTS.md",
+    "TOOLS.md",
+    "HEARTBEAT.md",
+    "BOOTSTRAP.md",
+    "MEMORY.md",
+)
+
+_MAX_AGENT_PAYLOAD_BYTES = 256_000
+
+
+# ── Reading an agent's files ─────────────────────────────────────────────────
+
+
+def _path_must_be_under_home(path: Path) -> bool:
+    home = Path.home().resolve()
+    try:
+        path.resolve().relative_to(home)
+        return True
+    except ValueError:
+        return False
+
+
+def _read_text_limited(path: Path, max_bytes: int = _MAX_AGENT_PAYLOAD_BYTES) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[:max_bytes]
+    except Exception:
+        return None
+
+
+def _read_json_file_safe(path: Path) -> dict | list | None:
+    if not path.is_file():
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _redact_secrets_nested(obj):
+    """Replace obvious credential fields; never return raw API keys."""
+    sensitive_keys = frozenset(
+        {"key", "token", "secret", "password", "accesstoken", "refreshtoken", "authorization", "apikey"}
+    )
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            lk = str(k).lower()
+            if lk in sensitive_keys:
+                out[k] = "[configured]" if v else None
+            else:
+                out[k] = _redact_secrets_nested(v)
+        return out
+    if isinstance(obj, list):
+        return [_redact_secrets_nested(x) for x in obj]
+    return obj
+
+
+def _summarize_auth_profiles(profiles_obj) -> dict[str, dict]:
+    """Non-secret view of auth profile entries."""
+    if not isinstance(profiles_obj, dict):
+        return {}
+    out: dict[str, dict] = {}
+    for pid, p in profiles_obj.items():
+        if not isinstance(p, dict):
+            continue
+        row = {"provider": p.get("provider"), "mode": p.get("mode")}
+        if any(p.get(k) for k in ("key", "token", "secret", "password")):
+            row["credentials"] = "configured"
+        out[str(pid)] = row
+    return out
 
 
 def _agent_info_for_id(cfg: dict, agent_id: str, display_name: str | None, description: str) -> dict:
