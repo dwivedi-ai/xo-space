@@ -397,11 +397,11 @@ class MergedTests(_ServiceTest):
         self.assertEqual(damaged.read_bytes(), b"bad data" * 100)
 
     def test_project_answer_survives_an_unrelated_session_change(self) -> None:
-        from services.cowork_agent.adapters import usage_common
+        from services.cowork_agent.adapters.openclaw.usage import views
         _write(self.claude / "p" / "one.jsonl", [_reply(_at(0, 9), "first", 10, 2)])
         self.service.reader.refresh(self.runtimes)
         selected = Usage(self.service.store, self.runtimes, {("claude_code", "one")})
-        with mock.patch.object(usage_common, "summary_card", side_effect=AssertionError("recounted calls")):
+        with mock.patch.object(views, "summary_card", side_effect=AssertionError("recounted calls")):
             self.assertEqual(selected.summary_card(window=DAY)["totalTokens"], 12)
             _write(self.claude / "p" / "two.jsonl", [_reply(_at(0, 10), "second", 2, 2)])
             self.service.reader.refresh(self.runtimes)
