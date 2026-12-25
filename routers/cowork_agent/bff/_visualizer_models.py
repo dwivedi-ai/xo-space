@@ -168,6 +168,50 @@ class TodosResponse(_ForbidExtra):
 # Request bodies for the agent-facing todos CRUD endpoints.
 
 
+class CreateTodoRequest(_ForbidExtra):
+    """POST /api/xo-projects/{id}/todos — create a new todo.
+
+    ``runtime`` is required so the watcher's read path can keep them
+    discriminable from Claude-derived rows. ``session_id`` defaults
+    to the ``"_project"`` pseudo-session so callers that don't have
+    a session concept don't have to invent one. Both fields are
+    sanitised (alnum + a small set of separators) before any FS
+    touch.
+    """
+
+    runtime: str
+    content: str
+    description: Optional[str] = None
+    active_form: Optional[str] = None
+    session_id: Optional[str] = None
+    # Deliberately a plain string, NOT ``TodoStatus``: the store validates it
+    # and the routes map that to the documented ``400 invalid_status``.
+    status: Optional[str] = None  # defaults to "pending" server-side
+
+
+class UpdateTodoRequest(_ForbidExtra):
+    """PATCH /api/xo-projects/{id}/todos/{todo_id}.
+
+    All fields optional — only those provided are touched. ``status``
+    is the common case; ``content`` / ``description`` / ``active_form``
+    let runtimes refine the todo after creation.
+    """
+
+    status: Optional[str] = None
+    content: Optional[str] = None
+    description: Optional[str] = None
+    active_form: Optional[str] = None
+
+
+class DeleteTodoResponse(_ForbidExtra):
+    """DELETE /api/xo-projects/{id}/todos/{todo_id} — idempotent
+    (returns ``deleted: false`` when the todo wasn't present)."""
+
+    project_id: str
+    todo_id: str
+    deleted: bool
+
+
 # ── /peers ────────────────────────────────────────────────────────────────────
 # The wire shape of ``<project>/.xo/peers.json`` — the collaborator roster —
 # and the request bodies for its CRUD surface.

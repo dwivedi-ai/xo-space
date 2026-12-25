@@ -17,7 +17,9 @@ from routers.cowork_agent.bff._visualizer_models import (
     AdoptIssueRequest,
     AssignWorkitemRequest,
     ClaimWorkitemRequest,
+    CreateTodoRequest,
     CreateWorkitemRequest,
+    DeleteTodoResponse,
     DeleteWorkitemResponse,
     GithubIssue,
     GithubIssueAssignee,
@@ -36,6 +38,7 @@ from routers.cowork_agent.bff._visualizer_models import (
     Todo,
     TodosResponse,
     UpdatePeerRequest,
+    UpdateTodoRequest,
     UpdateWorkitemRequest,
     Workitem,
     WorkitemAssignment,
@@ -183,6 +186,139 @@ def _make_todo_model(d: dict) -> Todo:
         updated_at=d.get("updated_at"),
         deleted_at=d.get("deleted_at"),
         deleted_by=d.get("deleted_by"),
+    )
+
+
+@router.post(
+    "/api/xo-projects/{project_id}/todos",
+    response_model=Todo,
+    status_code=201,
+)
+def project_todos_create(project_id: str, body: CreateTodoRequest) -> Todo:
+    """Create a new todo under the project (any runtime can call).
+
+    ``session_id`` defaults to the ``"_project"`` pseudo-session so
+    callers without a session concept don't have to invent one.
+    """
+    scope = _require_project(project_id)
+    try:
+        new = scope.create_todo(
+            runtime=body.runtime,
+            content=body.content,
+            description=body.description,
+            active_form=body.active_form,
+            session_id=body.session_id,
+            status=body.status,
+        )
+    except Exception as exc:
+        # Surface validation errors from todos_store as 400; the store
+        # raises TodosStoreError with .code set to a stable machine code.
+        code = getattr(exc, "code", None)
+        if code in {"invalid_runtime", "invalid_session_id", "invalid_value", "invalid_status"}:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": code, "message": str(exc)},
+            ) from exc
+        raise _todo_write_error(exc) from exc
+    return _make_todo_model(new)
+
+
+@router.get(
+    "/api/xo-projects/{project_id}/todos/{todo_id}",
+    response_model=Todo,
+)
+def project_todos_get(project_id: str, todo_id: str) -> Todo:
+    """Fetch one todo by id."""
+    scope = _require_project(project_id)
+    found = scope.get_todo(todo_id)
+    if found is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "todo_not_found", "message": "Todo not found."},
+        )
+    _, todo = found
+    return _make_todo_model(todo)
+
+
+@router.patch(
+    "/api/xo-projects/{project_id}/todos/{todo_id}",
+    response_model=Todo,
+)
+def project_todos_update(
+    project_id: str, todo_id: str, body: UpdateTodoRequest,
+) -> Todo:
+    """Update fields on an existing todo. Most common: status transition
+    ``pending`` → ``in_progress`` → ``completed``.
+    """
+    scope = _require_project(project_id)
+    try:
+        updated = scope.update_todo(
+            todo_id,
+            status=body.status,
+            content=body.content,
+            description=body.description,
+            active_form=body.active_form,
+        )
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        if code == "todo_not_found":
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "todo_not_found", "message": "Todo not found."},
+            ) from exc
+        if code in {"invalid_status", "invalid_value"}:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": code, "message": str(exc)},
+            ) from exc
+        raise _todo_write_error(exc) from exc
+    return _make_todo_model(updated)
+
+
+@router.delete(
+    "/api/xo-projects/{project_id}/todos/{todo_id}",
+    response_model=DeleteTodoResponse,
+)
+def project_todos_delete(
+    project_id: str,
+    todo_id: str,
+    runtime: Optional[str] = Query(
+        default=None,
+        description=(
+            "Calling runtime, recorded as the tombstone's `deleted_by`. "
+            "Optional; the todo is tombstoned either way. Same charset as "
+            "the required `runtime` on create."
+        ),
+    ),
+) -> DeleteTodoResponse:
+    """
+    Soft delete — the record is tombstoned (``deleted_at`` set), never removed,
+    so it cannot come back and the history stays readable.
+    """
+    scope = _require_project(project_id)
+    try:
+        deleted = scope.delete_todo(todo_id, deleted_by=runtime)
+    except Exception as exc:
+        # An invalid ``runtime`` is a caller error, not a write failure.
+        if getattr(exc, "code", None) == "invalid_runtime":
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "invalid_runtime", "message": str(exc)},
+            ) from exc
+        raise _todo_write_error(exc) from exc
+    return DeleteTodoResponse(project_id=project_id, todo_id=todo_id, deleted=deleted)
+
+
+def _todo_write_error(exc: Exception) -> HTTPException:
+    """A refused ``todos.json`` (unparseable, e.g. merge conflict markers, or
+    a newer schema) is a 409 with the shared document message; anything else
+    stays the 500 it always was."""
+    return _store_error(
+        exc,
+        failure="todos.json write failed.",
+        document="todos.json",
+        not_found=("todo_not_found", "Todo not found."),
+        caller_errors=frozenset(),
     )
 
 
