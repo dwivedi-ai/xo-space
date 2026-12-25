@@ -605,7 +605,8 @@ class PartTests(unittest.TestCase):
         self.assertFalse(processes.is_same(os.getpid(), "another time"))
 
     def test_the_command_names_no_agent(self) -> None:
-        names = {f.name for f in (REPO / "app" / "agents").iterdir() if f.is_dir()}
+        names = {f.parent.name for f in (REPO / service.AGENTS).glob("*/manifest.json")}
+        self.assertTrue(names)
         for file in (REPO / "install").rglob("*.py"):
             text = file.read_text(encoding="utf-8")
             self.assertEqual([n for n in names if n in text], [], file)
