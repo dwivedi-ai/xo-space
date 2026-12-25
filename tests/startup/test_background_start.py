@@ -8,7 +8,6 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fastapi import HTTPException
 
 from app.workers import registry
 from app.workers.registry import WORKERS, Workers
@@ -117,7 +116,7 @@ class SignInTest(unittest.IsolatedAsyncioTestCase):
             return task
 
     async def test_an_answer_ends_it(self):
-        refused = mock.AsyncMock(side_effect=HTTPException(status_code=410, detail="used"))
+        refused = mock.AsyncMock(side_effect=self.sign_in.SignInFailed(status_code=410, detail="used"))
         self.assertIsNone(await self.start(refused))
         self.assertEqual(refused.await_count, 1)
 

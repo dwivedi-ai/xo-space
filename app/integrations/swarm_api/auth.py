@@ -1,7 +1,7 @@
 """Swarm calls for identity: the browser-auth handshake (start / status /
 consume) and token validation. The handshake runs unauthenticated by
 definition, since it is how a session token is obtained; validation carries
-the token. Token *storage* stays in app/routers/auth.py; this module only
+the token. Token *storage* stays in app/core/identity/sign_in.py; this module only
 talks to the swarm."""
 from __future__ import annotations
 

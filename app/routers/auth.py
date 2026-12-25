@@ -1,13 +1,14 @@
 """The routes that sign Space in to XO (/xo-auth). The sign-in itself is kept by app/core/identity/sign_in.py."""
 
 import os
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 
-from app.core.identity.sign_in import auth_lock, auth_state, clear_auth_token, get_auth_state, get_auth_token, set_auth_token
+from app.core.identity.sign_in import auth_lock, auth_state, clear_auth_token, get_auth_state, get_auth_token
 from app.integrations.swarm_api import auth as swarm_auth
 from app.schemas.auth import XOAuthConsumeRequest, XOAuthStartRequest
+from app.services.settings.xo_sign_in import SignInFailed, consume_auth_flow
 
 
 router = APIRouter(prefix="/xo-auth", tags=["auth"])
@@ -36,46 +37,6 @@ def resolve_consume_credentials(
             },
         )
     return resolved_auth_session_id, resolved_poll_token
-
-
-class XOUnreachable(HTTPException):
-    """XO gave no answer at all, so asking again later can still work."""
-
-
-async def consume_auth_flow(auth_session_id: str, poll_token: str) -> Dict[str, Any]:
-    """
-    Call XO consume endpoint and keep the returned access token, in memory and in :func:`session_file`.
-    """
-    res = await swarm_auth.browser_auth_consume(auth_session_id, poll_token)
-    if res.offline or res.unauthenticated:
-        raise (XOUnreachable if res.offline else HTTPException)(
-            status_code=500, detail={"error": f"Failed to consume auth flow: {res.detail}"}
-        )
-    if not res.ok:
-        raise HTTPException(
-            status_code=res.status,
-            detail={"error": "Failed to consume auth flow", "upstream": res.text},
-        )
-    result = res.data if isinstance(res.data, dict) else {}
-    access_token = result.get("access_token")
-    if not access_token:
-        raise HTTPException(
-            status_code=500, detail={"error": "No access token in consume response"}
-        )
-    set_auth_token(
-        access_token=access_token,
-        refresh_token=result.get("refresh_token"),
-        expires_in=result.get("expires_in"),
-        user_id=result.get("user_id"),
-        auth_session_id=result.get("auth_session_id"),
-    )
-    return {
-        "success": True,
-        "message": "Authentication completed and token stored",
-        "user_id": result.get("user_id"),
-        "expires_in": result.get("expires_in"),
-        "scope": result.get("scope"),
-    }
 
 
 @router.post("/start")
@@ -125,7 +86,10 @@ async def xo_auth_consume(data: XOAuthConsumeRequest):
     auth_session_id, poll_token = resolve_consume_credentials(
         data.auth_session_id, data.poll_token
     )
-    return await consume_auth_flow(auth_session_id, poll_token)
+    try:
+        return await consume_auth_flow(auth_session_id, poll_token)
+    except SignInFailed as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.get("/whoami")

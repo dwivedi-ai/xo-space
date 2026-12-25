@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Mapping, Sequence
+from typing import TYPE_CHECKING, Mapping, Protocol, Sequence
 
 from app.db.repositories import ledger
 from app.core.errors import ServiceError
@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     import sqlite3
 
     from app.db.transaction import Writes
-    from app.services.engine.session import Meta
 
 SCOPES = ("space", "chat", "coordinator", "thread", "session", "pool")
 #: Each key's values, the most restrictive first.
@@ -123,7 +122,16 @@ def clear_intent(w: Writes, *, scope: str, scope_id: str, key: str) -> bool:
     return True
 
 
-def scope_chain(meta: Meta) -> tuple[Scope, ...]:
+class Session(Protocol):
+    """What of a session says which scopes it sits in; the engine's ``Meta`` has it."""
+
+    id: str
+    role: str
+    chat_id: str | None
+    thread_ts: str | None
+
+
+def scope_chain(meta: Session) -> tuple[Scope, ...]:
     """The scopes a session sits in, broadest first: the space, its chat,
     then the chat's coordinator (both coordinator roles end so, see
     ``engine/model.py`` ``ROLES``) or its thread, then the session itself."""

@@ -10,10 +10,8 @@ import asyncio
 import os
 from typing import Optional
 
-from fastapi import HTTPException
-
 from app.core.identity.sign_in import XO_API_KEY
-from app.routers.auth import XOUnreachable, consume_auth_flow
+from app.services.settings.xo_sign_in import SignInFailed, XOUnreachable, consume_auth_flow
 
 #: How long the start waits: a Space that is signed in from the first request is worth this much.
 START_WAITS_S = 5.0
@@ -50,7 +48,7 @@ async def _consume(session: str, token: str) -> None:
         except XOUnreachable as e:
             if tries == 0:
                 print(f"⚠️ XO startup consume: XO can't be reached, trying again until it can: {e.detail}")
-        except HTTPException as e:
+        except SignInFailed as e:
             print(f"⚠️ XO startup consume failed: status={e.status_code}, detail={e.detail}")
             return
         except Exception as e:  # noqa: BLE001 - the server runs without a sign-in

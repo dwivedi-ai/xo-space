@@ -35,11 +35,9 @@ KNOWN = {
     ("app/agents/shared/usage/project_events.py", "app.services.usage"),
     ("app/core/paths/project_layout.py", "app.services.projects.metadata.xo_structure"),
     ("app/core/secrets_file.py", "app.agents.shared.registry.manifests"),
-    ("app/db/repositories/intents.py", "app.services.engine.session"),
     ("app/integrations/composio/mcp.py", "app.agents.shared.registry.manifests"),
     ("app/integrations/github/common.py", "app.services.issues.sync"),
     ("app/services/usage/native.py", "app.schemas.projects.activity"),
-    ("app/workers/sign_in.py", "app.routers.auth"),
 }
 
 
