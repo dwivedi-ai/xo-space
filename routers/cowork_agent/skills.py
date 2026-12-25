@@ -30,35 +30,14 @@ import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field, model_validator
 
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from app.schemas.skills import InstallRequest, PreviewRequest
+from routers.cowork_agent.bff.errors import http_error
 from services.cowork_agent import skill_catalog, skill_inventory, skill_sources
 from services.errors import ServiceError
 from services.project_files.address import project_root
 
 router = APIRouter()
-
-
-class InstallRequest(BaseModel):
-    name: Optional[str] = None
-    project: Optional[str] = Field(None, min_length=1, max_length=200)
-    preview_id: Optional[str] = Field(None, max_length=64)
-    skills: Optional[list[str]] = Field(None, max_length=skill_sources.MAX_SKILLS)
-    replace: bool = False
-
-    @model_validator(mode="after")
-    def _one_source(self) -> "InstallRequest":
-        if (self.name is None) == (self.preview_id is None):
-            raise ValueError("Send either name (a catalog skill) or preview_id (a GitHub preview).")
-        if self.preview_id is not None and not self.skills:
-            raise ValueError("Choose at least one skill from the preview.")
-        return self
-
-
-class PreviewRequest(ForbidExtra):
-    repo: str = Field(min_length=1, max_length=500)
-    ref: Optional[str] = Field(None, max_length=200)
 
 
 def _project_folder(project: Optional[str]):

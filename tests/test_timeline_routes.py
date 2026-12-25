@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from routers.cowork_agent.bff import visualizer as project_routes
 from routers.cowork_agent.bff import workspace_visualizer as space_routes
-from routers.cowork_agent.bff._visualizer_models import TimelineEvent
+from app.schemas.projects.activity import TimelineEvent
 from services.cowork_agent import project_layout
 
 ROOT = Path(__file__).resolve().parents[1]

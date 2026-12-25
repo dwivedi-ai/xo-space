@@ -16,8 +16,8 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
+from app.schemas.integrations.github_pat import TokenBody
 from services.cowork_agent.connectors.github import (
     delete_github_token,
     get_github_token,
@@ -33,10 +33,6 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 # POST /api/connectors/github/token
 # ---------------------------------------------------------------------------
-
-class TokenBody(BaseModel):
-    token: str
-
 
 @router.post("/api/connectors/github/token")
 async def submit_github_token(body: TokenBody) -> JSONResponse:

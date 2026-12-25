@@ -16,16 +16,12 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
+from app.schemas.integrations.github_cli import CliSessionBody
 from services.cowork_agent.connectors.github import cli_auth as github_cli_auth
 
 log = logging.getLogger(__name__)
 router = APIRouter()
-
-
-class CliSessionBody(BaseModel):
-    session_id: str
 
 
 # ---------------------------------------------------------------------------

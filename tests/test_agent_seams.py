@@ -27,7 +27,7 @@ ADAPTERS = "services/cowork_agent/adapters/"
 
 
 def _sources():
-    for top in ("server.py", "routers", "services", "utils"):
+    for top in ("server.py", "app", "routers", "services", "utils"):
         path = REPO / top
         yield from ([path] if path.is_file() else sorted(path.rglob("*.py")))
 

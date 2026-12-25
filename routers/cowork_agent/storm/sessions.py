@@ -13,23 +13,16 @@ when another server runs the engine.
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Query
 
-from routers.cowork_agent.bff.errors import ForbidExtra
-from routers.cowork_agent.bff.fields import EffortId
+from app.schemas.chat.sessions import SessionUpdate
 from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm import engine
 from services.errors import ServiceError
 
 router = APIRouter()
-
-
-class SessionUpdate(ForbidExtra):
-    model: Optional[str] = None
-    effort: Optional[EffortId] = None
-    permission_mode: Optional[Literal["ask", "accept_edits", "plan", "deny_unasked", "auto", "bypass"]] = None
 
 
 @router.get("/api/chat/sessions")

@@ -31,6 +31,9 @@ config/
                                     manifest.json  settings.json  capabilities.json
                                     setup.sh  agent.sh  troubleshoot.py
 
+app/schemas/                      the request and answer forms (Pydantic), one file per subject;
+                                    route files import them
+
 routers/                          broker routes only, NO agent branching
   auth/                           identity: auth.py (sign-in is services/runtime_lifecycle)
   status/                         broker status via dynamic dispatch: models.py, channels.py, providers.py
@@ -402,7 +405,8 @@ Space-level modules rather than inside either package: `services/storage/`
 `services/periodic.py` (`run_forever`, the loop under both background
 pollers) and `services/git_safe.py` (every XO git command: hooks, fsmonitor
 and transports off). The HTTP side has one shared piece as well,
-`routers/cowork_agent/bff/errors.py` (`http_error`, `ForbidExtra`). Between
+`routers/cowork_agent/bff/errors.py` (`http_error`); `ForbidExtra`, the form
+base that refuses unknown keys, is in `app/schemas/common.py`. Between
 the two packages the dependency points one way: `services/inbox` imports
 `services/connections` (its feeder reads the events, and `inbox.service`
 registers a new-events listener with `connections.service` so a poll that

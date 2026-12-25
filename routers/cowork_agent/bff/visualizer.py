@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 logger = logging.getLogger(__name__)
 
-from routers.cowork_agent.bff._visualizer_models import (
+from app.schemas.projects.activity import (
     ActivityResponse,
     AdoptIssueRequest,
     AssignWorkitemRequest,

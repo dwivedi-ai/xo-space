@@ -1,10 +1,10 @@
 """Local project management. All filesystem and sharing policy is in services."""
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import StrictBool, StrictStr
 
+from app.schemas.projects.management import CloneProject, RemoveProject
 from routers.browser_guard import origin_allowed
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 from services import project_clones
 from services import project_management as service
 from services.errors import ServiceError
@@ -25,27 +25,12 @@ def _require_mutation(request: Request) -> None:
         raise HTTPException(status_code=403, detail={"code": "same_origin_required", "message": "Manage projects from this Space's Setup page."})
 
 
-class CloneProject(ForbidExtra):
-    project_id: StrictStr
-    repository_url: StrictStr
-    #: As on ``POST /api/files/mkdir`` with ``scaffold``: written to
-    #: ``.xo/project.json``; blank or absent means the folder name / no brief.
-    display_name: StrictStr | None = None
-    description: StrictStr | None = None
-    #: False: answer 202 with a clone job at once (``/api/xo-projects/clones/{id}``).
-    wait: StrictBool = True
-
-
 def clone_error(exc: ServiceError) -> HTTPException:
     """``{code, message}``, plus ``detail`` (git's last line) for a failed clone."""
     error = http_error(exc)
     if getattr(exc, "detail", None):
         error.detail["detail"] = exc.detail
     return error
-
-
-class RemoveProject(ForbidExtra):
-    confirm_project_id: StrictStr
 
 
 @router.post("/api/xo-projects", status_code=201)

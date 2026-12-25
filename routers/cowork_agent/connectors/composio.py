@@ -7,8 +7,8 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel
 
+from app.schemas.integrations.composio import ApiKeyBody, ConnectBody, DisconnectBody, PrefsBody, ScopeBody
 from routers.browser_guard import origin_allowed
 from services.cowork_agent.connectors.composio import byo_key
 from services.cowork_agent.connectors.composio import client as composio_client
@@ -39,10 +39,6 @@ def _require_key() -> None:
 def _guard_origin(request: Request) -> None:
     if not origin_allowed(request):
         raise HTTPException(status_code=403, detail="Cross-site request refused.")
-
-
-class ApiKeyBody(BaseModel):
-    api_key: str
 
 
 @router.get("/api/connectors/composio/backend")
@@ -136,19 +132,6 @@ def _account_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
         if slug:
             counts[slug] = counts.get(slug, 0) + 1
     return counts
-
-
-class ConnectBody(BaseModel):
-    auth_scheme: str = "OAUTH2"
-    redirect_uri: Optional[str] = None
-    # `alias` labels the account ("work-gmail"); `allow_multiple` is what makes this a
-    # second account rather than a replacement of the existing one.
-    alias: Optional[str] = None
-    allow_multiple: bool = False
-
-
-class DisconnectBody(BaseModel):
-    connected_account_id: str
 
 
 @router.get("/api/connectors/composio/toolkits")
@@ -338,13 +321,6 @@ async def unlink_account(
     })
 
 
-class ScopeBody(BaseModel):
-    """This workspace's opinion about one toolkit. Omitted fields are left alone."""
-
-    enabled: Optional[bool] = None
-    connected_account_ids: Optional[list[str]] = None
-
-
 @router.put("/api/connectors/composio/{toolkit}/scope")
 async def put_toolkit_scope(
     toolkit: str,
@@ -450,10 +426,6 @@ async def list_toolkit_tools(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     return JSONResponse({"tools": tools})
-
-
-class PrefsBody(BaseModel):
-    actions: dict[str, bool]
 
 
 @router.put("/api/connectors/composio/{toolkit}/prefs")

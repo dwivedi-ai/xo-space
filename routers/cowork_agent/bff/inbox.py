@@ -18,38 +18,18 @@ that is not a string; an empty or oversized ``ids`` list is the service's
 """
 from __future__ import annotations
 
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import StrictStr
 
+from app.schemas.inbox import CreateItemBody, UpdateItemBody, UpdateManyBody
 from services.inbox import service
 
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 
 router = APIRouter()
 
 ITEM_ID_RE = service.ID_RE
 LIST_STATUSES = service.LIST_STATUSES
-
-
-class CreateItemBody(ForbidExtra):
-    title: str
-    body: str = ""
-    kind: str = "note"
-    source: str = "api"
-    project_id: Optional[str] = None
-    link: Optional[dict] = None
-    url: Optional[str] = None
-
-
-class UpdateItemBody(ForbidExtra):
-    status: str
-
-
-class UpdateManyBody(ForbidExtra):
-    ids: list[StrictStr]
-    status: str
 
 
 def _item_id_or_404(item_id: str) -> str:

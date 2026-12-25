@@ -26,41 +26,17 @@ write guard covers them as every write. 503 when the engine runs elsewhere.
 from __future__ import annotations
 
 import dataclasses
-from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import Field
 
+from app.schemas.chat.control import Held, Lifted, PaidMode
 from routers.browser_guard import is_local_mutation
-from routers.cowork_agent.bff.errors import ForbidExtra
 from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm import engine
 from services.cowork_agent.storm.control import founder
 from services.errors import ServiceError
 
 router = APIRouter()
-
-Scope = Literal["space", "chat", "coordinator", "thread", "session"]
-
-
-class Held(ForbidExtra):
-    scope: Scope
-    scope_id: str = Field(max_length=300)
-    cites: Optional[str] = Field(None, max_length=300)
-
-
-class Lifted(ForbidExtra):
-    scope: Scope
-    scope_id: str = Field(max_length=300)
-
-
-class PaidMode(ForbidExtra):
-    scope: Literal["space", "pool"]
-    scope_id: str = Field(max_length=300)
-    value: Optional[Literal["never", "ask", "always"]]
-    until: Optional[str] = Field(None, max_length=40)
-    cites: Optional[str] = Field(None, max_length=300)
-
 
 def _require_local(request: Request) -> None:
     if not is_local_mutation(request):

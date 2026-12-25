@@ -26,8 +26,8 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
 
+from app.schemas.projects.backup import BackupBody, RestoreAllBody, RestoreBody, SetupBody
 from services.cowork_agent.xo_projects_sync import backup as backup_mod
 from services.cowork_agent.xo_projects_sync import config as cfg_mod
 from services.cowork_agent.xo_projects_sync import crypto, github
@@ -38,38 +38,6 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/xo-projects-sync", tags=["xo-projects-sync"])
 
 
-# ── Request bodies ───────────────────────────────────────────────────────────
-
-
-class SetupBody(BaseModel):
-    passphrase: str = Field(..., min_length=1,
-                             description="Symmetric encryption passphrase. Required to restore on any machine.")
-    confirm_rotation: bool = Field(
-        False,
-        description=(
-            "Required to be true when overwriting an existing, different "
-            "passphrase. Rotating the passphrase makes every previously-"
-            "encrypted snapshot permanently unrecoverable."
-        ),
-    )
-
-
-class BackupBody(BaseModel):
-    note: str | None = Field(None, max_length=500,
-                              description="Optional short note appended to the commit message.")
-
-
-class RestoreBody(BaseModel):
-    snapshot_id: str | None = Field(None,
-                                     description="YYYYMMDD-HHMMSS snapshot id; defaults to latest.")
-    force: bool = Field(False,
-                         description="Overwrite the local project folder if it exists. Destructive.")
-
-
-class RestoreAllBody(BaseModel):
-    snapshot_id_map: dict[str, str] | None = Field(None,
-                                                    description="Per-project snapshot pins; missing projects use latest.")
-    force: bool = False
 
 
 # ── Auth/config helpers ──────────────────────────────────────────────────────

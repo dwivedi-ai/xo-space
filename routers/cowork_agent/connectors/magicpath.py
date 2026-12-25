@@ -52,8 +52,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel, Field
 
+from app.schemas.integrations.magicpath import LoginBody
 from services.cowork_agent import skill_installer
 from utils.commands import CommandResult, run
 
@@ -95,12 +95,6 @@ _session_lock = asyncio.Lock()  # serialises login/logout (both rewrite the CLI 
 SIGN_IN_WAIT_SECONDS = 600
 _sign_in_started: float | None = None  # time.monotonic() of the bootstrap /callback may finish
 _JWT_RE = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
-
-
-class LoginBody(BaseModel):
-    # Raw authorization code, or the full callback URL pasted from the browser.
-    # None/blank selects the login-URL bootstrap response instead of an exchange.
-    code: str | None = Field(default=None, max_length=16384)
 
 
 # ---------------------------------------------------------------------------

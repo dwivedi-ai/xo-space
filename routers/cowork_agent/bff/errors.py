@@ -6,10 +6,12 @@ from typing import Any
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
 
+from app.schemas.common import ForbidExtra
 from services.errors import ServiceError
 from services.project_files.address import FileRefused
+
+__all__ = ["ForbidExtra", "http_error", "refused_response"]
 
 
 def http_error(exc: ServiceError) -> HTTPException:
@@ -22,7 +24,3 @@ def refused_response(exc: ServiceError) -> JSONResponse:
     if isinstance(exc, FileRefused):
         detail.update(exc.extra)
     return JSONResponse(status_code=exc.status, content={"detail": detail})
-
-
-class ForbidExtra(BaseModel):
-    model_config = ConfigDict(extra="forbid")

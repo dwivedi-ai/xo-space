@@ -17,8 +17,8 @@ project records) lives in ``adapters/<name>/agents.py``.
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
 
+from app.schemas.agents.profiles import CreateAgentBody, UpdateAgentBody
 from services.cowork_agent.registry.agent_registry import all_agents, get_active_agent
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.helpers import normalize_agent_id
@@ -26,34 +26,6 @@ from services.cowork_agent.helpers import normalize_agent_id
 router = APIRouter()
 
 
-# ── Pydantic request bodies (shared request shapes; passed opaquely to adapters) ─
-
-
-class CreateAgentBody(BaseModel):
-    """Payload for POST /api/agents."""
-
-    name: str = Field(..., min_length=1, max_length=200)
-    id: str | None = Field(None, max_length=80)
-    description: str | None = Field(None, max_length=4000)
-    workspace: str | None = Field(None, max_length=2048)
-    # Target backend; defaults to the active agent when omitted. Validated at
-    # dispatch against the installed adapters (via load_capability), so no
-    # backend name is hardcoded here.
-    backend: str | None = Field(None, max_length=80)
-
-
-class UpdateAgentBody(BaseModel):
-    """PATCH /api/agents/{id} — only fields present in the JSON body are applied."""
-
-    name: str | None = Field(None, max_length=200)
-    description: str | None = Field(None, max_length=4000)
-    workspace: str | None = Field(None, max_length=2048)
-    model: str | None = Field(None, max_length=400)
-    identity_name: str | None = Field(None, max_length=200)
-    identity_emoji: str | None = Field(None, max_length=32)
-    # Hermes-only today: writes to ``<profile>/SOUL.md``. OpenClaw uses
-    # ``identity_*`` for the same role; claude_code doesn't take it.
-    system_prompt: str | None = Field(None, max_length=64_000)
 
 
 # ── Ownership resolution ──────────────────────────────────────────────────────

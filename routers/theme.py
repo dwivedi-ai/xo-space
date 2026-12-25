@@ -1,20 +1,16 @@
 """Theme settings for the workspace Setup page."""
 
 import asyncio
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from app.schemas.theme import ThemeBody
 from routers.browser_guard import origin_allowed
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 from services import theme
 
 router = APIRouter(prefix="/theme")
-
-
-class ThemeBody(ForbidExtra):
-    theme: Literal["space", "quirq", "midnight", "graphite", "linen"]
 
 
 @router.get("")

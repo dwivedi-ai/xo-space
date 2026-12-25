@@ -6,24 +6,15 @@ servers restart, so the UI treats failed requests as "restarting"."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import Field
 
+from app.schemas.updates import ApplyBody
 from routers.browser_guard import is_local_mutation
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 from routers.cowork_agent.bff.read_host import require_read_host
 from services.coworker import updates
 from services.errors import ServiceError
 
 router = APIRouter(dependencies=[Depends(require_read_host)])
-
-_Branch = Field(default="main", min_length=1, max_length=200)
-
-
-class ApplyBody(ForbidExtra):
-    space_branch: str = _Branch
-    coworker_branch: str = _Branch
-    reinstall: bool = False
-
 
 @router.get("/api/coworker/updates/status")
 async def update_status(space_branch: str = Query("main", min_length=1, max_length=200),

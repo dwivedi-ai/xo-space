@@ -16,7 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from routers.cowork_agent.bff.errors import ForbidExtra
+from app.schemas.agents.lifecycle import ActionBody
 from services.cowork_agent.registry.agent_registry import installed
 from services.cowork_agent.storm.records.ledger import FOUNDER
 from services.runtime_lifecycle import jobs, registry, signin
@@ -24,10 +24,6 @@ from services.runtime_lifecycle.contract import LifecycleError
 from services.runtime_lifecycle.state import state
 
 router = APIRouter(tags=["runtime-lifecycle"])
-
-
-class ActionBody(ForbidExtra):
-    force: bool = False
 
 
 def _refused(exc: LifecycleError) -> HTTPException:

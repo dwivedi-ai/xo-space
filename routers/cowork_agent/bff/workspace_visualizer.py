@@ -15,13 +15,12 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
-from routers.cowork_agent.bff._visualizer_models import (
+from app.schemas.projects.activity import SkippedProject, WorkspaceWorkitem, WorkspaceWorkitemsResponse
+from app.schemas.projects.activity import (
     ActivityResponse,
     OpenSession,
     TimelineEvent,
     TimelineResponse,
-    Workitem,
-    _ForbidExtra,
 )
 from routers.cowork_agent.bff._visualizer_presenter import (
     bad_query as _bad_query,
@@ -130,55 +129,6 @@ def workspace_timeline(
 # ── /api/workspace/workitems — the agent-pingable rollup ─────────────────────
 # workitems-plan §7.3, task W9. The endpoint an agent polls to answer "what is
 # assigned to me", across every project on this machine, in one call.
-
-
-class WorkspaceWorkitem(Workitem):
-    """One rollup row: a workitem plus where it lives."""
-
-    #: The project's **directory name** — the id every other route, and every
-    #: path helper, takes.
-    project_id: str
-    #: The project's durable identity from ``project.json``.
-    pid: Optional[str] = None
-
-
-class SkippedProject(_ForbidExtra):
-    """A project the rollup could not read, and why."""
-
-    project_id: str
-    pid: Optional[str] = None
-    #: The store's own code — ``corrupt_document``, ``unsupported_schema``, or
-    #: ``unavailable`` for anything else (a directory that went away between
-    #: the walk and the read, a permission change).
-    code: str
-    #: Path-free. The store's message names an absolute path, which is logged
-    #: for the operator instead of being served to the caller.
-    message: str
-
-
-class WorkspaceWorkitemsResponse(_ForbidExtra):
-    """``GET /api/workspace/workitems`` — the cross-project answer."""
-
-    workitems: list[WorkspaceWorkitem]
-    #: Rows in ``workitems`` — after ``?limit=``.
-    count: int
-    #: Rows that matched — before ``?limit=``. ``total > count`` is the only
-    #: way a caller can tell it is seeing part of the answer.
-    total: int
-    truncated: bool
-    #: The ``?assignee=`` value as it arrived, echoed verbatim so a caller can
-    #: see what was interpreted. ``null`` when none was given.
-    assignee: Optional[str] = None
-    #: What that value resolved to, and what rows were actually matched against
-    #: (case-insensitively).
-    identities: list[str] = []
-    #: Why ``me`` could not be resolved in full — currently only
-    #: ``no_github_credential``. ``null`` when it resolved, and when no
-    #: assignee filter was given.
-    assignee_unresolved: Optional[str] = None
-    #: How many projects were walked (read *and* skipped).
-    projects: int
-    skipped: list[SkippedProject] = []
 
 
 #: What a caller may write for "me".
