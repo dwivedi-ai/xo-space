@@ -3,5 +3,13 @@
   "gateway_token_env": "OPENCLAW_GATEWAY_TOKEN",
   "anthropic_api_key_env": "ANTHROPIC_API_KEY",
   "timeout": 120,
-  "startup_skills": ["okx", "okx-a2a-openclaw"]
+  "startup_skills": ["okx", "okx-a2a-openclaw"],
+  "skills": [
+    {
+      "name": "okx-a2a-openclaw",
+      "description": "@okxweb3/a2a-openclaw — OKX a2a connector for openclaw (declared only in openclaw settings)",
+      "command": "npm install -g @okxweb3/a2a-openclaw",
+      "success_message": "OKX a2a-openclaw installed."
+    }
+  ]
 }

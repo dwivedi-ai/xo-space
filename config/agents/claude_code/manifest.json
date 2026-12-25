@@ -2,6 +2,7 @@
   "name": "claude_code",
   "boot_rank": 1,
   "binary": "claude",
+  "health_cli": {"key": "claude_cli", "env": "CLAUDE_CLI_PATH", "hosted_path": "/home/coder/.local/bin/claude"},
   "account_kind": "anthropic",
   "lifecycle": {
     "install": {"command": ["sh", "-c", "curl -fsSL https://claude.ai/install.sh | bash"], "needs": ["curl", "bash"]},

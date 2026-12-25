@@ -12,15 +12,6 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from services.cowork_agent.registry.settings import (
-    _INVALID_AGENT_ID_CHARS,
-    _LEADING_DASHES,
-    _MAX_AGENT_PAYLOAD_BYTES,
-    _TRAILING_DASHES,
-    _VALID_AGENT_ID,
-)
-
-
 # ── Time / id helpers ────────────────────────────────────────────────────────
 
 
@@ -39,8 +30,14 @@ def short_id() -> str:
 # ── Agent id normalization ───────────────────────────────────────────────────
 
 
+_VALID_AGENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$", re.IGNORECASE)
+_INVALID_AGENT_ID_CHARS = re.compile(r"[^a-z0-9_-]+", re.IGNORECASE)
+_LEADING_DASHES = re.compile(r"^-+")
+_TRAILING_DASHES = re.compile(r"-+$")
+
+
 def normalize_agent_id(value: str | None) -> str:
-    """Match OpenClaw's normalizeAgentId (session-key) rules."""
+    """An agent id as session keys spell it: lower case, ``[a-z0-9_-]``, at most 64; ``main`` when empty."""
     if value is None:
         return "main"
     trimmed = value.strip()
@@ -56,16 +53,7 @@ def normalize_agent_id(value: str | None) -> str:
     return cleaned if cleaned else "main"
 
 
-# ── Path / file safety ───────────────────────────────────────────────────────
-
-
-def _path_must_be_under_home(path: Path) -> bool:
-    home = Path.home().resolve()
-    try:
-        path.resolve().relative_to(home)
-        return True
-    except ValueError:
-        return False
+# ── Files ────────────────────────────────────────────────────────────────────
 
 
 def parse_jsonl(path: Path) -> list[dict]:
@@ -103,104 +91,7 @@ def strip_workspace_preamble(text: str) -> str:
     return text[:idx].rstrip()
 
 
-def derive_title(records: list[dict]) -> str:
-    """Extract a title from the first user message text (OpenClaw/simplified format)."""
-    for r in records:
-        if r.get("type") == "message" and r.get("message", {}).get("role") == "user":
-            content = r["message"].get("content", [])
-            for block in content:
-                if block.get("type") == "text":
-                    text = strip_workspace_preamble(block["text"].strip())
-                    if not text or text.startswith("Read HEARTBEAT.md"):
-                        continue
-                    return text[:80] + ("..." if len(text) > 80 else "")
-    return "Untitled Session"
-
-
-def derive_title_native_claude(records: list[dict]) -> str:
-    """Extract a title from native Claude Code JSONL records (type=user/assistant)."""
-    for r in records:
-        if r.get("type") != "user":
-            continue
-        # Skip runtime-injected meta records (Skill payloads etc.) so the
-        # sidebar title is never sourced from a several-thousand-character
-        # skill body when the user's first real prompt happened to load one.
-        if r.get("isMeta") is True:
-            continue
-        msg = r.get("message", {})
-        content = msg.get("content", "")
-        if isinstance(content, str):
-            text = content.strip()
-        elif isinstance(content, list):
-            text = "".join(
-                b.get("text", "") for b in content
-                if isinstance(b, dict) and b.get("type") == "text"
-            ).strip()
-        else:
-            continue
-        text = strip_workspace_preamble(text)
-        if text and not text.startswith("Read HEARTBEAT.md"):
-            return text[:80] + ("..." if len(text) > 80 else "")
-    return "Untitled Session"
-
-
-# ── Bounded file readers (used by agent-detail endpoints) ────────────────────
-
-
-def _read_text_limited(path: Path, max_bytes: int = _MAX_AGENT_PAYLOAD_BYTES) -> str | None:
-    if not path.is_file():
-        return None
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")[:max_bytes]
-    except Exception:
-        return None
-
-
-def _read_json_file_safe(path: Path) -> dict | list | None:
-    if not path.is_file():
-        return None
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return None
-
-
 # ── Secret redaction / masking ───────────────────────────────────────────────
-
-
-def _redact_secrets_nested(obj):
-    """Replace obvious credential fields; never return raw API keys."""
-    sensitive_keys = frozenset(
-        {"key", "token", "secret", "password", "accesstoken", "refreshtoken", "authorization", "apikey"}
-    )
-    if isinstance(obj, dict):
-        out = {}
-        for k, v in obj.items():
-            lk = str(k).lower()
-            if lk in sensitive_keys:
-                out[k] = "[configured]" if v else None
-            else:
-                out[k] = _redact_secrets_nested(v)
-        return out
-    if isinstance(obj, list):
-        return [_redact_secrets_nested(x) for x in obj]
-    return obj
-
-
-def _summarize_auth_profiles(profiles_obj) -> dict[str, dict]:
-    """Non-secret view of auth profile entries."""
-    if not isinstance(profiles_obj, dict):
-        return {}
-    out: dict[str, dict] = {}
-    for pid, p in profiles_obj.items():
-        if not isinstance(p, dict):
-            continue
-        row = {"provider": p.get("provider"), "mode": p.get("mode")}
-        if any(p.get(k) for k in ("key", "token", "secret", "password")):
-            row["credentials"] = "configured"
-        out[str(pid)] = row
-    return out
 
 
 #: Settings whose value is a secret, by the form of the name: ``token`` or

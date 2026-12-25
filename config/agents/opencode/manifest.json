@@ -1,6 +1,7 @@
 {
   "name": "opencode",
   "boot_rank": 6,
+  "safe_boot": true,
   "binary": "opencode",
   "account_kind": "opencode",
   "lifecycle": {

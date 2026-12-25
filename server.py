@@ -151,41 +151,9 @@ from services.swarm_api import base_url as swarm_base_url
 STAGE = (os.getenv("STAGE", "beta") or "beta").strip().lower()
 IS_LOCAL_STAGE = STAGE == "local"
 
-# Resolve runtime paths using stage-aware defaults.
-def _resolve_cli_path(env_var: str, default_cmd: str, beta_default: str) -> str:
-    configured = (os.getenv(env_var, "") or "").strip()
-    if configured:
-        if IS_LOCAL_STAGE and os.path.isabs(configured) and not os.path.exists(configured):
-            print(
-                f"⚠️ {env_var} points to missing path: {configured}. "
-                f"Falling back to '{default_cmd}' from PATH."
-            )
-        elif IS_LOCAL_STAGE:
-            return configured
-        else:
-            return configured
-
-    if IS_LOCAL_STAGE:
-        discovered = shutil.which(default_cmd)
-        if discovered:
-            return discovered
-        return default_cmd
-
-    return beta_default
-
-
-# Claude Code CLI path
-CLAUDE_CLI_PATH = _resolve_cli_path(
-    env_var="CLAUDE_CLI_PATH",
-    default_cmd="claude",
-    beta_default="/home/coder/.local/bin/claude",
-)
-# Codex CLI path
-CODEX_CLI_PATH = _resolve_cli_path(
-    env_var="CODEX_CLI_PATH",
-    default_cmd="codex",
-    beta_default="codex",
-)
+# The command of each agent that /health names, from the agents' manifests.
+from services.cowork_agent.registry.agent_registry import health_clis
+AGENT_CLIS = health_clis(local=IS_LOCAL_STAGE)
 
 
 # =============================================================================
@@ -471,9 +439,8 @@ async def lifespan(app: FastAPI):
     _src = get_auth_state().get("token_source", "none")
     print(f"   Chat API auth: {'enabled (' + _src + ')' if _tok else 'not set'}")
     print(f"   Stage: {STAGE}")
-    print(f"   Claude CLI: {CLAUDE_CLI_PATH}")
-    print(f"   Codex CLI: {CODEX_CLI_PATH}")
-    print("   Skills: .agents/skills + AGENTS.md (Codex-native)")
+    from services.cowork_agent.registry.agent_registry import installed_runtimes
+    print(f"   Agents installed: {', '.join(m.name for m in installed_runtimes()) or 'none'}")
     startup_auth_session_id = os.getenv("XO_AUTH_SESSION_ID", "").strip()
     startup_poll_token = os.getenv("XO_POLL_TOKEN", "").strip()
     if XO_API_KEY:
@@ -965,8 +932,7 @@ async def health_check():
         "chat_api_url": swarm_base_url(),
         "stage": STAGE,
         "auth": get_auth_state(),
-        "claude_cli": CLAUDE_CLI_PATH,
-        "codex_cli": CODEX_CLI_PATH,
+        **AGENT_CLIS,
     }
 
 

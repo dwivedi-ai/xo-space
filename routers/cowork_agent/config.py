@@ -6,7 +6,7 @@ ollama, local, openai-subscription). Responses here shape what the UI sees in pr
 and the settings screen.
 
 Provider onboarding recipes now come from the active agent's manifest
-(`config/agents/<agent>.json` → `providers.*`) instead of an inline dict,
+(`config/agents/<agent>/manifest.json` → `providers.*`) instead of an inline dict,
 so adding a provider (or swapping agents) is a config change.
 """
 
@@ -118,9 +118,9 @@ async def disconnect_provider_key(provider_id: str):
     """Remove a settings-env provider's keys from the agent's config file.
 
     Only defined for `settings_env` recipes (gateway-style providers), which
-    write into the agent's JSON config and would otherwise stay active — e.g.
-    an OpenRouter `ANTHROPIC_AUTH_TOKEN` outranks a native Claude login, so a
-    user needs a way to fall back. The legacy `.env` + CLI-verb providers have
+    write into the agent's JSON config and would otherwise stay active: a
+    gateway's token can outrank the CLI's own login, so a user needs a way to
+    fall back. The legacy `.env` + CLI-verb providers have
     no defined teardown, so disconnect isn't offered for them.
     """
     recipe = get_active_agent().providers.get(provider_id)
@@ -158,7 +158,7 @@ def get_workspace_config():
     new-project picker keeps working. We also surface each installed
     backend's native home so the frontend's
     ``agentNameForWorkspace(workspaceDirectory)`` lookup can recognize
-    backend-specific paths like ``~/.openclaw/agents/<id>`` and route
+    backend-specific paths under ``~/.<backend>/`` and route
     chats accordingly — without that, every chat falls back to the
     active backend's default agent regardless of which sidebar agent
     the user picked.
@@ -182,7 +182,7 @@ def get_workspace_config():
     roots: dict[str, str] = {default_backend: projects_root}
 
     # Add each installed backend's native home so the frontend can match
-    # backend-specific paths (~/.openclaw/agents/<id>, ~/.hermes/profiles/<name>).
+    # backend-specific paths.
     for name, manifest in _discover_manifests().items():
         # Don't overwrite the active backend's xo-projects entry.
         roots.setdefault(name, str(manifest.home_dir))

@@ -8,7 +8,7 @@ Responsibilities:
 * Walk every workspace project, enumerate its Claude jsonls, tail
   each via :mod:`ingest.jsonl_tail` (offsets persisted across
   restarts).
-* Normalise lines through :mod:`ingest.pii_filter` and yield
+* Normalise lines through :mod:`pii_filter` and yield
   sink-consumable events.
 * **Pair** ``TaskCreateObserved`` events with their matching
   ``ToolResultObserved`` to recover the user-visible task id
@@ -37,22 +37,22 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from services.cowork_agent.visualizer.discovery import iter_sessionslist_rows
-from services.cowork_agent.visualizer.ingest import jsonl_tail, pii_filter
+from services.cowork_agent.visualizer.ingest import jsonl_tail
 from services.cowork_agent.visualizer.ingest.events import (
     Event,
     FileTouched,
     MessageObserved,
     SessionFirstSeen,
     TaskCreated,
-    TaskCreateObserved,
-    ToolResultObserved,
     UsageObserved,
     compute_latency_ms,
 )
 from services.cowork_agent.visualizer.project_index import project_id_for_cwd
 from services.cowork_agent.visualizer.workspace_index import list_project_ids
 from services.cowork_agent.project_layout import xo_projects_root
+from services.cowork_agent.adapters.claude_code import pii_filter
 from services.cowork_agent.adapters.claude_code._project_encoding import encode_path
+from services.cowork_agent.adapters.claude_code.pii_filter import TaskCreateObserved, ToolResultObserved
 
 logger = logging.getLogger(__name__)
 

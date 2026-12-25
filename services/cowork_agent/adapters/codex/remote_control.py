@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 from urllib.parse import quote
 
-from services.cowork_agent.providers_status_lib import codex_oauth_connected
+from services.cowork_agent.adapters.codex.lifecycle.login import signed_in
 from services.cowork_agent.adapters.codex.lifecycle import find_binary
 from services.cowork_agent.registry.agent_registry import get_agent, installed
 from utils.commands import CommandResult, run
@@ -394,7 +394,7 @@ def _status_view(
     connection = remote.get("connection") or {}
     return {
         "running": bool(daemon.get("running")),
-        "login_present": codex_oauth_connected(),
+        "login_present": signed_in(),
         "session_url": None,  # codex pairs by code, not by link
         "pid": daemon.get("pid"),
         "name": connection.get("server_name") or (enrollment or {}).get("server_name"),

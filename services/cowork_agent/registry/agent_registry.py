@@ -20,8 +20,9 @@ which agent answers, on every call:
   `DEFAULT_AGENT`, when `AGENT_NAME` is unset), else `default_runtime()`.
 * `default_runtime()`: what a thread runs on when nobody chose. The first
   runtime among the Space setting (the runtime policy's `default`, mirrored
-  here by storm), `AGENT_NAME` and `DEFAULT_AGENT`; else `opencode`, whatever
-  else is signed in: it works without an account, and boot installs it. While
+  here by storm), `AGENT_NAME` and `DEFAULT_AGENT`; else the runtime whose
+  manifest says `"safe_boot": true`, whatever else is signed in: it works
+  without an account, and boot installs it. While
   that one (`wanted_runtime()`) isn't installed, the runtime standing in for
   it (`services/runtime_lifecycle/stand_in.py`).
 
@@ -205,7 +206,6 @@ def _discover_manifests() -> dict[str, AgentManifest]:
 
 
 _MANIFESTS: dict[str, AgentManifest] | None = None
-_SAFE_BOOT = "opencode"
 _preferred: str | None = None
 _stand_in: tuple[str, str] | None = None     # (the wanted runtime, the one answering for it)
 _warned: set[tuple[str, str]] = set()
@@ -320,7 +320,36 @@ def chosen(name: str) -> str:
 def wanted_runtime() -> str:
     """`default_runtime()` before asking whether it is installed."""
     names = {m.name for m in runtimes()}
-    return next((n for n in (_preferred, *_env_agents()) if n in names), _SAFE_BOOT)
+    return next((n for n in (_preferred, *_env_agents()) if n in names), None) or _safe_boot()
+
+
+def _safe_boot() -> str:
+    """The runtime whose manifest says ``safe_boot``: what a Space with nothing configured starts on."""
+    found = next((m.name for m in runtimes() if m.raw.get("safe_boot")), None)
+    if found is None:
+        raise ValueError(f"no runtime is the safe boot: put \"safe_boot\": true in one manifest under {_MANIFEST_DIR}")
+    return found
+
+
+def health_clis(*, local: bool) -> dict[str, str]:
+    """The command of each agent whose manifest has a ``health_cli``, by the name ``/health`` gives it.
+
+    ``health_cli`` holds that name (``key``), the setting that changes the command (``env``) and, where a hosted
+    Space keeps it somewhere else than on PATH, its ``hosted_path``. ``local`` looks the command up on PATH.
+    """
+    out: dict[str, str] = {}
+    for agent in all_agents():
+        entry = agent.raw.get("health_cli")
+        if not entry:
+            continue
+        configured = (os.getenv(entry["env"]) or "").strip()
+        if configured and local and os.path.isabs(configured) and not os.path.exists(configured):
+            print(f"⚠️ {entry['env']} points to missing path: {configured}. "
+                  f"Falling back to '{agent.binary}' from PATH.")
+            configured = ""
+        out[entry["key"]] = configured or (
+            (shutil.which(agent.binary) or agent.binary) if local else entry.get("hosted_path", agent.binary))
+    return out
 
 
 def resolve_runtime(name: str) -> str:
