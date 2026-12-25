@@ -11,8 +11,9 @@ Two responsibilities:
    preserved. Also reflect writes into `os.environ` so the current
    process picks up new values without a restart.
 
-The `.env` file lives at the repo root next to `server.py`. We refuse
-to write paths that don't resolve under that root — defense in depth
+The `.env` file lives at the repo root next to `server.py`, or where
+`XO_SPACE_ENV_FILE` says (the new install, whose program folder is never
+edited). We refuse to write any other path outside that root — defense in depth
 against being tricked into editing arbitrary files.
 """
 
@@ -96,8 +97,10 @@ def upsert_env(updates: dict[str, str], *, env_path: Path | None = None) -> Path
     automatically because dotenv treats unquoted values as plain strings
     and most of our values are simple repo names / hex secrets.
     """
-    target = (env_path or _DEFAULT_ENV_PATH).resolve()
-    if not str(target).startswith(str(_REPO_ROOT.resolve())):
+    named = os.environ.get("XO_SPACE_ENV_FILE", "").strip()
+    own = Path(named).expanduser().resolve() if named else None
+    target = (env_path or own or _DEFAULT_ENV_PATH).resolve()
+    if target != own and not str(target).startswith(str(_REPO_ROOT.resolve())):
         raise ValueError(
             f".env upsert refused: {target} is outside the repo root {_REPO_ROOT}"
         )
@@ -128,6 +131,9 @@ def upsert_env(updates: dict[str, str], *, env_path: Path | None = None) -> Path
         for key, value in remaining.items():
             out_lines.append(f"{key}={value}")
 
+    if target == own and not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.touch(mode=0o600)
     target.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
 
     # Reflect into the running process. Done AFTER the file write so

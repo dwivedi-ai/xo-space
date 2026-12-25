@@ -21,7 +21,9 @@ which agent answers, on every call:
 * `default_runtime()`: what a thread runs on when nobody chose. The first
   runtime among the Space setting (the runtime policy's `default`, mirrored
   here by storm), `AGENT_NAME` and `DEFAULT_AGENT`; else `opencode`, whatever
-  else is signed in: it works without an account, and boot installs it.
+  else is signed in: it works without an account, and boot installs it. While
+  that one (`wanted_runtime()`) isn't installed, the runtime standing in for
+  it (`services/runtime_lifecycle/stand_in.py`).
 
 A name in either variable that matches no manifest raises, so a typo stops the
 boot instead of turning the Space into another agent's.
@@ -206,6 +208,7 @@ def _discover_manifests() -> dict[str, AgentManifest]:
 _MANIFESTS: dict[str, AgentManifest] | None = None
 _SAFE_BOOT = "opencode"
 _preferred: str | None = None
+_stand_in: tuple[str, str] | None = None     # (the wanted runtime, the one answering for it)
 
 
 def _ensure_loaded() -> dict[str, AgentManifest]:
@@ -295,8 +298,25 @@ def installed_runtimes() -> list[AgentManifest]:
     return [m for m in runtimes() if _cli_installed(m)]
 
 
+def set_stand_in(wanted: str, name: str | None) -> None:
+    """`name` answers while `wanted` isn't installed; None: nobody stands in. Only `stand_in.refresh` calls this."""
+    global _stand_in
+    _stand_in = (wanted, name) if name else None
+
+
 def default_runtime() -> str:
     """The runtime a thread runs on when nobody chose (see the module docstring)."""
+    wanted = wanted_runtime()
+    return _stand_in[1] if _stand_in is not None and _stand_in[0] == wanted else wanted
+
+
+def chosen(name: str) -> str:
+    """`name`, or the runtime it stands in for: what settings show and save, so a stand-in is never saved."""
+    return _stand_in[0] if _stand_in is not None and name == default_runtime() == _stand_in[1] else name
+
+
+def wanted_runtime() -> str:
+    """`default_runtime()` before asking whether it is installed."""
     names = {m.name for m in runtimes()}
     return next((n for n in (_preferred, *_env_agents()) if n in names), _SAFE_BOOT)
 

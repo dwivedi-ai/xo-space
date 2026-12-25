@@ -17,6 +17,8 @@
     ├── secrets/       credentials (and ui-writer.key, the UI proxy's save key)
     ├── engine/        storm's store (xo.db): sessions, turns, chats, review;
     │                  turns/ holds each turn's raw CLI output
+    ├── install/       the xo-space command's own state: its settings, locks and the
+    │                  database backups from before each update
     ├── upkeep/        what the storage upkeep did, and its working files
     ├── run/           live processes' folders and the engine lock; nothing to keep
     ├── cache/         safe to delete: rebuilt automatically

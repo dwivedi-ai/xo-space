@@ -22,6 +22,7 @@ from starlette.background import BackgroundTask
 from routers.browser_guard import is_local_mutation
 from routers.branding import router as branding_router
 from routers.theme import router as theme_router
+from services import supervised
 
 # Bundled UI (space_ui/ at the repo root); SPACE_DIR env var overrides, e.g.
 # to point at a live xo-atlas checkout during UI development.
@@ -67,8 +68,14 @@ async def space_server_stop(request: Request):
         await asyncio.sleep(0.4)
         os.kill(os.getpid(), signal.SIGTERM)
 
+    if supervised.on():
+        try:
+            supervised.request_stop()
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail=f"Could not tell the supervisor to stop: {exc}. "
+                                                        "Run xo-space stop instead.")
     asyncio.get_running_loop().create_task(_terminate_soon())
-    return {"status": "stopping", "restart": "./cowork-api.sh start"}
+    return {"status": "stopping", "restart": "xo-space start" if supervised.on() else "./cowork-api.sh start"}
 
 
 @router.post("/server/restart")

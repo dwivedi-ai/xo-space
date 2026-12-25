@@ -315,14 +315,14 @@ async def _install_template_runtime() -> None:
 
 async def _install_default_runtime() -> None:
     """With no agent named and no Space default chosen, install the default runtime when missing; non-fatal."""
-    from services.cowork_agent.registry.agent_registry import default_runtime, named_agent, preferred_runtime
+    from services.cowork_agent.registry.agent_registry import named_agent, preferred_runtime, wanted_runtime
     from services.cowork_agent.storm.records.ledger import XO
     from services.runtime_lifecycle import jobs
 
     if _boot_installs_disabled() or named_agent() or preferred_runtime():
         return
     try:
-        job = await jobs.boot_install(default_runtime(), by=XO)
+        job = await jobs.boot_install(wanted_runtime(), by=XO)
     except Exception as exc:  # noqa: BLE001 - a missing CLI degrades its runtime, never the boot
         print(f"⚠️ installing the default runtime failed (non-fatal): {exc}")
         return
@@ -1087,6 +1087,10 @@ async def app_restart():
     # Timestamped marker: a restart kills every in-flight subprocess (e.g. a
     # pending auth login); correlate this line with mid-flow failures.
     print(f"[app] restart requested at {datetime.datetime.now().isoformat()}, killing process tree")
+    from services import supervised
+    if supervised.on():         # xo-space's supervisor starts it again
+        supervised.end_soon()
+        return {"status": "accepted", "message": "Restart triggered in background"}
     script = (Path(__file__).resolve().parent / "cowork-api.sh").resolve()
     if not script.exists() or not script.is_file():
         raise HTTPException(status_code=404, detail="App restart script not found")

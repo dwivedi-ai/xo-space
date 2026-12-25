@@ -5,6 +5,8 @@
                                        and why not: login, failure, usage limit with its windows, each
                                        window's share used from the space advisory; the limit is null on
                                        a server that runs no engine). Asking reads usage again soon.
+                                       ``choice``: {agent, wanted, state, message}: which one answers when
+                                       nobody picks (ready, standing_in, signed_out or none_installed)
   GET /api/chat/runtimes/{name}/models that runtime's models and efforts
   GET /api/chat/runtime-policy         the Space's runtime policy and the one that applies
   PUT /api/chat/runtime-policy         {allowed?, default?, preferences?, fallback?}: replaces it
@@ -40,9 +42,8 @@ from services.cowork_agent.storm.engine.catalog_rows import last_used, runtime_r
 from services.cowork_agent.storm import engine as storm_engine, health, runtime_policy
 from services.errors import ServiceError
 from services.cowork_agent.storm.engine import EngineUnavailable, load_runtime, runtime_providers
-from services.cowork_agent.registry.agent_registry import default_runtime
 from services.cowork_agent.adapters.loader import list_capability_providers
-from services.runtime_lifecycle import registry as runtime_lifecycle
+from services.runtime_lifecycle import registry as runtime_lifecycle, stand_in
 from services.runtime_lifecycle.state import state as lifecycle_state
 
 router = APIRouter()
@@ -88,10 +89,12 @@ async def _describe(name: str, runtime: Runtime, default: str) -> dict:
 async def list_runtimes() -> dict:
     """The server's agent (what a new chat runs on) comes first, so a client
     that takes the first entry picks it."""
-    default = default_runtime()
+    choice = await stand_in.refresh()         # bounded; a CLI installed or removed outside XO counts at once
+    default = choice.agent
     found = [(name, rt) for name in runtime_providers() if (rt := load_runtime(name)) is not None]
     found.sort(key=lambda pair: pair[0] != default)
-    return {"runtimes": list(await asyncio.gather(*(_describe(name, rt, default) for name, rt in found)))}
+    return {"runtimes": list(await asyncio.gather(*(_describe(name, rt, default) for name, rt in found))),
+            "choice": choice.as_dict()}
 
 
 @router.get("/api/chat/runtimes/{name}/models")
