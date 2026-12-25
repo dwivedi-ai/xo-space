@@ -5,10 +5,10 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from services.cowork_agent.registry.adapter_registry import list_adapters
+from services.cowork_agent.registry.agent_registry import all_agents
 
 UI = Path(__file__).resolve().parents[1] / "space_ui"
-AGENTS = tuple(list_adapters())   # every agent the registry discovers, never a hand-kept list
+AGENTS = tuple(a.name for a in all_agents())   # every agent the registry discovers, never a hand-kept list
 
 
 class AgentNeutralViewsTests(unittest.TestCase):

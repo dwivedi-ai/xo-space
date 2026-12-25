@@ -19,8 +19,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from services.cowork_agent.registry.agent_registry import get_active_agent
-from services.cowork_agent.registry.adapter_registry import list_adapters
+from services.cowork_agent.registry.agent_registry import all_agents, get_active_agent
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.helpers import normalize_agent_id
 
@@ -67,7 +66,7 @@ def get_agent_detail(agent_id: str) -> dict | None:
     returns the first non-None result (an id is owned by one backend in
     practice). Returns None if no backend recognizes it.
     """
-    for name in list_adapters():
+    for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("agents", agent=name)
         getter = getattr(mod, "get_detail", None) if mod else None
         if getter:
@@ -120,7 +119,7 @@ def delete_agent(agent_id: str):
     """Delete an agent, resolved to whichever backend owns the id. Backends
     without a delete contract (openclaw / claude_code today) return None, so an
     unknown id falls through to a generic 404."""
-    for name in list_adapters():
+    for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("agents", agent=name)
         deleter = getattr(mod, "delete", None) if mod else None
         if deleter:
@@ -135,7 +134,7 @@ def delete_agent(agent_id: str):
 
 @router.patch("/api/agents/{agent_id}")
 def patch_agent(agent_id: str, body: UpdateAgentBody):
-    for name in list_adapters():
+    for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("agents", agent=name)
         patcher = getattr(mod, "patch", None) if mod else None
         if patcher:

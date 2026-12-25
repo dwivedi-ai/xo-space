@@ -93,8 +93,8 @@ class SeamOrderTests(unittest.TestCase):
         self.assertEqual(reg.space_agent(), self.exception)
         self.assertEqual(reg.get_active_agent().name, self.exception)
         self.assertEqual(reg.default_runtime(), self.ranked[0])       # threads still run on a runtime
-        module = try_load_capability("adapter")
-        self.assertEqual(module.__name__, f"services.cowork_agent.adapters.{self.exception}.adapter")
+        module = try_load_capability("routes")
+        self.assertEqual(module.__name__, f"services.cowork_agent.adapters.{self.exception}.routes")
 
     def test_a_runtime_space_follows_the_setting_without_a_restart(self) -> None:
         os.environ["AGENT_NAME"] = self.ranked[0]

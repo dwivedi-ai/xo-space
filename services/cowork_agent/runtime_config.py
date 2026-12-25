@@ -646,20 +646,6 @@ async def runtime_status() -> dict[str, Any]:
     # Filesystem diagnostics stay off the event loop; only the applied,
     # binary-less agent needs a live check. Inactive runtimes are not probed.
     status = await asyncio.to_thread(_runtime_status)
-    for source in status["agents"]:
-        if not source["active"] or source["binary_available"] is not None:
-            continue
-        from services.cowork_agent.engine.dispatcher import AgentDispatcher
-
-        try:
-            async with asyncio.timeout(_AGENT_HEALTH_TIMEOUT_SECONDS):
-                health = await AgentDispatcher(source["name"]).health()
-            ok = health.get("ok") if isinstance(health, dict) else None
-            source["health_ok"] = ok if isinstance(ok, bool) else None
-        except Exception:
-            # Setup must remain usable when the runtime is down. Do not expose
-            # arbitrary adapter diagnostics or exception text (possibly secrets).
-            source["health_ok"] = False
     return status
 
 
