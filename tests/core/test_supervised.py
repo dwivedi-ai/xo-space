@@ -17,6 +17,10 @@ from starlette.requests import Request
 
 from app.routers import space
 from app.core import supervised
+from app.core.paths import ENV_FILE
+from app.integrations.github import git_auth
+from app.routers.projects import backup
+from app.schemas.projects.backup import SetupBody
 from app.services.settings import service as runtime_config
 from app.services.backup import config as sync_config
 from app.services.doctor import inventory
@@ -89,6 +93,22 @@ class EnvFileTests(Hooks):
             with self.assertRaises(ValueError):
                 sync_config.upsert_env({"BACKUP_PASSWORD": "x"}, env_path=self.root / "elsewhere.env")
             self.assertEqual(os.environ["BACKUP_PASSWORD"], "two")
+
+    async def test_messages_name_the_file_that_is_read(self) -> None:
+        self.assertEqual(supervised.env_file(), self.root / "state" / "settings" / "space.env")
+        with mock.patch.dict(os.environ, {"XO_SPACE_ENV_FILE": str(self.root / "own.env")}):
+            self.assertEqual(supervised.env_file(), self.root / "own.env")
+        with mock.patch.object(git_auth.github_connector, "get_github_token", return_value=None), \
+                mock.patch.object(backup.crypto, "check_gpg_available"), \
+                mock.patch.dict(os.environ, {git_auth.ENV_GITHUB_PAT: "", "BACKUP_PASSWORD": ""}):
+            for on, file in (("1", supervised.env_file()), ("", ENV_FILE)):
+                with mock.patch.dict(os.environ, {"XO_SPACE_SUPERVISED": on}):
+                    with self.assertRaises(git_auth.AuthMissingError) as told:
+                        await git_auth.resolve_auth()
+                    self.assertIn(f" in {file}.", str(told.exception))
+                    with self.assertRaises(HTTPException) as refused:
+                        await backup.setup(SetupBody(passphrase="long enough for this test"))
+                    self.assertIn(f" to {file}.", refused.exception.detail["suggestion"])
 
     def test_without_it_the_checkouts_env_is_the_one(self) -> None:
         os.environ.pop("XO_SPACE_ENV_FILE", None)

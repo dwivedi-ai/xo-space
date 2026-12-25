@@ -330,17 +330,17 @@
     },
     "launchpad_url_missing": {
       "message": "This Space doesn't say which Launchpad to use.",
-      "fix": "Set XO_LAUNCHPAD_URL in the Space's .env to the Launchpad of the XO that issued XO_API_KEY, then restart the Space.",
+      "fix": "Set XO_LAUNCHPAD_URL in the Space's settings file (~/.quirq/settings/space.env, or .env in a git install) to the Launchpad of the XO that issued XO_API_KEY, then restart the Space.",
       "action": "manual"
     },
     "launchpad_key_invalid": {
       "message": "Launchpad rejected this Space's XO key.",
-      "fix": "The key must come from the same XO as this Launchpad. Check that XO_LAUNCHPAD_URL in the Space's .env points at that XO's Launchpad; if it does, renew XO_API_KEY.",
+      "fix": "The key must come from the same XO as this Launchpad. Check that XO_LAUNCHPAD_URL in the Space's settings file (~/.quirq/settings/space.env, or .env in a git install) points at that XO's Launchpad; if it does, renew XO_API_KEY.",
       "action": "sign_in_xo"
     },
     "launchpad_not_here": {
       "message": "There is no Launchpad at this address.",
-      "fix": "Correct XO_LAUNCHPAD_URL in the Space's .env: it must be the Launchpad of the XO that issued XO_API_KEY. Then restart the Space.",
+      "fix": "Correct XO_LAUNCHPAD_URL in the Space's settings file (~/.quirq/settings/space.env, or .env in a git install): it must be the Launchpad of the XO that issued XO_API_KEY. Then restart the Space.",
       "action": "manual"
     },
     "launchpad_cli_missing": {

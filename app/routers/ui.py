@@ -30,10 +30,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Match, Route
 
-from app.core.paths import ENV_FILE
 from app.core import background, supervised
 from app.services import ui_build
-from app.core.storage.paths import quirq_state_dir
 from app.services.ui_build import Build, UiBuildError
 
 _FOREVER = "public, max-age=31536000, immutable"
@@ -197,18 +195,14 @@ def _with_versioned_links(page: str, build: Build) -> str:
     return page[:at.end()] + head + page[at.end():] if at else head + page
 
 
-def _env_file() -> str:
-    """Where ``XO_UI_DIR`` goes: a checkout reads its ``.env``, an install from a download its ``space.env``."""
-    return str(quirq_state_dir() / "settings" / "space.env" if supervised.on() else ENV_FILE)
-
-
 def _page(request: Request) -> Response:
     try:
         build = builds()[0]
         text = (build.folder / "index.html").read_text(encoding="utf-8")
     except (UiBuildError, OSError) as exc:
         reason = str(exc) if isinstance(exc, UiBuildError) else "The page's file couldn't be read."
-        return HTMLResponse(_NOT_THERE.format(reason=html.escape(reason), env_file=html.escape(_env_file())), status_code=503,
+        text = _NOT_THERE.format(reason=html.escape(reason), env_file=html.escape(str(supervised.env_file())))
+        return HTMLResponse(text, status_code=503,
                             headers={"Cache-Control": "no-store", "Vary": "Accept"})
     body = _with_versioned_links(text, build).encode("utf-8")
     headers = {"Cache-Control": _CHECK_EACH_TIME, "X-XO-UI-Version": build.version, "Vary": "Accept, Accept-Encoding",

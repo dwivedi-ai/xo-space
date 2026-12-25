@@ -13,6 +13,7 @@ import os
 import signal
 from pathlib import Path
 
+from app.core.paths import ENV_FILE
 from app.core.storage.paths import quirq_state_dir
 
 _ending: set[asyncio.Task] = set()
@@ -20,6 +21,14 @@ _ending: set[asyncio.Task] = set()
 
 def on() -> bool:
     return os.getenv("XO_SPACE_SUPERVISED") == "1"
+
+
+def env_file() -> Path:
+    """The settings file a person edits: a git checkout's ``.env``; ``settings/space.env`` in the state folder of an
+    install from a download, whose own ``.env`` is replaced by every update."""
+    if named := os.getenv("XO_SPACE_ENV_FILE", "").strip():
+        return Path(named).expanduser()
+    return quirq_state_dir() / "settings" / "space.env" if on() else ENV_FILE
 
 
 def stop_file() -> Path:

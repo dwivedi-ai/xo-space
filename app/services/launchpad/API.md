@@ -113,7 +113,7 @@ Reads files only, answers in milliseconds; call it whenever the panel opens.
   machine's own `gh auth login`, reused, so nobody signs in twice), `env`
   (`GH_TOKEN`/`GITHUB_TOKEN` in the Space's environment); `null` with
   `github_connected: false` when there is none. Its scopes are checked by preflight.
-- `launchpad_web_url`: Launchpad's website, from `XO_LAUNCHPAD_WEB_URL` in the Space's `.env`
+- `launchpad_web_url`: Launchpad's website, from `XO_LAUNCHPAD_WEB_URL` in the Space's settings file (`~/.quirq/settings/space.env`, or `.env` in a git install)
   (set with or without its `/launchpad`; sent without).
   "Open in Launchpad" is `<launchpad_web_url>/launchpad/<app id>`. Null when unset: show no
   link, and never a default. It is not `XO_LAUNCHPAD_URL`, the API, which has no pages.
@@ -316,7 +316,7 @@ Timing: the build is asked about every 3 s and the release every 2 s
 | `github_workflow_scope` | the token lacks `workflow` (or `repo`); also when Launchpad's workflow write is refused | `scopes`, `source` |
 | `github_unreachable` | GitHub down or rate-limited (while a build is followed: for about a minute, not one missed look) | |
 | `launchpad_key_missing` / `launchpad_key_invalid` | no XO key / rejected (the message names the Launchpad URL) | |
-| `launchpad_url_missing` | `XO_LAUNCHPAD_URL` is not set in the Space's `.env`; there is no default | |
+| `launchpad_url_missing` | `XO_LAUNCHPAD_URL` is not set in the Space's settings file (`~/.quirq/settings/space.env`, or `.env` in a git install); there is no default | |
 | `launchpad_not_here` | the address in `XO_LAUNCHPAD_URL` has no Launchpad (a bare HTTP 404) | |
 | `launchpad_forbidden` | Launchpad refused the account (access or plan, HTTP 402/403) | |
 | `launchpad_limit` | app limit (HTTP 429) | |
