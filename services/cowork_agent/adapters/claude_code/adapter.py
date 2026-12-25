@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.core.paths import AGENTS_DIR
+
 
 def config_dir() -> Path | None:
     """``CLAUDE_CONFIG_DIR``: where the CLI keeps its credentials and ``.claude.json`` instead; None when unset."""
@@ -27,7 +29,7 @@ class ClaudeCodeAdapter:
 
     def __init__(self, config: dict[str, Any]):
         self.config = config
-        self.commands = json.loads((Path(__file__).parents[4] / "config/agents/claude_code/manifest.json").read_text())
+        self.commands = json.loads((AGENTS_DIR / "claude_code" / "manifest.json").read_text())
 
     def cli_env(self) -> dict[str, str]:
         """The environment the ``auth status`` probe behind ``/providers/status``

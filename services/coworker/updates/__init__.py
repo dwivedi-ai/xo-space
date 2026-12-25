@@ -35,14 +35,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.core.paths import REPO_ROOT
 from services.coworker.updates import checkout
 from services.errors import ServiceError
 from services.git_safe import GitFailed, files_differ_from, ls_remote_heads
 from utils.commands import spawn_detached
 from utils.runtime_env import quirq_state_dir
 
-#: The checkout this server runs from.
-REPO_ROOT = Path(__file__).resolve().parents[3]
 SPACE_REPO = "https://github.com/quirq-ai/xo-space.git"
 COWORKER_REPO = "https://github.com/sharmasuraj0123/xo-coworker.git"
 SPACE_DIR = Path("/opt/xo-space")
