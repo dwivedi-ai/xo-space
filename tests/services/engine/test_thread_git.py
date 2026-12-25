@@ -5,7 +5,6 @@ change is one ``thread.git`` event."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import shutil
 import tempfile
@@ -15,7 +14,6 @@ from unittest import mock
 
 from app.services.engine.ports import iso
 from app.services.worktrees import service, state, tracking, trees
-from app.core.errors import ServiceError
 from app.core.git_safe import GitFailed
 from tests.kits.worktrees_kit import git_env, head, repo, sh
 import httpx

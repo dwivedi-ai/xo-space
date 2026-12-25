@@ -132,7 +132,7 @@ class ReadFileAtCommitTests(RepoFixture):
         from app.services.projects.files.history import read_file_at_commit
 
         git(self.root, "init", "-q")
-        project = self.make_project("inner", repo=False)
+        self.make_project("inner", repo=False)
         outer = self.commit_file(self.root, "inner/file.md", "x\n", "outer")
 
         out = read_file_at_commit("inner", "file.md", outer)

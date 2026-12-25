@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import sys
 import types
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest import mock
 

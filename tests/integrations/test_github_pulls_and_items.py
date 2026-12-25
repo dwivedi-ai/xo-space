@@ -24,7 +24,6 @@ from fastapi.testclient import TestClient
 
 from app.services.issues import sync as github_poller
 from app.core.paths import project_layout
-from app.services.issues import actions as issue_actions
 from app.integrations.github import issues
 from app.integrations.github.issues import GhResult, RateLimit
 from app.services.issues import mirror as github_mirror

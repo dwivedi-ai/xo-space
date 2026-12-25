@@ -10,7 +10,7 @@ import pytest
 from app.agents.shared.contract import RuntimeFailure
 from app.agents.opencode.runtime import config, session
 from app.agents.opencode.runtime.gate import OpencodeGate
-from tests.fakes import expect, install, scenario
+from tests.fakes import install, scenario
 
 LIMIT = 64 * 1024 * 1024
 OPENCODE_MCP = [{"name": "deadsrv", "status": {"status": "failed", "error": "ECONNREFUSED"}},

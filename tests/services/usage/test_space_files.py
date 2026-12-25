@@ -150,7 +150,7 @@ class WorkspaceViewFileTests(unittest.TestCase):
         outlast the default 30 s window and make the second call due again —
         a wall-clock flake, and a hermeticity leak besides."""
         with tempfile.TemporaryDirectory() as tmp:
-            root = _workspace(tmp)
+            _workspace(tmp)
             with patch.dict(
                 os.environ,
                 {

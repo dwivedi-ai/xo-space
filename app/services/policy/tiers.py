@@ -134,11 +134,9 @@ from app.services.policy.command_tables import (
     _spec,
     _wrapper,
 )
-from app.services.policy.command_words import FLAG_ALIASES, _SHORT_FLAGS, is_flag_run
+from app.services.policy.command_words import is_flag_run
 from app.services.policy.file_access import _PLACE_WORDS, _guard, _unverifiable  # noqa: F401
-from app.services.policy.git_access import _git_push, _git_read, _is_git_local, _lists_only, _pathspec
 from app.services.policy.judgement import EDIT_INSIDE, GIT_LOCAL, GIT_READ  # noqa: F401
-from app.services.policy.text_programs import _SED_PRINT_COMMANDS, _SED_SAFE_FLAGS
 
 #: A plan the agent asks to go ahead with (a plan mode's end): the person
 #: approving it is the point, so it is asked, in its own words.

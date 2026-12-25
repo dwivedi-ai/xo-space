@@ -19,11 +19,8 @@ app/routers/usage.py). The SQL, the cutoff filter, the per-profile
 enumeration order, and the choice to use SQL over ``hermes insights``
 subprocess are all preserved. No new SQL, no schema migration.
 
-The file-shaped contract methods (``get_session_files``, ``parse_file``,
-``build_summary``) are no-ops here because hermes has no per-session JSONL
-transcript. Calling ``/openclaw/usage/*`` against an ``AGENT_NAME=hermes``
-deployment therefore returns empty — matching upstream which never added
-hermes to those endpoints.
+Hermes has no per-session JSONL transcript, so it offers no file-shaped
+methods (``get_session_files``, ``parse_file``).
 """
 from __future__ import annotations
 
@@ -94,43 +91,6 @@ def _read_sessions(cutoff_epoch: float) -> list[tuple]:
         finally:
             conn.close()
     return rows
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Contract — file-shaped methods (/openclaw/usage/*)
-# Hermes has no per-session JSONL; return empty. Upstream never wired
-# /openclaw/usage/* to hermes data, so this is a no-regression stub.
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def get_session_files(*, agent_id: Optional[str] = None) -> list[str]:
-    return []
-
-
-def parse_file(
-    path: str,
-    *,
-    start_ms: Optional[int] = None,
-    end_ms: Optional[int] = None,
-) -> tuple[dict, list]:
-    return {}, []
-
-
-def build_summary(meta: dict, entries: list) -> dict:
-    return {
-        "sessionId": None, "sessionFile": None,
-        "firstActivity": None, "lastActivity": None, "durationMs": None,
-        "activityDates": [],
-        "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0,
-        "totalCost": 0.0, "inputCost": 0.0, "outputCost": 0.0,
-        "cacheReadCost": 0.0, "cacheWriteCost": 0.0, "missingCostEntries": 0,
-        "dailyBreakdown": [], "dailyMessageCounts": [], "dailyLatency": [],
-        "dailyModelUsage": [],
-        "messageCounts": {"total": 0, "user": 0, "assistant": 0,
-                          "toolCalls": 0, "toolResults": 0, "errors": 0},
-        "toolUsage": {"totalCalls": 0, "uniqueTools": 0, "tools": []},
-        "modelUsage": [], "latency": {"count": 0, "avgMs": 0, "p95Ms": 0, "minMs": 0, "maxMs": 0},
-    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────

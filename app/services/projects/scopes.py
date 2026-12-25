@@ -116,16 +116,6 @@ class _XoReader:
             types=types,
         )
 
-    def read_sessionslist(self) -> dict[str, dict]:
-        """Merged sessionslist (adapter rows + watcher augment rows).
-
-        Returns the flat ``{<composite_key>: <merged_row>}`` map the
-        BFF endpoints serve. Empty dict if the adapter has never
-        written a row for this scope.
-        """
-        base = self._read_session_index()
-        return visualizer_reader.merge_sessionslist(base, self.saved_session_counts())
-
     def saved_session_counts(self) -> Optional[dict]:
         """The watcher's own counts per session (``sessions-augment.json``)."""
         return self._read_runtime_json(self._SESSIONS_AUG)

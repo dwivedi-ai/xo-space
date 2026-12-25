@@ -62,7 +62,6 @@ which is also what ``app/core/storage/paths.py`` and the watcher use. One defini
 from __future__ import annotations
 
 import json
-import logging
 import os
 import threading
 from concurrent.futures import Future
@@ -123,10 +122,6 @@ from app.services.schedules.definitions import (
 )
 from app.services.schedules.files import (
     RUN_EVENT_TYPE,
-    SCHEMA,
-    _chmod_private,
-    _empty_doc,
-    _run_line,
     shape_problem,
 )
 from app.services.schedules.clock import _STAMP  # noqa: F401
@@ -138,7 +133,6 @@ pass_on(__name__, {
     scheduler_times: ("now_utc",),
 })
 
-logger = logging.getLogger(__name__)
 ENV_ENABLED = "XO_SCHEDULER_ENABLED"
 ENV_MAX_CONCURRENT = "XO_SCHEDULER_MAX_CONCURRENT"
 DEFAULT_MAX_CONCURRENT = 4

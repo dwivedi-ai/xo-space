@@ -481,10 +481,6 @@ def dashboard(*, window: dict) -> dict:
 _SOURCE = _views.Source(discover=lambda: get_session_files(), parse_file=parse_file)
 
 
-def build_summary(session_meta: dict, entries: list) -> dict:
-    return _views.build_summary(session_meta, entries)
-
-
 def analytics(*, window: dict) -> dict:
     return _views.analytics(_SOURCE, window=window)
 

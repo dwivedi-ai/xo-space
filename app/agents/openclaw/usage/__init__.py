@@ -6,7 +6,6 @@ from .reader import (
     parse_file,
     aggregate_for_dashboard,
     dashboard,
-    build_summary,
     analytics,
     summary,
     summary_card,

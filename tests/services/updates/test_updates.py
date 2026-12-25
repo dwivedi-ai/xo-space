@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 from app.core.git_safe import GitFailed
 from app.core.commands import CommandResult
 
-SPACE_OLD, SPACE_NEW = "a" * 40, "b" * 40
+SPACE_NEW = "b" * 40
 COWORK_OLD = "c" * 40
 
 

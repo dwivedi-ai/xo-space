@@ -8,8 +8,6 @@ fallback when a workspace-tier file isn't present yet.
 
 from __future__ import annotations
 
-import logging
-
 from fastapi import APIRouter
 
 from app.schemas.projects.activity import (
@@ -17,8 +15,6 @@ from app.schemas.projects.activity import (
     OpenSession,
 )
 from app.services.projects import scopes
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 

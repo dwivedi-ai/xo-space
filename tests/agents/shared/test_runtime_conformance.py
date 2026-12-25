@@ -50,9 +50,9 @@ import shutil
 import tempfile
 import typing
 import unittest
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Sequence
 from unittest import mock
 
 from app.agents.shared import contract as c
@@ -94,7 +94,6 @@ class Binding:
     settings: Callable[[], contextlib.AbstractContextManager] = contextlib.nullcontext
 
 
-CASES = ("turn", "coordinator_write", "held_permission", "interrupt", "close", "unknown_wire", "never_idle")
 #: What ``event_order_problems`` says of an input that never ended.
 NO_IDLE = "an input ended without SessionIdle"
 

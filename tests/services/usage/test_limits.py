@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 
 from app.services.limits.advisory import READ_CALM_S, READ_NEAR_S, Advisory
-from app.services.limits.machine import Sample, cgroup_dir, machine, parse_cpu_max, parse_pressure, read_sample
+from app.services.limits.machine import cgroup_dir, machine, parse_cpu_max, parse_pressure, read_sample
 from app.services.limits.session_cost import Root, measure
 from app.agents.shared import contract as c
 

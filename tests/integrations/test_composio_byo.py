@@ -258,7 +258,6 @@ class ServiceBackendTests(unittest.IsolatedAsyncioTestCase, _KeyBase):
 
 
 def _req(headers=None):
-    from starlette.requests import Request
     scope = {"type": "http", "http_version": "1.1", "method": "POST", "scheme": "http",
              "path": "/", "raw_path": b"/", "query_string": b"", "server": ("127.0.0.1", 5002),
              "client": ("127.0.0.1", 1),
