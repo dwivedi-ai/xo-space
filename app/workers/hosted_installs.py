@@ -114,7 +114,7 @@ def _run_setup_script(agent: str, script: str, repo_root: str, *, owns_env: bool
     print(f"🔧 Running agent setup for {agent}...")
     try:
         # 15-minute ceiling covers a cold first-time install (apt + Node + npm
-        # + OpenClaw CLI). Steady-state re-runs finish in seconds.
+        # + the CLI). Steady-state re-runs finish in seconds.
         result = run_sync(["bash", script], cwd=repo_root, timeout=900, inherit_output=True,
                           env={**os.environ, "XO_SETUP_OWNS_ENV": "1" if owns_env else "0"})
         if result.timed_out:
