@@ -46,10 +46,10 @@ def switch(places: Places, to: str, say: Say, restore: Path | None = None) -> di
         raise Problem("Space runs in a terminal or a container here (xo-space run). Stop it there first, then "
                       "update. In a container, build the image again instead.")
     was_running = bool(now)
-    supervisor.refuse_older(places)
     if was_running:
         say("Stopping Space …")
         end(places)
+    supervisor.refuse_older(places)
     try:
         say("Backing up the database …")
         backup = database.back_up(places, before)

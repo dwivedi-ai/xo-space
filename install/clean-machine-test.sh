@@ -220,6 +220,18 @@ programs_are_gone() {                       # programs_are_gone <after what>
   within 10 is_down || fail "$1: Space still answers at $URL"
 }
 
+page_is_there() {                           # what a browser gets at /, and one of the scripts it asks for next
+  get -H 'Accept: text/html' "$URL/" >"$WORK/page.html" || fail "$1: the page at $URL/ doesn't open"
+  local version script
+  version=$(sed -n 's/.*name="xo-ui-version" content="\([0-9a-f]*\)".*/\1/p' "$WORK/page.html")
+  [ -n "$version" ] || { cp "$WORK/page.html" "$OUT"; fail "$1: $URL/ isn't the page of xo-coworker"; }
+  script=$(grep -oE "\./v/$version/[A-Za-z0-9_./-]+\.js" "$WORK/page.html" | head -n 1)
+  [ -n "$script" ] || fail "$1: the page names no script"
+  get "$URL/${script#./}" >"$WORK/script.js" || fail "$1: $URL/${script#./} doesn't open"
+  [ -s "$WORK/script.js" ] || fail "$1: $URL/${script#./} is empty"
+  ok "xo-coworker's page opens at $URL/ (build $version)"
+}
+
 install() {                                 # with no terminal, so nothing can be asked
   XO_SPACE_RELEASES="$WORK/releases" sh "$INSTALLER" --no-open >"$OUT" 2>&1 </dev/null
   CODE=$?
@@ -272,8 +284,7 @@ install
 note "installing and starting took $((SECONDS - began)) s"
 [ -x "$XO" ] || fail "$XO isn't there"
 runs 0.0.1 "installed, started and healthy"
-get "$URL/space/" >/dev/null || fail "the page at $URL/space/ doesn't open"
-ok "the page opens"
+page_is_there "after installing"
 [ -d "$PROJECTS" ] || fail "the projects folder $PROJECTS wasn't made"
 [ -f "$STATE/engine/xo.db" ] || fail "there is no database at $STATE/engine/xo.db"
 ok "the projects folder and the database are there"
@@ -358,6 +369,7 @@ began=$SECONDS
 must "update" update
 note "updating took $((SECONDS - began)) s"
 runs 0.0.2 "updated"
+page_is_there "after the update"
 data_is_there "after the update"
 saved=
 for file in "$STATE"/install/backups/*-0.0.1/xo.db; do [ -f "$file" ] && saved=$file; done

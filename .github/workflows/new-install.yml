@@ -116,7 +116,12 @@ jobs:
           for version in 0.0.1 0.0.2 0.0.3; do
             python install/build.py --release "$RUNNER_TEMP/test/releases/v$version" --version "$version"
           done
-          cp install/install.sh install/clean-machine-test.sh "$RUNNER_TEMP/test/"
+          cp install/install.sh install/clean-machine-test.sh install/add-ui-for-test.sh install/build.py \
+            install/ui-build.json "$RUNNER_TEMP/test/"
+          # These files are uploaded below, and xo-coworker has no licence yet.
+          for file in "$RUNNER_TEMP"/test/releases/*/*.tar.gz; do
+            if tar -tzf "$file" | grep '^xo-space/ui/'; then echo "::error::$file has the web pages in it"; exit 1; fi
+          done
           cat "$RUNNER_TEMP"/test/releases/*/release.json
 
       - name: Record the size
@@ -133,6 +138,7 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  # The test jobs build the web pages themselves and put them into the downloads: they are never uploaded.
   # A platform whose build failed fails here too, at the download; the others still run.
   clean-machine:
     name: clean machine ${{ matrix.platform }}
@@ -151,6 +157,13 @@ jobs:
         with:
           name: test-${{ matrix.platform }}
           path: ${{ runner.temp }}/test
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Put the web pages into the downloads
+        run: bash "$RUNNER_TEMP/test/add-ui-for-test.sh" "$RUNNER_TEMP/test/releases"
 
       - name: Give the runner's user a systemd of its own, as signing in does
         if: ${{ matrix.manager == 'systemd' }}
@@ -237,12 +250,21 @@ jobs:
           cat >"$sandbox/Dockerfile" <<'DOCKERFILE'
           FROM bare
           COPY . /new
-          RUN XO_SPACE_RELEASES=/new/releases sh /new/install.sh --no-service --no-start --no-open
+          RUN XO_SPACE_RELEASES=/new/releases sh /new/install.sh --no-service --no-start --no-open | tee /tmp/said
+          # This one came without the web pages, and has to say so.
+          RUN grep -q "no web pages in it.*XO_UI_DIR=" /tmp/said
           ENV HOST=0.0.0.0
           EXPOSE 5002
           CMD ["/home/tester/.local/bin/xo-space", "run"]
           DOCKERFILE
           docker build -t sandbox "$sandbox"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Put the web pages into the downloads
+        run: bash "$RUNNER_TEMP/test/add-ui-for-test.sh" "$RUNNER_TEMP/test/releases"
 
       - name: The whole life of an install, without a service manager
         run: |

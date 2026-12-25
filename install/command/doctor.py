@@ -25,6 +25,9 @@ def look(places: Places) -> Iterator[tuple[str, str, str]]:
         else:
             yield BAD, f"{places.link} is missing", "Run the installer again."
 
+    if note := settings.missing_ui(places):
+        yield NOTE, "the web pages are missing", note
+
     now = health.state(places)
     if now["state"] == "running":
         yield GOOD, f"running at {now['url']}", ""

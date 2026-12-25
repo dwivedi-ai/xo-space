@@ -124,7 +124,7 @@ def do_start(places: Places, args) -> int:
 
 def do_stop(places: Places, args) -> int:
     with processes.only_one(places.command_lock):
-        if not health.live(places):
+        if not health.live(places) and not health.leftover(places):
             supervisor.refuse_older(places)
             say("XO Space isn't running.")
             return 0

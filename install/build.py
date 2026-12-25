@@ -47,7 +47,8 @@ LEFT_OUT_FOLDERS = (".claude-plugin/", ".github/", ".agents/plugins/", "brand/sc
 LEFT_OUT_FILES = {
     ".dockerignore", ".env.example", ".gitattributes", ".gitignore", "Dockerfile", "cowork-api.sh",
     "cowork-update.sh", "install.sh", "pytest.ini", "requirements-dev.txt", "requirements.txt", "uninstall.sh",
-    "install/build.py", "install/requirements.in", "install/requirements.lock",
+    "install/build.py", "install/add-ui-for-test.sh", "install/clean-machine-test.sh",
+    "install/requirements.in", "install/requirements.lock",
 }
 
 #: Parts of Python that Space never uses, below python/. A * stands for part of a name.
@@ -252,7 +253,8 @@ def add_ui(root: Path, cache: Path) -> None:
     named = HERE / "ui-build.json"
     build = json.loads(named.read_text()) if named.is_file() else {}
     if not build.get("url") or not build.get("sha256"):
-        say("NO UI: install/ui-build.json names no download, so this one has only the screens in the repo.")
+        say("NO UI: install/ui-build.json names no download yet, so this download has no web pages. XO_UI_DIR in "
+            "~/.quirq/settings/space.env can point an install at a local build of xo-coworker.")
         return
     with tempfile.TemporaryDirectory() as scratch:
         unpack(download(build["url"], cache, build["sha256"]), Path(scratch))
@@ -315,6 +317,9 @@ def build(version: str, out: Path, platform: str, cache: Path) -> Path:
                    str(root / "python/lib"), str(root / "app"))
     python_command(root, "-B", "-c", "import ssl, sqlite3, fastapi, uvicorn, httpx, websockets, watchfiles, yaml, PIL.Image, "
                                      "multipart, tzdata, dotenv, pysher, composio, xo_launchpad")
+    for package in pins["source_packages"]:
+        if "command" in package:
+            subprocess.run([str(root / "python/bin" / package["name"]), "--help"], check=True, stdout=subprocess.DEVNULL)
 
     say("Packing")
     archive = out / f"xo-space-{platform}.tar.gz"
