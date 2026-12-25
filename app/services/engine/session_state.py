@@ -60,7 +60,7 @@ class Turn:
     crashed: bool = False                # the runtime said the CLI died during it (Error process_died)
     stopped_by: str | None = None
     ended: Ended | None = None           # its agent ended it itself (``no_reply_needed``)
-    forged: bool = False                 # its output opened one of XO's own message tags (``app/services/chats/messages/authority.py``)
+    forged: bool = False                 # its output opened one of XO's own message tags (``app/services/engine/forged_tags.py``)
     output_block: str | None = None      # the text block being scanned for one
     output_scan: EnvelopeScanner = field(default_factory=EnvelopeScanner)
 

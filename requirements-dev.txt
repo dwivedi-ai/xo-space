@@ -11,10 +11,8 @@
 #   venv/bin/python -m unittest discover -s tests
 #   venv/bin/python -m pytest -q
 
-# JSON Schema validation. tests/test_schemas.py is the only consumer: it
-# validates every project template file and every live writer's output
-# against app/core/storage/schema/*.schema.json, which is
-# what stops the schemas drifting back into decoration (syncplan T16).
+# JSON Schema validation: the tests check what Space writes against
+# app/core/storage/schema/*.schema.json, so the schemas stay true.
 # Draft-07 support is all we use; the floor is just "has Draft7Validator
 # and the modern `referencing` resolver".
 jsonschema>=4.21
