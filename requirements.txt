@@ -39,7 +39,7 @@ gunicorn>=21.2.0
 python-multipart>=0.0.20
 
 # Decode uploaded workspace logos before persisting or serving them.
-Pillow>=11.3.0
+Pillow>=13.0.0
 
 # YAML — hermes keeps its config in ~/.hermes/config.yaml, so the hermes
 # adapter (adapters/hermes/routes.py, top-level import), the config editor
