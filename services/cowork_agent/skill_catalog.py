@@ -59,8 +59,7 @@ _SKILL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _OUTPUT_CAP = 10_000  # chars kept per stream per step
 
 # One lock per skill name, guarding against concurrent installs of the same
-# skill. In-process only — like chat_state.py, this does not coordinate across
-# multiple workers.
+# skill. In-process only: it does not coordinate across multiple workers.
 _locks: dict[str, asyncio.Lock] = {}
 
 

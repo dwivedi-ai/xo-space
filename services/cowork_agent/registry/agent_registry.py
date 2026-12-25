@@ -23,8 +23,9 @@ which agent answers, on every call:
   here by storm), `AGENT_NAME` and `DEFAULT_AGENT`; else `opencode`, whatever
   else is signed in: it works without an account, and boot installs it.
 
-A name in either variable that matches no manifest raises, so a typo stops the
-boot instead of turning the Space into another agent's.
+A name in either variable that matches no manifest (a typo, or an agent this
+version no longer has) counts as unset, and is warned about once: the Space
+starts on the agent the order above gives without it.
 
 `AGENT_NAMES` (a JSON list, from the template) is read here too, by
 `listed_agents()`: the runtimes boot installs and sets up besides the named
@@ -33,11 +34,14 @@ exactly as it does on `AGENT_NAME` alone.
 """
 
 import json
+import logging
 import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # registry/ → cowork_agent/ → services/ → repo root
 _MANIFEST_DIR = _REPO_ROOT / "config" / "agents"
@@ -70,8 +74,6 @@ class AgentManifest:
     cli_timeout_seconds: int
     api_url: str
     api_token: str
-    api_model: str
-    session_header: str
     model_prefix: str
     model_capabilities: dict
     command_templates: dict[str, list[str]]
@@ -132,7 +134,6 @@ def _build_manifest(path: Path) -> AgentManifest:
     api = raw.get("api") or {}
     api_url = os.getenv(api.get("url_env", "")) or api.get("url_default", "")
     api_token = os.getenv(api.get("token_env", "")) or api.get("token_default", "")
-    api_model = os.getenv(api.get("model_env", "")) or api.get("model_default", "")
 
     return AgentManifest(
         name=req("name"),
@@ -147,8 +148,6 @@ def _build_manifest(path: Path) -> AgentManifest:
         cli_timeout_seconds=int(raw.get("cli_timeout_seconds", 30)),
         api_url=api_url,
         api_token=api_token,
-        api_model=api_model,
-        session_header=api.get("session_header", ""),
         model_prefix=raw.get("model_prefix", raw["name"]),
         model_capabilities=dict(raw.get("model_capabilities") or {}),
         command_templates=dict(raw.get("commands") or {}),
@@ -206,6 +205,7 @@ def _discover_manifests() -> dict[str, AgentManifest]:
 _MANIFESTS: dict[str, AgentManifest] | None = None
 _SAFE_BOOT = "opencode"
 _preferred: str | None = None
+_warned: set[tuple[str, str]] = set()
 
 
 def _ensure_loaded() -> dict[str, AgentManifest]:
@@ -216,15 +216,17 @@ def _ensure_loaded() -> dict[str, AgentManifest]:
 
 
 def _env_agents() -> list[str]:
-    """`AGENT_NAME` then `DEFAULT_AGENT`, as set; raises for a name with no manifest."""
+    """`AGENT_NAME` then `DEFAULT_AGENT`, as set; a name with no manifest is left out, with a warning."""
     manifests = _ensure_loaded()
     names = []
     for var in ("AGENT_NAME", "DEFAULT_AGENT"):
         name = (os.getenv(var) or "").strip()
-        if name and name not in manifests:
-            raise ValueError(f"{var}='{name}' does not match any manifest. Available: {', '.join(sorted(manifests))}")
-        if name:
+        if name in manifests:
             names.append(name)
+        elif name and (var, name) not in _warned:
+            _warned.add((var, name))
+            log.warning("%s=%r names no agent this version has, so it is ignored. Set it to one of: %s.", var, name,
+                        ", ".join(sorted(manifests)))
     return names
 
 

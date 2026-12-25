@@ -10,9 +10,9 @@ Implements the uniform agents contract (same surface every adapter exposes):
   delete(agent_id)           -> resp | None            # None if not ours
 
 claude_code agents are project folders under xo-projects; their record lives in
-``<project>/.xo/agent.json`` (legacy: ``~/claude-cowork/<id>/.agent.json``,
-read-only). The core router forwards here via ``load_capability('agents', …)``
-instead of branching on ``backend == "claude_code"``.
+``<project>/.xo/agent.json``. The core router forwards here via
+``load_capability('agents', …)`` instead of branching on
+``backend == "claude_code"``.
 """
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ from services.cowork_agent.project_layout import (
     xo_projects_root,
 )
 from services.cowork_agent.visualizer.atomic_write import write_json_atomic
-from services.cowork_agent.registry.settings import CLAUDE_COWORK_DIR
 
 # The ``backend`` tag this adapter writes on every record it creates, and the
 # tag ``_load_owned`` filters on.
@@ -50,20 +49,12 @@ def _meta_path(agent_id: str) -> Path:
     return xo_dir(agent_id) / "agent.json"
 
 
-def _meta_legacy_path(agent_id: str) -> Path:
-    """Pre-xo-projects location: ~/claude-cowork/<id>/.agent.json (read-only fallback)."""
-    return CLAUDE_COWORK_DIR / agent_id / ".agent.json"
-
-
 def _load(agent_id: str) -> dict | None:
-    """Read .xo/agent.json; fall back to legacy ~/claude-cowork/<id>/.agent.json."""
-    for path in (_meta_path(agent_id), _meta_legacy_path(agent_id)):
-        if path.exists():
-            try:
-                return json.loads(path.read_text())
-            except Exception:
-                return None
-    return None
+    """Read .xo/agent.json; None when it is absent or unreadable."""
+    try:
+        return json.loads(_meta_path(agent_id).read_text())
+    except Exception:
+        return None
 
 
 def _load_owned(agent_id: str) -> dict | None:
@@ -82,19 +73,8 @@ def _write(agent_id: str, data: dict) -> None:
     write_json_atomic(_meta_path(agent_id), data)
 
 
-def _workspace_path(agent_id: str) -> Path:
-    """Where the project lives on disk. Prefers xo-projects, falls back to legacy."""
-    new_path = project_dir(agent_id)
-    if (xo_dir(agent_id) / "agent.json").exists() or (xo_dir(agent_id) / "project.json").exists():
-        return new_path
-    legacy = CLAUDE_COWORK_DIR / agent_id
-    if legacy.is_dir():
-        return legacy
-    return new_path
-
-
 def _agent_info(agent_id: str, meta: dict) -> dict:
-    workspace = str(_workspace_path(agent_id))
+    workspace = str(project_dir(agent_id))
     return {
         "name": agent_id,
         "description": meta.get("description") or meta.get("name") or agent_id,
@@ -172,7 +152,7 @@ def get_detail(agent_id: str) -> dict | None:
     meta = _load_owned(aid)
     if meta is None:
         return None
-    workspace_path = _workspace_path(aid)
+    workspace_path = project_dir(aid)
     return {
         "id": aid,
         "display_name": (meta.get("name") or "").strip() or aid,

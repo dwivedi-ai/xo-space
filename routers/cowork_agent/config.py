@@ -1,9 +1,8 @@
 """
-Configuration / provider / model-list endpoints.
+Configuration / provider endpoints.
 
 Groups `/api/config/*` (api-key, providers, openclaw, openyak-account,
-ollama, local, openai-subscription) and the per-agent model listing
-(`/api/models`). Responses here shape what the UI sees in provider menus
+ollama, local, openai-subscription). Responses here shape what the UI sees in provider menus
 and the settings screen.
 
 Provider onboarding recipes now come from the active agent's manifest
@@ -24,9 +23,6 @@ from services.cowork_agent.helpers import _mask_sensitive
 from services.cowork_agent.registry.agent_env import upsert_env_entry
 from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.adapters.loader import try_load_capability
-from services.cowork_agent.storm import engine as storm_engine
-from services.cowork_agent.storm.engine import load_runtime
-from services.cowork_agent.storm.engine import catalog_rows
 
 router = APIRouter()
 
@@ -148,27 +144,6 @@ async def disconnect_provider_key(provider_id: str):
         return JSONResponse(status_code=500, content={"detail": f"Failed to disconnect: {e}"})
 
     return {"ok": True, "provider": provider_id, "disconnected": True}
-
-
-# ── Model listing ────────────────────────────────────────────────────────────
-
-
-@router.get("/api/models")
-def list_models():
-    """Return one model row per agent/profile under the active backend.
-
-    Dispatch is resolved through the active agent's ``models`` capability
-    (``adapters/<AGENT_NAME>/models.py`` → ``list_models()``): hermes scans
-    ``~/.hermes/profiles/``; openclaw scans ``~/.openclaw/agents/``; an agent
-    with a storm runtime lists its own CLI's models. No core code names a
-    specific backend.
-    """
-    mod = try_load_capability("models")
-    if mod is not None and hasattr(mod, "list_models"):
-        return mod.list_models()
-    agent = get_active_agent().name
-    runtime = load_runtime(agent)
-    return catalog_rows.http_models(agent, runtime, storm_engine.catalogs()) if runtime is not None else []
 
 
 # ── /api/config/* routes ─────────────────────────────────────────────────────

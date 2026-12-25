@@ -548,7 +548,7 @@ class MergedTests(_ServiceTest):
         rows = {f"{rt}:project:web:{native}": {
             "backend": rt, "nativeSessionId": native, "messageCount": 4,
             "usage": {"input_tokens": 7}, "lastActivity": 1700000000000, "_project_id": "project",
-        } for rt, native in (("claude_code", "stored"), ("claude_code", "empty"), ("grokbot", "bot"))}
+        } for rt, native in (("claude_code", "stored"), ("claude_code", "empty"), ("retired_agent", "bot"))}
         for project in ("project", None):
             with mock.patch.object(telemetry, "runtimes", return_value=self.runtimes), \
                     mock.patch.object(telemetry, "project_sessions", return_value={next(iter(keep)): "project"}), \
@@ -567,7 +567,7 @@ class MergedTests(_ServiceTest):
                 detail = views.one_session(scope, native)
                 self.assertEqual(detail.totalTokens, 7)
             self.assertEqual(json.loads(views.summary(scope, 5, None, None).body)["sessionCount"], 3)
-            scope.native_rows["grokbot:project:web:bot"]["messageCount"] = 5
+            scope.native_rows["retired_agent:project:web:bot"]["messageCount"] = 5
             changed = json.loads(views.summary(scope, 5, None, None).body)
             self.assertEqual(changed["sessionCount"], 3)
             self.assertEqual(changed["messageCounts"]["total"], 10)
@@ -585,8 +585,8 @@ class MergedTests(_ServiceTest):
             rows = {"claude_code:project:web:a": {
                 "backend": backend, "nativeSessionId": "shared", "_project_id": "project"}}
             if collision:
-                rows["grokbot:project:web:b"] = {
-                    "backend": "grokbot", "nativeSessionId": "shared", "_project_id": "project"}
+                rows["retired_agent:project:web:b"] = {
+                    "backend": "retired_agent", "nativeSessionId": "shared", "_project_id": "project"}
             with mock.patch.object(telemetry, "runtimes", return_value=self.runtimes), \
                     mock.patch.object(telemetry, "project_sessions", return_value={next(iter(keep)): "project"}), \
                     mock.patch.object(telemetry, "usage", return_value=Usage(self.service.store, self.runtimes, keep)):

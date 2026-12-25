@@ -1634,7 +1634,7 @@ class ModelRowsTests(unittest.TestCase):
 class ModelsRouteTests(unittest.TestCase):
     def test_api_models_rows_keep_todays_shape(self) -> None:
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         fresh = ClaudeRuntime()
@@ -1652,18 +1652,18 @@ class ModelsRouteTests(unittest.TestCase):
 
     def test_api_models_lists_nothing_when_the_cli_is_missing(self) -> None:
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         with mock.patch.dict(os.environ, {"CLAUDE_CLI_PATH": "/nonexistent/claude"}), \
                 mock.patch.object(runtime_pkg, "_RUNTIME", ClaudeRuntime()), \
-                self.assertLogs("services.cowork_agent.storm.engine.catalog_rows", "WARNING"):
+                self.assertLogs("tests.model_rows", "WARNING"):
             self.assertEqual(http_models("claude_code", runtime_pkg.runtime(), Catalogs()), [])
 
 
     def test_api_models_lists_nothing_when_the_cli_isnt_executable(self) -> None:
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1672,18 +1672,18 @@ class ModelsRouteTests(unittest.TestCase):
             binary.chmod(0o644)                    # present, not executable: PermissionError, was a 500
             with mock.patch.dict(os.environ, {"CLAUDE_CLI_PATH": str(binary), "HOME": tmp}), \
                     mock.patch.object(runtime_pkg, "_RUNTIME", ClaudeRuntime()), \
-                    self.assertLogs("services.cowork_agent.storm.engine.catalog_rows", "WARNING") as logs:
+                    self.assertLogs("tests.model_rows", "WARNING") as logs:
                 self.assertEqual(http_models("claude_code", runtime_pkg.runtime(), Catalogs()), [])
         self.assertIn("cli_missing", logs.output[0])
 
 
 class ModelsRouteConcurrencyTests(unittest.TestCase):
-    """/api/models as FastAPI runs it: several worker threads, each with its
+    """Models read as a sync route reads them: several worker threads, each with its
     own event loop, calling at once on a cold cache."""
 
     def call_three(self, steps: list[dict]) -> tuple[list, int]:
         from services.cowork_agent.storm.engine.catalog import Catalogs
-        from services.cowork_agent.storm.engine.catalog_rows import http_models
+        from tests.model_rows import http_models
         from services.cowork_agent.adapters.claude_code import runtime as runtime_pkg
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1710,7 +1710,7 @@ class ModelsRouteConcurrencyTests(unittest.TestCase):
         self.assertEqual(spawns, 1)
 
     def test_three_threads_on_a_hung_cli_all_get_nothing_from_one_spawn(self) -> None:
-        with self.assertLogs("services.cowork_agent.storm.engine.catalog_rows", "WARNING"):
+        with self.assertLogs("tests.model_rows", "WARNING"):
             out, spawns = self.call_three([{"sleep": 30}])
         self.assertEqual(out, [[], [], []])
         self.assertEqual(spawns, 1)
@@ -1718,7 +1718,7 @@ class ModelsRouteConcurrencyTests(unittest.TestCase):
 
 class ModelsProbeFailureTests(unittest.IsolatedAsyncioTestCase):
     """A CLI that can't answer costs one probe per ``MODELS_FAILURE_TTL_S``,
-    never one per /api/models call."""
+    never one per read."""
 
     TIMEOUT = "services.cowork_agent.adapters.claude_code.runtime.probe.INITIALIZE_PROBE_TIMEOUT_S"
     ANSWERING_TIMEOUT_S = 30.0      # far past a fake's start under load

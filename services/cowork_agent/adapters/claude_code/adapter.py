@@ -1,9 +1,6 @@
-"""claude's adapter class: its name, its manifest, and the auth rules every
+"""claude's sign-in: where its credentials are, and the auth rules every
 spawned ``claude`` runs with (``cli_env()`` for the ``/providers/status``
 probe, ``apply_auth`` for storm's runtime and remote control).
-
-Its plain chat runs on storm's runtime (``runtime/``); the flagged
-``AgentDispatcher`` chat path it had is gone (storm PR 19, sedc 09 #5).
 """
 
 from __future__ import annotations
@@ -13,7 +10,6 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
 
 
 def config_dir() -> Path | None:
@@ -31,7 +27,7 @@ class ClaudeCodeAdapter:
 
     def __init__(self, config: dict[str, Any]):
         self.config = config
-        self.commands = json.loads((Path(__file__).parents[4] / 'config/agents/claude_code/manifest.json').read_text())
+        self.commands = json.loads((Path(__file__).parents[4] / "config/agents/claude_code/manifest.json").read_text())
 
     def cli_env(self) -> dict[str, str]:
         """The environment the ``auth status`` probe behind ``/providers/status``

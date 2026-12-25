@@ -176,8 +176,7 @@ class KeptProbe(Generic[T]):
     until the key moves; a ``RuntimeFailure`` it raises is kept
     ``retry_after_s`` (0: not kept) and raised again from memory, retryable,
     saying so. One probe at a time per key, shared by the callers that arrive
-    while it runs, on any thread or event loop (``/api/models`` runs each on a
-    worker thread with its own); a waiter gives up after ``wait_s`` (None: it
+    while it runs, on any thread or event loop (each may bring its own); a waiter gives up after ``wait_s`` (None: it
     waits as long as the probe) and the probe goes on for the others. A probe
     cancelled or broken by anything but a ``RuntimeFailure`` keeps nothing.
     ``what`` names what it reads, for those messages. ``answer_for_s``: an

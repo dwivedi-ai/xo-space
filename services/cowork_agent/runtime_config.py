@@ -52,7 +52,6 @@ INSTALL_COMMAND = "curl -fsSL https://quirq.ai/install | sh"
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _SESSION_SCAN_CAP = 10_000
-_AGENT_HEALTH_TIMEOUT_SECONDS = 5.0
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NATIVE_PID_FILE = Path("/tmp/xo-space.pid")  # cowork-api.sh's process manager
 
@@ -205,7 +204,7 @@ def saved_settings() -> dict[str, Any] | None:
     if not values:
         return None
     saved_agent = values.get("AGENT_NAME")
-    if not saved_agent:
+    if saved_agent not in {m.name for m in all_agents()}:      # none saved, or an agent this version doesn't have
         agent = get_active_agent().name
     elif _is_exception(saved_agent) or preferred_runtime() is None:
         agent = saved_agent
@@ -346,6 +345,8 @@ async def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
             and not (agent == default_runtime() and preferred_runtime() is None)
             and await _set_space_default(agent))
     agent_line = _parse_env_file(runtime_config_file()).get("AGENT_NAME") if took else agent
+    if agent_line not in {m.name for m in all_agents()}:
+        agent_line = None
     interval = f"{clean['watcher_interval_seconds']:g}"
     text = (
         "# Managed by Quirq Runtime Setup. Non-secret settings only.\n"
@@ -647,10 +648,7 @@ def runtime_sources() -> list[dict[str, Any]]:
 
 
 async def runtime_status() -> dict[str, Any]:
-    # Filesystem diagnostics stay off the event loop; only the applied,
-    # binary-less agent needs a live check. Inactive runtimes are not probed.
-    status = await asyncio.to_thread(_runtime_status)
-    return status
+    return await asyncio.to_thread(_runtime_status)     # filesystem diagnostics stay off the event loop
 
 
 def _runtime_status() -> dict[str, Any]:

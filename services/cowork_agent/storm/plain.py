@@ -3,28 +3,21 @@ and ``GET /api/chat/active`` do (design ch 17 §2.1, §3; ch 10 §4.1; owner
 §0.108, §0.109; sedc 09 #5, #6, #12).
 
 **Where a prompt goes** (``route``), read from the raw body before any model
-validates it, so a caller of an agent without a runtime keeps today's body:
+validates it:
 
 1. a ``session_id`` storm knows (its ``cse_…`` id, or a storm session's
    ``native_id``): that session;
-2. else a ``session_id`` today's chat path knows (XO's session index, or an
+2. else a ``session_id`` from before storm (XO's session index, or an
    adapter's own store): that chat's agent;
-3. else the body's ``agent`` (storm's field) or ``agent_name`` (today's),
+3. else the body's ``agent`` or ``agent_name`` (the field before storm),
    else the Space's agent.
 
 A prompt for an agent this Space doesn't have is refused (``404
-unknown_runtime``) before any chat starts.
-
-A body bound for storm that carries ``agent_name`` is refused (``400
-use_agent``, naming ``agent``): today's field chose the route, but storm's
-body is strict and names its agent one way.
-
-An agent with a storm runtime is storm's; any other keeps today's chat path
-exactly (told the agent this routing chose, and, for a storm session whose
-body names an agent without a runtime, given no session: today's agent
-switch starts a fresh chat), unless it has no chat of its own either (an adapter whose plain
-chat is waiting for its runtime): that is refused up front, ``501
-unsupported`` with feature ``chat``.
+unknown_runtime``), and one for an agent without a storm runtime, which
+chats through its own gateway, too (``501 unsupported``, feature ``chat``),
+before any chat starts. So is a body that names its agent with
+``agent_name`` (``400 use_agent``, naming ``agent``): the body is strict and
+names its agent one way.
 
 **On storm** a prompt without ``session_id`` creates a plain session (preset
 ``plain_chat``) and delivers the text as the person's message; with one it
@@ -124,7 +117,7 @@ class Session:
 
 @dataclass(frozen=True)
 class Adopted:
-    """A chat today's ``/api/chat`` started (§0.109), as XO's session index has it."""
+    """A chat from before storm (§0.109), as XO's session index has it."""
 
     chat_id: str
     native_id: str
@@ -133,12 +126,10 @@ class Adopted:
 
 @dataclass(frozen=True)
 class Route:
-    """Where a prompt goes. ``storm`` False: today's chat path, with the raw
-    body and ``today`` over it. Otherwise ``agent``'s plain chat, continuing
-    ``session`` or resuming ``adopted``, or a new one."""
+    """Where a prompt goes: ``agent``'s plain chat, continuing ``session`` or
+    resuming ``adopted``, or a new one."""
 
-    storm: bool
-    agent: str | None = None
+    agent: str
     session: Session | None = None
     adopted: Adopted | None = None
 
@@ -171,9 +162,9 @@ def running() -> Engine | None:
 
 async def route(body: Any) -> Route:
     to = await _route(body)
-    if to.storm and "agent_name" in body:
+    if "agent_name" in body:
         raise PlainRefused("use_agent", f"This chat runs on storm, whose body names its agent with agent, not "
-                                        f"agent_name (today's field): send agent: {json.dumps(to.agent)} instead.")
+                                        f"agent_name: send agent: {json.dumps(to.agent)} instead.")
     return to
 
 
@@ -185,7 +176,7 @@ async def _route(body: Any) -> Route:
     named = _text(body.get("agent")) or _text(body.get("agent_name"))
     known = await find(engine, session_id) if session_id and engine is not None else None
     if known is not None and (named is None or _has_runtime(engine, named)):
-        return Route(storm=True, agent=known.agent, session=known)
+        return Route(agent=known.agent, session=known)
     owner = await asyncio.to_thread(sessions_io.find_session_backend, session_id) \
         if session_id and known is None else None
     agent = named or owner or space_agent()
@@ -193,11 +184,11 @@ async def _route(body: Any) -> Route:
         if agent not in {m.name for m in all_agents()}:
             raise PlainRefused("unknown_runtime", f"No agent is named {agent!r}; GET /api/chat/runtimes lists the "
                                                   "runtimes.", status=404)
-        raise Unsupported("chat", f"{agent} has no storm runtime, so it can't chat here yet; chat with another agent.")
+        raise Unsupported("chat", f"{agent} has no storm runtime, so it can't chat here; use its own gateway, or chat with another agent.")
     if engine is None:
         storm_engine.current()              # raises why this server runs no engine (503)
     if not session_id:
-        return Route(storm=True, agent=agent)
+        return Route(agent=agent)
     await _not_retired(engine, session_id, session_id)
     if owner is not None and owner != agent:
         raise PlainRefused("other_agents_chat", f"Chat {session_id} is {owner}'s, not {agent}'s. Leave out "
@@ -208,7 +199,7 @@ async def _route(body: Any) -> Route:
     if not _text(row.get("directory")):
         raise PlainRefused("chat_folder_unknown", f"XO's index names no folder for chat {session_id}, so it can't be "
                                                   "continued; start a new chat.", status=409)
-    return Route(storm=True, agent=agent, adopted=Adopted(session_id, row["nativeSessionId"], row["directory"]))
+    return Route(agent=agent, adopted=Adopted(session_id, row["nativeSessionId"], row["directory"]))
 
 
 async def prompt(engine: Engine, to: Route, req: Prompt) -> dict[str, Any]:

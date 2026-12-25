@@ -22,9 +22,6 @@
   "cwd": "~",
   "project_config_paths": [".codex/**"],
   "cli_timeout_seconds": 300,
-  "api": {
-    "session_header": ""
-  },
   "model_prefix": "codex",
   "inherited_env": {"prefixes": ["CODEX_"], "keep": ["CODEX_HOME"]},
   "mcp": {
