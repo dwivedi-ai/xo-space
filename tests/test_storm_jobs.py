@@ -58,6 +58,7 @@ class JobsTestCase(CommsTestCase):
         await self.start_at(FIRE - timedelta(hours=1))
         await self.boot()
         await storm_jobs.current().running()
+        await self.kit.engine.runtime(AGENT).describe()     # kept: a fire then waits for no process to start
         self.chat = await self.project()
 
     async def start_at(self, when: datetime) -> None:

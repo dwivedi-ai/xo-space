@@ -1036,6 +1036,8 @@ class LiveSession:
         turn = self.facts.turn if self.facts.turn and self.facts.turn.id == ev.turn_id else \
             Turn(id=ev.turn_id, origin="injected", started=clock.monotonic())
         status, outcome, why = self._outcome(ev, turn)
+        if why == CRASHED and turn.first_token is None and self._ended_turn is None:
+            self.took_input = False         # it died on its first message without a word: a failed start
         peak = await asyncio.to_thread(_peak_rss_bytes, self.pid) if self.pid else None
         end = TurnEnd(
             turn_id=ev.turn_id, status=status, stop_reason=ev.status,

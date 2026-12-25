@@ -294,18 +294,22 @@ def test_an_http_error_try_has_its_own_text(state):
     assert result["fix"] == "OpenAI-compatible server answered HTTP 500 for m. Check that it can run this model."
 
 
-def slowly(monkeypatch, seconds):
+def out_of_time(monkeypatch, *, during_the_try=False):
+    """The save's time is up right after its first try, or while that try still runs."""
     real = ms.try_model
 
-    async def slow(*args, **kwargs):
-        await asyncio.sleep(seconds)
-        return await real(*args, **kwargs)
-    monkeypatch.setattr(ms, "try_model", slow)
+    async def tried(*args, **kwargs):
+        loop = asyncio.get_running_loop()
+        now = loop.time
+        if not during_the_try:
+            result = await real(*args, **kwargs)
+        loop.time = lambda: now() + ms.SAVE_DEADLINE_S
+        return await asyncio.Event().wait() if during_the_try else result
+    monkeypatch.setattr(ms, "try_model", tried)
 
 
 def test_the_deadline_leaves_out_models_not_reached(state, monkeypatch):
-    monkeypatch.setattr(ms, "SAVE_DEADLINE_S", 1.5)
-    slowly(monkeypatch, 0.8)
+    out_of_time(monkeypatch)
     table = ollama(window=70000, **{"GET /v1/models": {"data": [{"id": "qwen"}, {"id": "b"}]}, "POST /v1/chat/completions": tool_call,
                                     "GET /api/ps": {"models": [{"model": "qwen", "context_length": 70000}, {"model": "b", "context_length": 70000}]}})
     with serve(Servers(p11434=table)):
@@ -314,7 +318,7 @@ def test_the_deadline_leaves_out_models_not_reached(state, monkeypatch):
 
 
 def test_explicit_models_not_reached_by_the_deadline_are_not_ready(client, state, monkeypatch):
-    monkeypatch.setattr(ms, "SAVE_DEADLINE_S", 0.5)
+    monkeypatch.setattr(ms, "MIN_TRY_S", ms.SAVE_DEADLINE_S + 1)       # too little left for any try
     table = {"GET /v1/models": {"data": [{"id": "a"}, {"id": "b"}]}, "POST /v1/chat/completions": tool_call}
     with serve(Servers(p9999=table)):
         answer = client.put(f"{BASE}/lab", json={"base_url": OTHER, "models": ["a", "b"]})
@@ -447,15 +451,13 @@ def test_save_tries_one_model_at_a_time_on_every_kind(state, monkeypatch):
 
 
 def test_a_refused_save_gives_every_reason_once_and_the_models_not_reached(client, state, monkeypatch):
-    monkeypatch.setattr(ms, "SAVE_DEADLINE_S", 1.3)
-    slowly(monkeypatch, 0.4)
     table = {"GET /version": {"version": "0.6"}, "GET /v1/models": {"data": [{"id": m} for m in ("a", "b", "c")]},
              "POST /v1/chat/completions": (400, {"error": VLLM_NO_TOOLS})}
-    with serve(Servers(p9999=table)):
+    with monkeypatch.context() as patched, serve(Servers(p9999=table)):
+        out_of_time(patched)
         answer = client.put(f"{BASE}/lab", json={"base_url": OTHER, "models": ["a", "b", "c"]})
     assert answer.status_code == 400 and answer.json()["detail"]["message"] == (
         f"{ms.NO_TOOLS_VLLM} XO ran out of time before it could test b, c. Connect fewer models at once.")
-    monkeypatch.setattr(ms, "SAVE_DEADLINE_S", 100)
     with serve(Servers(p9999=table)):
         answer = client.put(f"{BASE}/lab", json={"base_url": OTHER})
     assert answer.json()["detail"]["message"] == ms.NO_TOOLS_VLLM
@@ -487,9 +489,7 @@ def test_a_servers_own_listing_leaves_out_ids_it_cant_try_and_is_capped(state):
 
 
 def test_a_try_cut_short_by_the_deadline_is_not_reached_not_slow(client, state, monkeypatch):
-    monkeypatch.setattr(ms, "SAVE_DEADLINE_S", 0.1)
-    monkeypatch.setattr(ms, "MIN_TRY_S", 0)
-    slowly(monkeypatch, 0.3)
+    out_of_time(monkeypatch, during_the_try=True)
     with serve(other_server()):
         answer = client.put(f"{BASE}/lab", json={"base_url": OTHER, "models": ["m"]})
     assert answer.status_code == 400

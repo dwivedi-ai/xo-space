@@ -1194,8 +1194,10 @@ class Engine:
             if live.took_input:
                 self._retry_later(live.meta.id, "its process ended")
             else:
-                self._spawn(self._start_failed(live.meta.id, "its process ended before it took the message"),
-                            f"storm-start-failed:{live.meta.id}")
+                # Counted here, not in the task: until it is, the session looks ready to start again.
+                held = self._count_failed_start(live.meta.id, "its process ended before it took the message")
+                if held is not None:
+                    self._spawn(self._say_start_failed(live.meta.id, held), f"storm-start-failed:{live.meta.id}")
         self.kick()
 
     def fenced(self, live: LiveSession) -> None:
@@ -1755,17 +1757,27 @@ class Engine:
         self._timer(f"retry:{session_id}", jittered, self.kick)
 
     async def _start_failed(self, session_id: str, why: str) -> None:
-        """A start failed (retryably). After ``MAX_FAILED_STARTS`` in a row the
-        session waits for the person, saying why; it tries again on their next
+        """A start failed (retryably)."""
+        held = self._count_failed_start(session_id, why)
+        if held is not None:
+            await self._say_start_failed(session_id, held)
+
+    def _count_failed_start(self, session_id: str, why: str) -> str | None:
+        """Count a failed start and back the session off. After
+        ``MAX_FAILED_STARTS`` in a row it waits for the person instead: the
+        answer is what to tell them, else None. It tries again on their next
         message."""
         last = self._backoff.get(session_id)
         count = (last.failed_starts if last else 0) + 1
         if count < MAX_FAILED_STARTS:
             self._retry_later(session_id, why, failed_starts=count)
-            return
+            return None
         message = (f"Couldn't start this session's CLI {count} times in a row ({why}). Fix that, then send a "
                    "message to try again.")
         self._hold_for_person(session_id, message, failed_starts=count)
+        return message
+
+    async def _say_start_failed(self, session_id: str, message: str) -> None:
         meta = await self.meta(session_id)
 
         def say(w: Writes) -> None:
