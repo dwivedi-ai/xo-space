@@ -2,7 +2,7 @@
 Helpers for the **active agent's** ``.env`` file.
 
 The target file is resolved from ``get_active_agent().env_file``, so the same
-code writes ``~/.openclaw/.env``, ``~/.hermes/.env``, etc. depending purely on
+code writes each agent's own file (``~/.<agent>/.env``, say) depending purely on
 ``AGENT_NAME`` — no module here names a specific backend.
 
 Two access patterns live on top of this file:
@@ -15,7 +15,7 @@ Two access patterns live on top of this file:
   ``upsert_env_entry``, a line-level edit that preserves comments, blank lines,
   and every other entry untouched.
 
-Agent-pinned routes (e.g. the hermes profile/config routes) live in that
+Agent-pinned routes (e.g. one agent's profile and config routes) live in that
 agent's adapter, where ``get_active_agent()`` already resolves to that agent —
 so they share this one helper instead of duplicating the upsert logic.
 """

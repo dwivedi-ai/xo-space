@@ -17,23 +17,29 @@ whichever agent runs.
 
 **Naming** is an agent's name or CLI as a whole word (any case; ``_``, ``-``,
 a space or a camelCase step as the word break, so ``codex_setup``,
-``ClaudeCode`` and ``CODEX_HOME`` count, ``strategy`` doesn't) in a string
-literal, an identifier, an attribute, a def or class, an argument or keyword,
-or an import. Docstrings and comments are prose and don't count.
+``ClaudeCode`` and ``CODEX_HOME`` count, ``strategy`` doesn't), in code
+(a string, an identifier, an attribute, a def or class, an argument or
+keyword, an import) or in prose (a docstring, a comment). Prose counts because
+a comment that explains one agent sits on code that serves one agent. The file
+name ``CLAUDE.md`` doesn't count: like ``AGENTS.md``, it is a project's file.
 
-``ALLOWED`` is DEVELOPING.md §6's frozen allowlist, exactly; ``PREDATING``
-holds the namings that were already there when the guard was committed.
-Both are held exactly: an entry no longer found must be removed, and a
-predating count may only fall (lower it when it does). Run: ``venv/bin/python -m pytest -q tests/test_modularity.py``.
+``ALLOWED`` is DEVELOPING.md §6's allowlist, exactly. ``LEAVING`` holds the
+code another change removes, with the step that does; it only shrinks. An entry
+of either that no longer matches anything fails too, so it gets taken off.
+What this test can't see, core code that serves one agent without naming it,
+``tests/test_agent_only_code.py`` finds. Run:
+``venv/bin/python -m pytest -q tests/test_modularity.py``.
 """
 
 from __future__ import annotations
 
 import ast
 import functools
+import io
 import json
 import re
 import subprocess
+import tokenize
 import unittest
 from pathlib import Path
 from typing import Iterable
@@ -43,31 +49,20 @@ from tests.required_tools import clean_env, require_tools
 REPO = Path(__file__).resolve().parent.parent
 ADAPTERS = "services/cowork_agent/adapters"
 CONFIGS = "config/agents"
-#: DEVELOPING.md §6's frozen exceptions, as (file, word, why); the
-#: OAuth keys are one exception naming two agents.
+#: A project's instructions file, which several CLIs read.
+INSTRUCTIONS_FILE = "CLAUDE.md"
+#: DEVELOPING.md §6's exceptions, as (path, word, why). A path ending in ``/``
+#: is a folder.
 ALLOWED = (
-    ("services/cowork_agent/registry/agent_registry.py", "opencode",
-     "the safe-boot default: the server starts with no agent configured"),
-    ("services/cowork_agent/providers_status_lib.py", "claude_code", "the /providers/status OAuth keys"),
-    ("services/cowork_agent/providers_status_lib.py", "codex", "the /providers/status OAuth keys"),
+    ("plugins/quirq/", "codex", "this plugin exists for that one CLI and its app: the packager copies the plugin "
+                                "folder the CLI reads, the bridge says how that CLI shows an answer"),
+    ("install/build.py", "claude", "a folder of this repository that the download leaves out has the name one CLI "
+                                   "reads it by"),
 )
-#: Namings that predate this guard (2026-11-11), outside ``ALLOWED``: mostly
-#: each agent's connect and setup flow, whose URLs and answers are frozen
-#: (``test_frozen_surfaces.py``), so moving them
-#: into their adapters is a change of its own. (file, word) -> how many times.
-#: Not exceptions: a count may only fall, and a file not listed may name none.
-PREDATING: dict[tuple[str, str], int] = {
-    # The app: each CLI's path, Claude's auth debug.
-    ("server.py", "claude"): 8,
-    ("server.py", "codex"): 9,
-    # /providers/status: the Claude CLI's auth probe, beyond the OAuth keys §6 names.
-    ("services/cowork_agent/providers_status_lib.py", "claude"): 16,
-    # Reading Claude Code's native JSONL in core.
-    ("services/cowork_agent/engine/messages.py", "claude"): 1,
-    ("services/cowork_agent/helpers.py", "claude"): 1,
-    # Plugin packaging: each CLI's plugin folder and instructions file.
-    ("plugins/quirq/scripts/package_plugin.py", "claude"): 1,
-    ("plugins/quirq/scripts/package_plugin.py", "codex"): 1,
+#: (file, top-level name, or "" for the whole file) -> the step of the
+#: refactor that removes it. Not exceptions: nothing may be added here.
+LEAVING: dict[tuple[str, str], str] = {
+    ("server.py", ""): "step 5b moves its comments and code to app/",
 }
 
 
@@ -95,22 +90,26 @@ def word_pattern(words: Iterable[str]) -> tuple[re.Pattern, list[str]]:
     return re.compile(starts + "(?:" + "|".join(f"({spelled(w)})" for w in ordered) + r")(?![a-z0-9])"), ordered
 
 
-def core_files(git: str, owners: set[str]) -> list[str]:
+def python_files(git: str) -> list[str]:
+    """Every Python file git tracks or would track."""
     listed = subprocess.run([git, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.py"],
                             cwd=REPO, env=clean_env(), capture_output=True, text=True, timeout=60)
     if listed.returncode != 0:
         raise RuntimeError(f"git can't list the repository's files ({listed.stderr.strip()}); run this from a checkout")
-    out = []
-    for name in sorted(set(filter(None, listed.stdout.split("\0")))):
-        parts = name.split("/")
-        if parts[0] == "tests" or not (REPO / name).is_file():
-            continue
-        if name.startswith(f"{ADAPTERS}/") and len(parts) > 4 and parts[3] in owners:
-            continue
-        if name.startswith(f"{CONFIGS}/") and len(parts) > 3 and parts[2] in owners:
-            continue
-        out.append(name)
-    return out
+    return [name for name in sorted(set(filter(None, listed.stdout.split("\0")))) if (REPO / name).is_file()]
+
+
+def owner(name: str, agents: set[str]) -> str | None:
+    """The agent whose folder holds the file ``name``, or None for core."""
+    for tree in (ADAPTERS, CONFIGS):
+        folder, slash, _rest = name.removeprefix(f"{tree}/").partition("/")
+        if name.startswith(f"{tree}/") and slash and folder in agents:
+            return folder
+    return None
+
+
+def core_files(git: str, owners: set[str]) -> list[str]:
+    return [name for name in python_files(git) if not name.startswith("tests/") and owner(name, owners) is None]
 
 
 def namings(source: str, pattern: re.Pattern, words: list[str]) -> list[tuple[int, str, str]]:
@@ -120,41 +119,69 @@ def namings(source: str, pattern: re.Pattern, words: list[str]) -> list[tuple[in
                   if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
                   and node.body and isinstance(node.body[0], ast.Expr)
                   and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str)}
-    found = []
+    texts: list[tuple[int, int, str, str]] = [                  # (first line, last line, where, text)
+        (token.start[0], token.start[0], "comment", token.string)
+        for token in tokenize.generate_tokens(io.StringIO(source).readline) if token.type == tokenize.COMMENT]
     for node in ast.walk(tree):
-        texts: list[tuple[str, str]] = []
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
-            texts.append(("string", node.value))
+        found: list[tuple[str, str]] = []
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.append(("docstring" if id(node) in docstrings else "string", node.value))
         elif isinstance(node, ast.Name):
-            texts.append(("name", node.id))
+            found.append(("name", node.id))
         elif isinstance(node, ast.Attribute):
-            texts.append(("attribute", node.attr))
+            found.append(("attribute", node.attr))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            texts.append(("definition", node.name))
+            found.append(("definition", node.name))
         elif isinstance(node, ast.arg):
-            texts.append(("argument", node.arg))
+            found.append(("argument", node.arg))
         elif isinstance(node, ast.keyword) and node.arg:
-            texts.append(("keyword", node.arg))
+            found.append(("keyword", node.arg))
         elif isinstance(node, ast.alias):
-            texts.extend(("import", text) for text in (node.name, node.asname) if text)
+            found.extend(("import", text) for text in (node.name, node.asname) if text)
         elif isinstance(node, ast.ImportFrom) and node.module:
-            texts.append(("import", node.module))
-        for where, text in texts:
-            for word in sorted({words[m.lastindex - 1] for m in pattern.finditer(text)}):
-                found.append((getattr(node, "lineno", 0), word, where))
-    return found
+            found.append(("import", node.module))
+        texts.extend((node.lineno, node.end_lineno or node.lineno, where, text) for where, text in found)
+    out = set()
+    for first, last, where, text in texts:
+        for m in pattern.finditer(text):
+            if not text.startswith(INSTRUCTIONS_FILE, m.start()):
+                out.add((min(first + text.count("\n", 0, m.start()), last), words[m.lastindex - 1], where))
+    return sorted(out)
+
+
+def top_level(source: str) -> dict[int, str]:
+    """Line -> the name defined at the top of the file that the line is part of."""
+    out: dict[int, str] = {}
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            first, name = min([node.lineno, *(d.lineno for d in node.decorator_list)]), node.name
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+            if not isinstance(target, ast.Name):
+                continue
+            first, name = node.lineno, target.id
+        else:
+            continue
+        out.update(dict.fromkeys(range(first, node.end_lineno + 1), name))
+    return out
 
 
 @functools.cache
-def scan(git: str) -> dict[tuple[str, str], list[tuple[int, str]]]:
-    """Every naming in core: (file, word) -> [(line, where)]."""
+def scan(git: str) -> list[tuple[str, str, int, str, str]]:
+    """Every naming in core: (file, top-level name or "", line, word, where)."""
     names, clis = agents()
     pattern, words = word_pattern(names | clis)
-    out: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    out = []
     for name in core_files(git, names):
-        for line, word, where in namings((REPO / name).read_text(encoding="utf-8"), pattern, words):
-            out.setdefault((name, word), []).append((line, where))
+        source = (REPO / name).read_text(encoding="utf-8")
+        found = namings(source, pattern, words)
+        inside = top_level(source) if found else {}
+        out.extend((name, inside.get(line, ""), line, word, where) for line, word, where in found)
     return out
+
+
+def allows(path: str, word: str, file: str, named: str) -> bool:
+    return word == named and (file.startswith(path) if path.endswith("/") else file == path)
 
 
 class ModularityTests(unittest.TestCase):
@@ -162,41 +189,56 @@ class ModularityTests(unittest.TestCase):
         self.found = scan(require_tools(self, "git")["git"])
 
     def test_core_names_no_agent(self) -> None:
-        allowed = {(file, word) for file, word, _why in ALLOWED}
-        new = {key: lines for key, lines in self.found.items()
-               if key not in allowed and len(lines) > PREDATING.get(key, 0)}
+        new = [f"  {file}:{line}: {word} ({where})" for file, name, line, word, where in self.found
+               if not any(allows(path, allowed, file, word) for path, allowed, _why in ALLOWED)
+               and (file, name) not in LEAVING and (file, "") not in LEAVING]
         if new:
-            self.fail("core code names an agent; reach it through the capability loader or the runtime contract's "
-                      "features instead (DEVELOPING.md §6):\n" + "\n".join(
-                          f"  {file}:{line}: {word} ({where})" for (file, word), lines in sorted(new.items())
-                          for line, where in lines))
+            self.fail("core names an agent. In code, reach it through the capability loader, its manifest or the "
+                      "runtime contract's features; in a comment or docstring, say what is special without the name "
+                      "(DEVELOPING.md §6):\n" + "\n".join(new))
 
-    def test_every_exception_and_predating_entry_still_applies(self) -> None:
-        for file, word, why in ALLOWED:
-            with self.subTest(file=file, word=word):
-                self.assertIn((file, word), self.found,
-                              f"{file} no longer names {word} ({why}): take it off ALLOWED and DEVELOPING.md §6")
-        for (file, word), count in PREDATING.items():
-            with self.subTest(file=file, word=word):
-                now = len(self.found.get((file, word), ()))
-                self.assertEqual(now, count, f"{file} names {word} {now} time(s), not {count}: set PREDATING to "
-                                             "the new count (it may only fall), or drop the entry at 0")
+    def test_every_entry_still_applies(self) -> None:
+        for path, word, why in ALLOWED:
+            with self.subTest(path=path, word=word):
+                self.assertTrue(any(allows(path, word, file, named) for file, _n, _l, named, _w in self.found),
+                                f"{path} no longer names {word} ({why}): take it off ALLOWED and DEVELOPING.md §6")
+        for (file, name), step in LEAVING.items():
+            with self.subTest(file=file, name=name):
+                self.assertTrue(any(file == f and name in ("", n) for f, n, _l, _w, _where in self.found),
+                                f"{file} {name} no longer names an agent ({step}): take it off LEAVING")
 
-    def test_the_guard_reads_code_as_meant(self) -> None:
+    def test_the_guard_reads_code_and_prose_as_meant(self) -> None:
         pattern, words = word_pattern({"claude_code", "claude", "codex", "openclaw", "agy"})
         source = '''
-"""A module docstring may say codex."""
-import openclaw_bridge                      # a comment may say codex
+"""A module docstring may not say
+codex, on whichever line."""
+import openclaw_bridge                      # nor may a comment say agy
 from x import ClaudeCodeAdapter as agy_adapter
 def run(codex_home, **kw):
-    """So may a function's."""
-    strategy = conn.cursor()
+    """Nor a function's: Claude Code."""
+    strategy = conn.cursor()                # strategy, CLAUDE.md and openclawed are fine
     if kw.get("agent") == "claude":
         return OpenClawGateway(CODEX_HOME=1).recodexed
+#: codex-like
+NAME = "a # codex in a string is one naming"
 '''
-        found = sorted((line, word) for line, word, _where in namings(source, pattern, words))
-        self.assertEqual(found, [(3, "openclaw"), (4, "agy"), (4, "claude_code"), (5, "codex"), (8, "claude"),
-                                 (9, "codex"), (9, "openclaw")])
+        self.assertEqual(namings(source, pattern, words), [
+            (3, "codex", "docstring"), (4, "agy", "comment"), (4, "openclaw", "import"),
+            (5, "agy", "import"), (5, "claude_code", "import"), (6, "codex", "argument"),
+            (7, "claude_code", "docstring"), (9, "claude", "string"),
+            (10, "codex", "keyword"), (10, "openclaw", "name"),
+            (11, "codex", "comment"), (12, "codex", "string")])
+        inside = top_level(source)
+        self.assertEqual([inside.get(line, "") for line in (3, 6, 10, 11, 12)], ["", "run", "run", "", "NAME"])
+
+    def test_an_agents_own_folder_is_not_core(self) -> None:
+        for file, expected in (("services/cowork_agent/adapters/codex/a/b.py", "codex"),
+                               ("config/agents/codex/setup.py", "codex"),
+                               ("services/cowork_agent/adapters/codex.py", None),
+                               ("services/cowork_agent/adapters/shared/a.py", None),
+                               ("services/codex/a.py", None)):
+            with self.subTest(file=file):
+                self.assertEqual(owner(file, {"codex"}), expected)
 
 
 if __name__ == "__main__":

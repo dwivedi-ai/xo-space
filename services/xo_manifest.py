@@ -11,11 +11,11 @@ Two layers live in the file:
 1. Static capability flags — sourced per agent from
    `config/agents/<agent>/capabilities.json`. Written once at server
    startup, overwriting any prior file.
-2. Live status (openclaw only, for now) — the full response from
-   `/openclaw/models/status` and `/openclaw/channels/status`, embedded
+2. Live status — the full response from the active agent's
+   `/models/status` and `/channels/status`, embedded
    under a `status` key in the corresponding section. Refreshed in a
-   background task at startup and on every endpoint hit. Deferred for
-   claude_code and hermes until they have their own status sources.
+   background task at startup and on every endpoint hit. Left out for
+   an agent without a status source.
 
 Each agent's `capabilities.json` is the source of truth; the cascade rule
 (parent `enabled=false` → children false) is applied at build time so future
@@ -204,8 +204,7 @@ async def seed_agent_status() -> None:
     parallel and patch them into xo.json. Logs and continues on per-section
     failures so one bad fetch doesn't poison the other.
 
-    No-op (with a log line) for agents without a status source (e.g.
-    claude_code today). Driven by ``space_agent()``, so a change of agent
+    No-op (with a log line) for agents without a status source. Driven by ``space_agent()``, so a change of agent
     routes to the right adapter.
     """
     agent = space_agent()

@@ -36,14 +36,15 @@ edit here.
   error inside an existing module fails loudly instead of hiding a broken install.
 - **Agent-specific code lives in exactly two trees:**
   `services/cowork_agent/adapters/<name>/` and `config/agents/<name>/`. Nowhere
-  else may name an agent (`openclaw`/`hermes`/`claude_code`) in code.
+  else may name an agent (`openclaw`/`hermes`/`claude_code`), in code or in a
+  comment, or hold code that serves one agent only.
 - Agents are **auto-discovered** from `config/agents/<name>/manifest.json`
   (`registry/agent_registry.py`), and capabilities from the modules under
   `adapters/<name>/` (`adapters/loader.py`); there is no registry dict. Adding
   an agent = drop those folders, zero core edits.
-- The one sanctioned core agent-literal is the `opencode` **safe-boot default**
-  in `registry/agent_registry.py` (deliberate: boots with no env configured, and
-  when `AGENT_NAME` names an agent that doesn't exist).
+- The agent a Space starts on with no env configured, or when `AGENT_NAME` names
+  an agent that doesn't exist, is the one whose manifest says `"safe_boot": true`
+  (OpenCode's), so core names no agent there either.
 - Full engineering guide: `DEVELOPING.md`.
 
 ## Coding standards
@@ -56,9 +57,10 @@ edit here.
 ## Validation and safety
 
 - The project venv is `venv/bin/python` (system `python3` lacks fastapi).
-- After touching core, uphold the modularity invariant (no agent name in core
-  code; see DEVELOPING.md §6). The AST guard is local dev tooling and is not in
-  this repo; verify by hand against the allowlist in §6 if you do not have it.
+- After touching core, uphold the modularity invariant (no agent name in core,
+  comments included, and nothing there for one agent only; see DEVELOPING.md
+  §6): `venv/bin/python -m pytest -q tests/test_modularity.py
+  tests/test_agent_only_code.py`.
 - Import gate + route parity: `venv/bin/python scripts/check_route_parity.py`
   (must pass). It asserts the invariant (every agent's surface is the shared
   core plus exactly its own `adapters/<name>/routes.py`) instead of a

@@ -80,7 +80,7 @@ MAGICPATH_CLI = (os.getenv("MAGICPATH_CLI_PATH") or "magicpath-ai").strip()
 SKILL_SOURCE = "magicpathai/agent-skills"
 SKILL_NAME = "magicpath"
 # Universal (agent-agnostic) install target of `npx skills add -g`. The skills
-# CLI only symlinks agents it can auto-detect (e.g. ~/.claude); setup then runs
+# CLI only symlinks agents whose home folder it can auto-detect; setup then runs
 # skill_installer.link_global_skill so every installed registry agent gets it.
 SKILL_MD = Path.home() / ".agents" / "skills" / SKILL_NAME / "SKILL.md"
 
@@ -116,8 +116,8 @@ def _ensure_node_on_path() -> None:
     """Prepend a node bin dir to PATH when npm isn't already resolvable.
 
     When the FastAPI process is launched outside an interactive shell, nvm's
-    shim never runs and `shutil.which("npm")` returns None. Unlike the codex
-    helper this also covers system-wide nvm under /opt/nvm (where node lives
+    shim never runs and `shutil.which("npm")` returns None. This
+    also covers system-wide nvm under /opt/nvm (where node lives
     on coder workspaces), and sorts versions numerically so v9 never beats v24.
     """
     if shutil.which("npm"):

@@ -172,7 +172,7 @@ class CreateTodoRequest(_ForbidExtra):
     """POST /api/xo-projects/{id}/todos — create a new todo.
 
     ``runtime`` is required so the watcher's read path can keep them
-    discriminable from Claude-derived rows. ``session_id`` defaults
+    discriminable from rows an agent wrote. ``session_id`` defaults
     to the ``"_project"`` pseudo-session so callers that don't have
     a session concept don't have to invent one. Both fields are
     sanitised (alnum + a small set of separators) before any FS

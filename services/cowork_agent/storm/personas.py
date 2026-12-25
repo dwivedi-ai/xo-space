@@ -1,6 +1,6 @@
 """Agents a person defines (the UI says "Agents"; the code says persona).
 
-An agent is a file in Claude Code's agent shape, at one of two levels:
+An agent is a Markdown file in the shape coding CLIs use for theirs, at one of two levels:
 
 * ``project``: ``<project>/.xo/agents/<name>.md``, for that project;
 * ``space``: ``~/.quirq/agents/<name>.md``, for every project.
@@ -8,7 +8,7 @@ An agent is a file in Claude Code's agent shape, at one of two levels:
 A project's agent replaces the Space's agent with the same name.
 
 The file is YAML front matter and a body, the instructions. The keys are
-Claude Code's (``name``, ``description``, ``tools``, ``disallowedTools``,
+that shape's (``name``, ``description``, ``tools``, ``disallowedTools``,
 ``model``, ``effort``, ``mcpServers``) plus XO's ``runtime``. Tool names are
 XO's neutral words (``adapters.contract.ToolRef``). Any other key is reported
 with its line, so a typo never silently changes a run.
@@ -65,7 +65,7 @@ MAY: dict[str, dict[str, Any]] = {
 _TOOLS = frozenset({"read", "search", "list", "edit", "create", "delete", "shell", "web_fetch", "web_search",
                     "subagents", "ask_user", "plan", "worktree", "schedule"})
 _TOOL_PREFIXES = ("shell:", "mcp:", "native:")
-#: Claude Code keys XO does not carry, and why.
+#: Keys of that shape XO does not carry, and why.
 _NOT_CARRIED = {
     "permissionMode": "XO sets how each run asks for permission; remove permissionMode.",
     "hooks": "XO's own guard runs the hooks; remove hooks.",

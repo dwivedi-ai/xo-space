@@ -106,8 +106,8 @@ call (no module may freeze them at import; `tests/test_agent_seams.py` checks):
 
 - `default_runtime()`: what a thread runs on when nobody chose. The first
   runtime among the Space setting (the runtime policy's `default`), `AGENT_NAME`
-  and `DEFAULT_AGENT`; else **`opencode`** (the deliberate safe-boot default),
-  whatever else is signed in. Boot then installs it when it is missing, unless
+  and `DEFAULT_AGENT`; else the runtime whose manifest says
+  `"safe_boot": true` (OpenCode's), whatever else is signed in. Boot then installs it when it is missing, unless
   `QUIRQ_SKIP_BOOT_INSTALL` is set.
 - `space_agent()`: the agent that owns the Space's default capabilities and own
   routes: the exception `AGENT_NAME` names (or `DEFAULT_AGENT`, when
@@ -285,7 +285,7 @@ No core file changes. To add agent `foo`:
    `agent.sh`.
 
 Run with `AGENT_NAME=foo python server.py` and validate (§5), then confirm you
-didn't leak the agent name into core (the modularity invariant, §6).
+didn't leak the agent's name or code into core (the modularity invariant, §6).
 
 ---
 
@@ -313,9 +313,9 @@ local deployments (the environment contract that selects behavior) is §9.
 #    per-agent totals differ by design and drift with every route added.
 venv/bin/python scripts/check_route_parity.py     # --list to dump the sets
 
-# 2. Modularity invariant (§6): no agent name in core code, checked by the
-#    committed AST guard.
-venv/bin/python -m pytest -q tests/test_modularity.py
+# 2. Modularity invariant (§6): the core names no agent, in code or in a
+#    comment, and holds nothing that serves one agent only.
+venv/bin/python -m pytest -q tests/test_modularity.py tests/test_agent_only_code.py
 
 # 3. Smoke where data exists: list_models() per agent; /api/usage,
 #    /models/status, /channels/status, /providers/status, /api/sessions non-5xx
@@ -329,32 +329,45 @@ don't carry the `/api/channels/hermes/*` and `/api/config/hermes*` routes.
 
 ## 6. The modularity invariant
 
-**No core file may name a specific agent (`openclaw`/`hermes`/`claude_code`) in
-code.** Core is everything except the two agent-owned trees:
+**No core file may name a specific agent (`openclaw`/`hermes`/`claude_code`), in
+code or in a comment, and nothing in the core may serve one agent only.** Core
+is everything except the two agent-owned trees:
 `services/cowork_agent/adapters/<name>/` and `config/agents/<name>/`. Agent
-names may appear in those trees only; everywhere
-else, resolve by `AGENT_NAME` through the capability loader.
+names may appear in those trees only; everywhere else, resolve by `AGENT_NAME`
+through the capability loader.
 
-The rule is checked by `tests/test_modularity.py`, run before every commit
-(§5). A small documented allowlist covers two frozen exceptions, the guard's
-`ALLOWED`, kept identical to this list:
+Two tests check the rule, run before every commit (§5). Both discover the
+agents from the two trees, so a new agent is covered without editing them.
 
-- the `opencode` safe-boot default in `agent_registry.py`,
-- the `/providers/status` OAuth keys (`claude_code`/`codex`) in `providers_status_lib.py`.
+**`tests/test_modularity.py`: the core names no agent.** It reads every core
+Python file's code and its docstrings and comments, and fails on an agent's
+name or its CLI's (the manifest's `binary`, such as `claude` and `agy`) as a
+whole word, with file and line. Core means every file git tracks or would
+track, except the two agent-owned trees and `tests/` (tests drive each adapter
+against its own fake by design); `scripts/` and `plugins/` are core. The file
+name `CLAUDE.md` doesn't count: like `AGENTS.md`, it is a project's file. Its
+`ALLOWED`, kept identical to this list, has two exceptions:
 
-The guard reads every core Python file's syntax tree, so docstrings and
-comments, which are prose, never count. It discovers the agents (each
-`config/agents/<name>/` and `adapters/<name>/` package) and their CLI names
-(each manifest's `binary`, such as `claude` and `agy`), and fails on any of
-them as a whole word in a string, an identifier, an attribute, a definition,
-an argument or an import. Core means every file git tracks or would track,
-except the two agent-owned trees and `tests/` (tests drive each adapter
-against its own fake by design); `scripts/` and `plugins/` are core. The
-namings that predate the guard (mostly each agent's connect and setup flow,
-whose URLs are frozen) are listed in its `PREDATING` with how many times; a
-count may only fall, and no other file may name an agent. A new naming fails
-the test with its file and line: reach the agent through the capability loader
-or the runtime contract's features instead.
+- `plugins/quirq/` may name `codex`: the plugin exists for that one CLI.
+- `install/build.py` may name `claude`: the download leaves out the repository's
+  `.claude-plugin/`, a folder name that CLI sets.
+
+Its `LEAVING` names code that another step of the refactor removes, with the
+step. It only shrinks.
+
+**`tests/test_agent_only_code.py`: nothing in the core is there for one
+agent.** It follows every name at the top of a core file to whatever uses it,
+and fails when all of that ends in one agent's folder. It also fails when the
+core reads a setting that only one agent's `config/agents/<name>/*.json` has.
+Something generic that one agent happens to use today goes on its `STAYS` or
+`STAYS_SETTINGS`, with the reason: a general question the core asks every
+agent, not a way to keep one agent's code.
+
+When one fails, move the code into the agent's folder and reach it through the
+capability loader or the runtime contract's features; in a comment, say what is
+special ("an agent with its own gateway") instead of whose it is. The agent a
+Space starts on when nothing is configured isn't an exception either: it is
+the one whose manifest says `"safe_boot": true`.
 
 ---
 
@@ -593,7 +606,7 @@ The agent-modular refactor was finished and tidied:
   is openclaw-specific) and allowlisted.
 - **Dead code removed**: the unused `seed_openclaw_status` alias.
 - **Modularity invariant documented**: §6 codifies "no agent name in core
-  code"; a local AST guard (kept out of the repo) can check it.
+  code"; two tests in the repo now check it, and comments too.
 
 Full record: `docs/refactor/STATUS.md` and `HANDOFF.md` (local).
 

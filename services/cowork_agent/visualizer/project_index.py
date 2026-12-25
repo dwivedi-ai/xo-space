@@ -4,10 +4,9 @@ A session's working directory tells us which xo-project it belongs to.
 This module's one job: given a literal ``cwd`` string from a runtime
 event, return the top-level project id under ``xo_projects_root()``.
 
-Anything backend-specific — e.g. Claude Code's encoded jsonl directory
-naming (``~/.claude/projects/<encoded-cwd>/<sid>.jsonl``) — lives next
-to the adapter that needs it. See
-``services/cowork_agent/adapters/claude_code/_project_encoding.py``.
+Anything backend-specific — e.g. how a CLI encodes the working directory
+in its log folders' names (``<encoded-cwd>/<sid>.jsonl``) — lives in the
+adapter that needs it, ``services/cowork_agent/adapters/<name>/``.
 """
 
 from __future__ import annotations

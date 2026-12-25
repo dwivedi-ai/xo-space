@@ -1,8 +1,8 @@
 """
 Configuration / provider endpoints.
 
-Groups `/api/config/*` (api-key, providers, openclaw, openyak-account,
-ollama, local, openai-subscription). Responses here shape what the UI sees in provider menus
+Groups `/api/config/*` (api-key, providers, openyak-account, ollama, local,
+openai-subscription). Responses here shape what the UI sees in provider menus
 and the settings screen.
 
 Provider onboarding recipes now come from the active agent's manifest
