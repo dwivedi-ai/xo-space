@@ -21,6 +21,7 @@ import os
 import shutil
 import datetime
 
+from app.core import supervised
 from app.core.paths import LEGACY_DATA_DIR
 from app.agents.shared.registry.manifests import get_active_agent
 from app.services import usage as telemetry
@@ -192,7 +193,7 @@ async def _key_accepted(state: dict) -> bool:
         _record_key_probe(state, "accepted", probe.status)
         return True
     if probe.status in (401, 403):
-        print(f"{_timestamp_prefix()} usage_sync: XO_API_KEY rejected by xo-swarm-api (HTTP {probe.status}); nothing sent. Fix or remove the key in .env.")
+        print(f"{_timestamp_prefix()} usage_sync: XO_API_KEY rejected by xo-swarm-api (HTTP {probe.status}); nothing sent. Fix or remove the key in {supervised.env_file()}.")
         _record_key_probe(state, "rejected", probe.status)
     else:
         print(f"{_timestamp_prefix()} usage_sync: key check returned HTTP {probe.status}; nothing sent, will retry next cycle")

@@ -27,6 +27,7 @@ import logging
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
+from app.core import supervised
 from app.schemas.projects.backup import BackupBody, RestoreAllBody, RestoreBody, SetupBody
 from app.services.backup import save as backup_mod
 from app.services.backup import config as cfg_mod
@@ -67,7 +68,7 @@ async def _require_config_and_auth() -> tuple[cfg_mod.SyncConfig, github.GitHubA
             "detail": str(exc),
             "suggestion": (
                 "Either complete the GitHub connector flow in the XO Cowork UI, "
-                f"or add {cfg_mod.ENV_GITHUB_PAT}=<your_token> to the xo-space checkout's .env."
+                f"or add {cfg_mod.ENV_GITHUB_PAT}=<your_token> to {supervised.env_file()}."
             ),
         })
 
@@ -93,7 +94,7 @@ async def setup(body: SetupBody) -> JSONResponse:
       1. Verify GPG is installed (we'd fail at first backup otherwise).
       2. Resolve a GitHub token; fail 401 with a clear message if missing.
       3. Discover the owner (lets the response confirm which account we're configured against).
-      4. Persist passphrase into the xo-space checkout's .env and os.environ.
+      4. Persist passphrase into the settings file (supervised.env_file) and os.environ.
     """
     try:
         crypto.check_gpg_available()
@@ -135,7 +136,7 @@ async def setup(body: SetupBody) -> JSONResponse:
             "detail": str(exc),
             "suggestion": (
                 "Either complete the GitHub connector flow in the XO Cowork UI, "
-                f"or add {cfg_mod.ENV_GITHUB_PAT}=<your_token> to the xo-space checkout's .env."
+                f"or add {cfg_mod.ENV_GITHUB_PAT}=<your_token> to {supervised.env_file()}."
             ),
         })
 

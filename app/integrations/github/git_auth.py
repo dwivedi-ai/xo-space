@@ -6,7 +6,7 @@ Auth model — `resolve_auth()`:
      completed the GitHub flow in the cowork UI (whether they pasted a
      PAT or did `gh auth login` through the connector).
   2. Fall back to `os.environ["GITHUB_PAT"]` (loaded from
-     the xo-space checkout's `.env` via dotenv at process start, kept fresh by
+     the settings file (`supervised.env_file`) via dotenv at process start, kept fresh by
      `config.upsert_env`).
   3. Raise AuthMissingError if neither path produces a token. Callers
      turn this into a 401 with explicit setup instructions for the user.
@@ -35,6 +35,7 @@ from typing import Any
 import httpx
 
 from app.integrations import github as github_connector
+from app.core import supervised
 from app.core.commands import run
 
 #: The environment variable a person can put a GitHub token in.
@@ -86,7 +87,7 @@ async def resolve_auth(*, read_only: bool = False) -> GitHubAuth:
     raise AuthMissingError(
         "No GitHub token available. Either complete the GitHub connector "
         f"flow in the XO Cowork UI or set {ENV_GITHUB_PAT}=<your_token> in "
-        "the xo-space checkout's .env."
+        f"{supervised.env_file()}."
     )
 
 
