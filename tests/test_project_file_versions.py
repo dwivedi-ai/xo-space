@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -607,12 +608,24 @@ class WatcherLiveTests(Case, unittest.IsolatedAsyncioTestCase):
                 self.fail("timed out")
             await asyncio.sleep(0.05)
 
+    async def watch_demo(self) -> None:
+        """Watch the project; returns once the system reports its changes."""
+        from watchfiles import main
+
+        up, real = threading.Event(), main.RustNotify
+
+        def registered(*args):
+            watcher = real(*args)           # returns with every folder registered
+            up.set()
+            return watcher
+        with mock.patch.object(main, "RustNotify", registered):
+            self.watch.touch("demo")
+            await self.wait_for(up.is_set)
+
     async def test_it_records_what_lands_on_disk_and_says_when_it_lost_track(self) -> None:
-        self.watch.touch("demo")
-        await self.wait_for(lambda: self.watch.watching("demo"))
+        await self.watch_demo()
         await self.wait_for(lambda: any(t == "file.rescan" for t, _p, _d in self.got))
         self.assertEqual(self.got[0][2], {"project_id": "demo", "worktree": None, "reason": "restart"})
-        await asyncio.sleep(0.3)                                # the watch is up
         self.put("notes.md", "hi\n")
         await self.wait_for(lambda: bool(self.records("notes.md")))
         self.assertEqual(self.records("notes.md")[0].by_kind, "disk")
@@ -630,15 +643,37 @@ class WatcherLiveTests(Case, unittest.IsolatedAsyncioTestCase):
             self.put(f"pkg{i % 20}/f{i}.py", f"x = {i}\n" * 50)
         sh(self.project, "add", "-A")
         sh(self.project, "commit", "-q", "-m", "first")
-        self.watch.touch("demo")
-        await self.wait_for(lambda: self.watch.watching("demo"))
-        await asyncio.sleep(0.3)                                # the watch is up
+        await self.watch_demo()
         await asyncio.to_thread(sh, self.project, "worktree", "add", "-q", "-b", "t1",
                                 str(self.project / ".xo" / "worktrees" / "t1"))
         self.put(".xo/worktrees/t1/mine.py", "the agent's own\n")
         await self.wait_for(lambda: bool(self.records(".xo/worktrees/t1/mine.py")))
-        await asyncio.sleep(0.5)
-        self.assertEqual([r.path for r in self.records()], [".xo/worktrees/t1/mine.py"])
+        self.put("last.md", "written last\n")                   # changes are recorded in order: with this one, all are
+        await self.wait_for(lambda: bool(self.records("last.md")))
+        self.assertEqual(sorted(r.path for r in self.records()), [".xo/worktrees/t1/mine.py", "last.md"])
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    async def test_a_checkout_split_over_two_batches_records_nothing(self) -> None:
+        """git makes a file or a folder in one batch and writes the file in the next."""
+        from watchfiles import Change
+
+        sh(self.project, "init", "-q", "-b", "main")
+        for rel in ("a.md", "new/b.md"):
+            self.put(rel, "git has it\n")
+        sh(self.project, "add", "-A")
+        sh(self.project, "commit", "-q", "-m", "first")
+        self.put("mine.md", "not in git\n")
+        a, folder, b, mine = (str(self.root / rel) for rel in ("a.md", "new", "new/b.md", "mine.md"))
+        ended = asyncio.Event()
+
+        async def batches(*_args, **_kwargs):
+            yield {(Change.added, a), (Change.added, folder), (Change.added, mine)}
+            yield {(Change.modified, a), (Change.modified, b)}
+            ended.set()
+        with mock.patch("watchfiles.awatch", batches):
+            self.watch.touch("demo")
+            await self.wait_for(ended.is_set)
+        self.assertEqual([r.path for r in self.records()], ["mine.md"])
 
 
 # ── the routes ────────────────────────────────────────────────────────────────

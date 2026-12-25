@@ -1,0 +1,138 @@
+# The whole test suite on a clean machine, on request: push to `full-check`, or
+# run it by hand. Eight jobs share the suite; a ninth runs the tests that
+# install, uninstall or restart Space, which must not run on a machine that
+# hosts a live one. The summary lists every failure of all nine.
+# It uses no secrets and publishes nothing.
+
+name: full-check
+
+on:
+  push:
+    branches: [full-check]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The tests of the ninth job, by name, so they are found wherever their files are.
+  MACHINE_TESTS: >-
+    InstallShTests or UninstallShTests or ReinstallTests
+    or test_native_route_restarts_with_a_new_process
+    or test_a_second_runner_leaves_no_run_folder
+    or test_install_uses_durable_workspace_and_codex_defaults
+    or test_explicit_codex_executable_works_when_path_wrapper_is_broken
+
+jobs:
+  suite:
+    name: suite ${{ matrix.part }} of 8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: python -m pip install --quiet -r requirements.txt -r requirements-dev.txt
+      - name: Choose this part's files
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python - > files.txt <<'PY'
+          import os, pathlib
+          # The largest file first, each to the part with the least so far.
+          files = sorted(pathlib.Path("tests").rglob("test_*.py"), key=lambda f: (-f.stat().st_size, str(f)))
+          parts = [[0, []] for _ in range(8)]
+          for file in files:
+              part = min(parts, key=lambda p: p[0])
+              part[0] += file.stat().st_size + 4000
+              part[1].append(str(file))
+          print("\n".join(sorted(parts[int(os.environ["PART"]) - 1][1])))
+          PY
+          wc -l files.txt
+      - name: Run the tests
+        run: xargs -a files.txt python -m pytest -q -p no:cacheprovider -rfE --durations=10 --junitxml=results/junit.xml -k "not (${MACHINE_TESTS})"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.part }}
+          path: results/junit.xml
+          retention-days: 3
+
+  machine:
+    name: install, uninstall and restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install dependencies
+        run: python -m pip install --quiet -r requirements.txt -r requirements-dev.txt
+      - name: Run the tests
+        run: python -m pytest -q -p no:cacheprovider -rfEs --junitxml=results/junit.xml -k "${MACHINE_TESTS}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-machine
+          path: results/junit.xml
+          retention-days: 3
+
+  summary:
+    name: every failure
+    needs: [suite, machine]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: results
+      - name: Collect
+        run: |
+          python3 - <<'PY'
+          import collections, os, pathlib, sys
+          import xml.etree.ElementTree as ET
+          jobs = [*map(str, range(1, 9)), "machine"]
+          count, failures, silent = collections.Counter(), [], []
+          for job in jobs:
+              report = pathlib.Path("results", f"results-{job}", "junit.xml")
+              if not report.is_file():
+                  silent.append(job)          # it stopped before its tests ended
+                  continue
+              for case in ET.parse(report).iter("testcase"):
+                  bad = next((n for n in case if n.tag in ("failure", "error")), None)
+                  kind = "failed" if bad is not None else "skipped" if case.find("skipped") is not None else "passed"
+                  count[kind] += 1
+                  if bad is not None:
+                      why = (bad.get("message") or "").strip().splitlines()[:1]
+                      failures.append((f"{case.get('classname')}::{case.get('name')}", job, "".join(why)[:300]))
+          lines = [f"**{count['passed']} passed, {count['failed']} failed, {count['skipped']} skipped**", ""]
+          lines += [f"- No result from job `{job}`: see its log" for job in silent]
+          for name, job, why in sorted(failures):
+              lines += [f"- `{name}` (job {job})", "", "      " + why, ""]
+          text = "\n".join(lines) + "\n"
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(text)
+          sys.exit(1 if failures or silent or not count["passed"] else 0)
+          PY

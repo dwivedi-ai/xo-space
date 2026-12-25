@@ -55,6 +55,13 @@ class _Harness:
                 raise AssertionError(f"{needle!r} never appeared in {bytes(self.out[-400:])!r}")
             await asyncio.sleep(0.02)
 
+    async def until(self, check, timeout: float = 5.0) -> None:
+        deadline = time.monotonic() + timeout
+        while not check():
+            if time.monotonic() > deadline:
+                raise AssertionError(f"not reached; the terminal says {bytes(self.out[-400:])!r}")
+            await asyncio.sleep(0.02)
+
 
 def _alive(pid: int) -> bool:
     try:
@@ -156,7 +163,8 @@ class PtyProcessTests(unittest.TestCase):
         async def go():
             proc, h = await self.spawn()
             proc.write(b"echo started-$((2*5)); sleep 30; echo after-$((3*3))\n")
-            await h.wait_for(b"started-10")  # the line runs; ^C ends it wherever it is
+            await h.wait_for(b"started-10")
+            await h.until(lambda: proc.foreground() == "sleep")  # a ^C before it runs ends only the echo
             proc.write(b"\x03")
             proc.write(b"echo alive-$((4*4))\n")
             await h.wait_for(b"alive-16")
