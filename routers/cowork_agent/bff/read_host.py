@@ -23,20 +23,13 @@ def require_read_host(request: Request) -> None:
         })
 
 
-def _refuse_key_read() -> None:
-    raise HTTPException(status_code=403, detail={
-        "code": "host_not_allowed",
-        "message": "Space doesn't give out key values under this address. Open Space as localhost, by its IP address "
-                   "or over https, or add this address to ALLOWED_ORIGINS.",
-    })
-
-
-def require_key_host(request: Request) -> None:
-    if not key_read_allowed(request):
-        _refuse_key_read()
-
-
 def require_key_host_or_coder(request: Request) -> None:
-    """For the one key route XO's own server reads, through Coder's proxy."""
+    """For every route that answers with key values. XO's own server reads them through Coder's proxy, under the
+    hosted name without the agent's part, which ``read_host_allowed`` doesn't know. ``refuse_pages`` stays beside
+    this on each route, so a web page is still refused."""
     if not key_read_allowed(request, behind_coder=True):
-        _refuse_key_read()
+        raise HTTPException(status_code=403, detail={
+            "code": "host_not_allowed",
+            "message": "Space doesn't give out key values under this address. Open Space as localhost, by its IP "
+                       "address or over https, or add this address to ALLOWED_ORIGINS.",
+        })

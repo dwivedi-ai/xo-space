@@ -43,9 +43,9 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(log):
     import server
     from fastapi.testclient import TestClient
     from services.cowork_agent import runtime_config
-    from services.cowork_agent.registry.agent_registry import get_active_agent
+    from services.cowork_agent.registry.agent_registry import get_active_agent, wanted_runtime
     with TestClient(server.app) as client:
-        out = {"health": client.get("/health").status_code, "agent": get_active_agent().name,
+        out = {"health": client.get("/health").status_code, "agent": get_active_agent().name, "wanted": wanted_runtime(),
                "saved": runtime_config.saved_settings(), "setup": client.get("/api/runtime-config").status_code}
 print(json.dumps({**out, "log": log.getvalue()}))
 """
@@ -106,17 +106,23 @@ class OldChatsTests(unittest.TestCase):
 
 class UnknownAgentTests(unittest.TestCase):
     def test_a_space_set_to_an_agent_that_is_gone_starts_on_the_default_and_says_so(self) -> None:
+        """The default is what the Space wants and shows as its setting. The runtime that is here answers until the
+        default is installed; with none here, the default itself does."""
         box = Sandbox()
         try:
             settings = box.root / "state" / "settings"
             settings.mkdir()
             (settings / "runtime.env").write_text("AGENT_NAME=no-such-agent\n", encoding="utf-8")
-            seen = box.probe(START, only=["no-such-agent"])["no-such-agent"]
+            with_one = box.probe(START, only=["no-such-agent"])["no-such-agent"]
+            with_none = box.probe(START, only=["no-such-agent"], env={"PATH": "/usr/bin:/bin"})["no-such-agent"]
         finally:
             box.cleanup()
-        self.assertEqual((seen["health"], seen["setup"], seen["agent"]), (200, 200, "opencode"))
-        self.assertEqual(seen["saved"]["agent_name"], "opencode")
-        self.assertEqual(seen["log"].count("AGENT_NAME='no-such-agent' names no agent this version has"), 1)
+        for seen, answers in ((with_one, "claude_code"), (with_none, "opencode")):
+            with self.subTest(answers=answers):
+                self.assertEqual((seen["health"], seen["setup"], seen["wanted"], seen["agent"]),
+                                 (200, 200, "opencode", answers))
+                self.assertEqual(seen["saved"]["agent_name"], "opencode")
+                self.assertEqual(seen["log"].count("AGENT_NAME='no-such-agent' names no agent this version has"), 1)
 
 
 if __name__ == "__main__":

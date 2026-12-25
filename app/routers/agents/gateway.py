@@ -15,7 +15,7 @@ async def gateway_restart():
     """Restart the active agent's gateway via its ``config/agents/<agent>/agent.sh``.
 
     Resolves the script from ``space_agent()`` rather than hardcoding a
-    backend; agents without an ``agent.sh`` (e.g. claude_code) return 404.
+    backend; agents without an ``agent.sh`` return 404.
     """
     from services.cowork_agent.registry.agent_registry import space_agent
     agent = space_agent()

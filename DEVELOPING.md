@@ -518,7 +518,11 @@ anywhere (`shell=True`, `create_subprocess_shell`, `os.system`/`popen`, the
 `os.exec*`/`os.spawn*`/`posix_spawn` family, `pty.spawn`), and both a direct
 `subprocess` / `create_subprocess_exec` call and an `import subprocess` are
 allowed only in the runner and in its `MIGRATION_BACKLOG` list, which may
-only shrink. Converting a file means removing it from that list.
+only shrink. Converting a file means removing it from that list. The one lasting
+exception is `INSTALLER`: the installer and the `xo-space` command run before
+Space's own code and packages are there, so they can't import `utils.commands`.
+They may start no shell form either; two of them hand over to another version's
+`xo-space` with `os.execv` and an argument list.
 
 The one interactive exception is `spawn_pty(argv, cwd=, env=, ...)`, also in
 the runner: it starts a program on a pseudo-terminal for a person to drive

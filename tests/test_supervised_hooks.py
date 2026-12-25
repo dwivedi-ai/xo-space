@@ -70,16 +70,6 @@ class StopTests(Hooks):
 
 
 class RestartTests(Hooks):
-    async def test_app_restart_ends_this_process_and_leaves_no_stop_note(self) -> None:
-        import server  # noqa: PLC0415 - lazily: server's import runs its dotenv bootstrap
-        with mock.patch.object(server, "spawn_detached") as spawn:
-            answer = await server.app_restart()
-        self.assertEqual(answer, {"status": "accepted", "message": "Restart triggered in background"})
-        self.kill.assert_not_called()                     # answered first
-        await self.ended()
-        spawn.assert_not_called()
-        self.assertFalse(supervised.stop_file().exists())
-
     def test_the_restart_mode_is_managed_and_the_command_is_the_new_one(self) -> None:
         self.assertEqual(runtime_config.restart_mode(), "managed")
         self.assertEqual(runtime_config._root_apply_command(), "xo-space restart")

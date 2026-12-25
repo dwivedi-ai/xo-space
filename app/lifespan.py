@@ -62,7 +62,7 @@ Step = Callable[[Running], Awaitable[None]]
 
 
 def _write_install_pointer() -> None:
-    """Record where this install lives so local clients (the Claude Code
+    """Record where this install lives so local clients (an agent's
     plugin, support tooling) can find it without scanning the filesystem.
 
     One fixed path, dynamic contents: ~/.config/quirq/install.json (XDG

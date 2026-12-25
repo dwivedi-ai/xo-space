@@ -114,7 +114,7 @@ class Machine(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         self.bin = Path(tmp.name)
         self.ranked = [m.name for m in reg.runtimes()]
-        self.default = reg._SAFE_BOOT
+        self.default = reg._safe_boot()
         self.other, self.third = [n for n in self.ranked if n != self.default][:2]
         self.signed_in: set[str] = set()
         self.slow = 0.0
