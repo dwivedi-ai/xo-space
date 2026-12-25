@@ -97,8 +97,8 @@ class EightRequestTests(unittest.TestCase):
         with_port = {**SWARM, "host": f"{HOSTED}:5002"}
         for path in KEY_READS:
             with self.subTest(f"{path} with a port"):
-                status, text = self.ask("GET", path, with_port)
-                self.assertEqual((status, "host_not_allowed" in text), (403, True), text)
+                status, text = self.ask("GET", path, with_port)     # refused by its name, before the route's own check
+                self.assertEqual((status, "answer under this name" in text), (403, True), text)
             with self.subTest(f"{path} without the variable"), mock.patch.dict(os.environ):
                 del os.environ["VSCODE_PROXY_URI"]
                 status, text = self.ask("GET", path, SWARM)
