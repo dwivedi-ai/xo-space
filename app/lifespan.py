@@ -47,6 +47,8 @@ class Running:
 
     def __init__(self) -> None:
         self.workers = Workers()
+        #: Set while the sign-in from a start link still waits for XO.
+        self.sign_in: Optional[asyncio.Task] = None
         self.advisory: Any = None
         #: The parts of the agent engine; set as they are made, so a start that
         #: fails half-way still stops what there is.
@@ -154,7 +156,7 @@ async def say_what_starts(running: Running) -> None:
 
 
 async def start_link(running: Running) -> None:
-    await sign_in.sign_in_from_start_link()
+    running.sign_in = await sign_in.sign_in_from_start_link()
 
 
 # Composio identity is strictly per-request: the UI carries a session id,
@@ -442,6 +444,12 @@ async def stop_workers(running: Running) -> None:
     await running.workers.stop()
 
 
+async def stop_sign_in(running: Running) -> None:
+    if running.sign_in is not None:
+        running.sign_in.cancel()
+        await asyncio.wait({running.sign_in})
+
+
 STOP: tuple[Step, ...] = (
     stop_loop_watchdog,
     stop_advisory,
@@ -452,6 +460,7 @@ STOP: tuple[Step, ...] = (
     stop_launchpad,
     stop_clones,
     stop_workers,
+    stop_sign_in,
 )
 
 

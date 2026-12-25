@@ -4,11 +4,15 @@
 is the order they are stopped in. To add one: a file in this folder with a
 ``WORKER``, a line in :data:`WORKERS`, one in :data:`STOP_ORDER` and a step in
 the lifespan.
+
+A task whose feature isn't set up yet (:attr:`Worker.ready`) waits for that
+instead of starting, and starts then, without a restart.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 from app.workers import (
     activity,
@@ -45,6 +49,10 @@ STOP_ORDER = (
 )
 
 
+def is_ready(worker: Worker) -> bool:
+    return worker.ready is None or worker.ready()
+
+
 class Workers:
     """The background tasks of one run of the server."""
 
@@ -60,16 +68,43 @@ class Workers:
                 if worker.off:
                     print(f"   {worker.off}")
                 return
+            if not self._set_up(worker):
+                self._tasks[name] = asyncio.create_task(self._start_when_ready(worker))
+                print(f"   {name}: waits until {worker.waits_until}")
+                return
             task = asyncio.create_task(worker.run())
             self._tasks[name] = task
-            if worker.on_exit is not None:
-                task.add_done_callback(worker.on_exit)
-            if worker.registered:
-                background.register(name, task, finishes_by_design=worker.finishes_by_design)
-            if worker.started is not None:
-                print(f"   {worker.started()}")
+            self._say_it_runs(worker, task)
         except Exception as exc:  # noqa: BLE001 - see the docstring
             print(f"⚠️ {worker.failed} (non-fatal): {exc}")
+
+    @staticmethod
+    def _set_up(worker: Worker) -> bool:
+        try:
+            return is_ready(worker)
+        except Exception as exc:  # noqa: BLE001 - it looks again later
+            print(f"⚠️ {worker.name}: can't tell yet whether it is set up: {exc}")
+            return False
+
+    @staticmethod
+    def _say_it_runs(worker: Worker, task: asyncio.Task) -> None:
+        if worker.on_exit is not None:
+            task.add_done_callback(worker.on_exit)
+        if worker.registered:
+            background.register(worker.name, task, finishes_by_design=worker.finishes_by_design)
+        if worker.started is not None:
+            print(f"   {worker.started()}")
+
+    async def _start_when_ready(self, worker: Worker) -> None:
+        """Look until the feature is set up, then be the worker's task. The Doctor
+        hears of it only then: a job with nothing to do is not a stopped one."""
+        ready = False
+        while not ready:
+            await asyncio.sleep(worker.look_every_s)
+            with contextlib.suppress(Exception):      # said once, at the start
+                ready = is_ready(worker)
+        self._say_it_runs(worker, asyncio.current_task())
+        await worker.run()
 
     async def stop(self) -> None:
         """Cancel each and wait for it, one after the other in :data:`STOP_ORDER`."""

@@ -6,6 +6,11 @@ from __future__ import annotations
 from app.workers.worker import Worker
 
 
+def _ready() -> bool:
+    from routers.auth.auth import get_auth_token
+    return bool(get_auth_token())
+
+
 def _run():
     from services.usage_sync import start_usage_sync_scheduler
     return start_usage_sync_scheduler()
@@ -16,4 +21,6 @@ WORKER = Worker(
     run=_run,
     failed="Usage sync failed to start",
     started=lambda: "Usage sync: background task started",
+    ready=_ready,
+    waits_until="Space is signed in to XO",
 )

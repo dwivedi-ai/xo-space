@@ -12,6 +12,11 @@ def _enabled() -> bool:
     return poller_enabled()
 
 
+def _ready() -> bool:
+    from services.connections.store import list_configured
+    return bool(list_configured())
+
+
 def _run():
     from services.connections.poller import start_connections_poller
     return start_connections_poller()
@@ -28,5 +33,7 @@ WORKER = Worker(
     failed="Connections poller failed to start",
     started=_started,
     enabled=_enabled,
+    ready=_ready,
+    waits_until="a connection is set up",
     off="Connections poller: disabled by XO_CONNECTIONS_POLL_ENABLED",
 )

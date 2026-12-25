@@ -10,6 +10,11 @@ from __future__ import annotations
 from app.workers.worker import Worker
 
 
+def _ready() -> bool:
+    from services.cowork_agent.connectors.composio import byo_key, service
+    return byo_key.configured() and bool(service.gateway_install_agents())
+
+
 def _run():
     from services.cowork_agent.connectors.composio.service import gateway_reconcile_loop
     return gateway_reconcile_loop()
@@ -21,4 +26,6 @@ WORKER = Worker(
     failed="Composio MCP gateway install failed to schedule",
     started=lambda: "Composio MCP: background gateway install + reconcile scheduled",
     finishes_by_design=True,
+    ready=_ready,
+    waits_until="a Composio API key is saved",
 )

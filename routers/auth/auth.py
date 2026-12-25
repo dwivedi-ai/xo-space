@@ -135,13 +135,17 @@ def resolve_consume_credentials(
     return resolved_auth_session_id, resolved_poll_token
 
 
+class XOUnreachable(HTTPException):
+    """XO gave no answer at all, so asking again later can still work."""
+
+
 async def consume_auth_flow(auth_session_id: str, poll_token: str) -> Dict[str, Any]:
     """
     Call XO consume endpoint and store returned access token in-memory.
     """
     res = await swarm_auth.browser_auth_consume(auth_session_id, poll_token)
     if res.offline or res.unauthenticated:
-        raise HTTPException(
+        raise (XOUnreachable if res.offline else HTTPException)(
             status_code=500, detail={"error": f"Failed to consume auth flow: {res.detail}"}
         )
     if not res.ok:

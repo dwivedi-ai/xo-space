@@ -22,6 +22,13 @@ class Worker:
     #: Its own switch, and what the log says when that is off.
     enabled: Callable[[], bool] = lambda: True
     off: str = ""
+    #: Whether its feature is set up. Until it is, the task waits and looks again
+    #: every ``look_every_s``, so setting it up while Space runs is enough. Runs
+    #: on the event loop: only cheap local reads, never the network.
+    ready: Optional[Callable[[], bool]] = None
+    #: What it waits for, for the log: "waits until <this>".
+    waits_until: str = ""
+    look_every_s: float = 5.0
     #: Whether the Doctor judges it (``services.background``).
     registered: bool = True
     #: Returning is normal for it, not a failure.
