@@ -24,19 +24,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-
 from app.core.paths import ENV_FILE as _DEFAULT_ENV_PATH, REPO_ROOT as _REPO_ROOT
+from app.integrations.github.git_auth import BACKUP_REPO_PREFIX, ENV_GITHUB_PAT  # noqa: F401 - used through this module
 
 # Env var names — single source of truth so the router and skill docs
 # don't drift from the storage code.
 ENV_PASSPHRASE = "BACKUP_PASSWORD"
-ENV_GITHUB_PAT = "GITHUB_PAT"
-
-# Per-project backup repos are named `<BACKUP_REPO_PREFIX><project_id>`
-# on the user's GitHub account. The prefix is what lets us discover
-# our repos via `GET /user/repos` without colliding with the user's
-# unrelated repositories.
-BACKUP_REPO_PREFIX = "xo-project-"
+# ENV_GITHUB_PAT and BACKUP_REPO_PREFIX come from app/integrations/github/git_auth.py, which reads both.
 
 # How many timestamped snapshots to keep per project before pruning.
 MAX_VERSIONS_PER_PROJECT = 10

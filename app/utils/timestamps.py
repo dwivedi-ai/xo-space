@@ -9,7 +9,7 @@ goes through :func:`parse_ts`, and every stamp this code writes comes from
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -43,3 +43,9 @@ def aware(now: datetime) -> datetime:
 def iso(dt: datetime) -> str:
     """``dt`` in :data:`TS_FORMAT`, converted to UTC first."""
     return aware(dt).strftime(TS_FORMAT)
+
+
+def last_days(days: int) -> list[str]:
+    """The last ``days`` UTC days up to today, oldest first, as ``YYYY-MM-DD``."""
+    today = datetime.now(timezone.utc)
+    return [(today - timedelta(days=days - 1 - i)).strftime("%Y-%m-%d") for i in range(days)]

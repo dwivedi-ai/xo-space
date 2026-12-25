@@ -37,7 +37,14 @@ import httpx
 from app.integrations import github as github_connector
 from app.core.commands import run
 
-from app.services.backup.config import BACKUP_REPO_PREFIX, ENV_GITHUB_PAT
+#: The environment variable a person can put a GitHub token in.
+ENV_GITHUB_PAT = "GITHUB_PAT"
+
+# Per-project backup repos are named `<BACKUP_REPO_PREFIX><project_id>`
+# on the user's GitHub account. The prefix is what lets us discover
+# our repos via `GET /user/repos` without colliding with the user's
+# unrelated repositories.
+BACKUP_REPO_PREFIX = "xo-project-"
 
 
 GITHUB_API = "https://api.github.com"

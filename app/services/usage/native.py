@@ -8,7 +8,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from app.routers.projects._activity_presenter import zero_filled_dates
 from app.schemas.projects.activity import (
     DailyBreakdownEntry,
     MessageCounts,
@@ -18,6 +17,7 @@ from app.schemas.projects.activity import (
     ToolUsage,
     ToolUsageEntry,
 )
+from app.utils.timestamps import last_days
 
 
 def rolling_key_for(days: int) -> str:
@@ -65,7 +65,7 @@ def model_call_counts_from_by_day(by_day: dict[str, dict], dates: list[str]) -> 
 
 def model_usage_with_totals(stats: dict, days: int) -> list[ModelUsageWithTotals]:
     by_day = by_day_from_stats(stats)
-    counts = model_call_counts_from_by_day(by_day, zero_filled_dates(days))
+    counts = model_call_counts_from_by_day(by_day, last_days(days))
     entries: list[ModelUsageWithTotals] = []
     for model, t in _by_model_from_stats(stats, days).items():
         total = t["input"] + t["output"]

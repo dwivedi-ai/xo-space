@@ -38,8 +38,6 @@ KNOWN = {
     ("app/db/repositories/intents.py", "app.services.engine.session"),
     ("app/integrations/composio/mcp.py", "app.agents.shared.registry.manifests"),
     ("app/integrations/github/common.py", "app.services.issues.sync"),
-    ("app/integrations/github/git_auth.py", "app.services.backup.config"),
-    ("app/services/usage/native.py", "app.routers.projects._activity_presenter"),
     ("app/services/usage/native.py", "app.schemas.projects.activity"),
     ("app/workers/sign_in.py", "app.routers.auth"),
 }
