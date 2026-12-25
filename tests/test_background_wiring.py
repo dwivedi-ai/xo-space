@@ -1,4 +1,4 @@
-"""The watcher records its ticks and step failures; server.py registers
+"""The watcher records its ticks and step failures; app/workers registers
 every long-running task."""
 
 from __future__ import annotations
@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -98,23 +97,22 @@ class WatcherRecordsTests(unittest.TestCase):
 
 
 class ServerRegistersTasksTests(unittest.TestCase):
-    """lifespan is too entangled to run in a unit test; its source is checked."""
+    """What the Doctor is told about; that each one starts is ``test_start_stop_order.py``."""
 
     def test_every_long_running_task_is_registered(self) -> None:
-        source = (ROOT / "server.py").read_text(encoding="utf-8")
-        for name, handle in (("gateway reconcile", "_mcp_gateway_task"), ("usage sync", "_sync_task"),
-                             ("github poller", "_github_poll_task"),
-                             ("connections poller", "_connections_poll_task"),
-                             ("watcher", "_watcher_task"), ("relay poller", "_relay_task")):
-            with self.subTest(name=name):
-                self.assertRegex(source, rf'background\.register\(\s*"{re.escape(name)}",\s*{handle}\b')
-        self.assertRegex(source, r'background\.register\(\s*"gateway reconcile",\s*_mcp_gateway_task,\s*finishes_by_design=True')
+        from app.workers.registry import STOP_ORDER, WORKERS
+        self.assertEqual({name for name, worker in WORKERS.items() if worker.registered},
+                         {"gateway reconcile", "usage", "usage sync", "github poller", "connections poller",
+                          "watcher", "relay poller"})
+        self.assertEqual({name for name, worker in WORKERS.items() if worker.finishes_by_design},
+                         {"gateway reconcile"})
+        self.assertEqual(sorted(STOP_ORDER), sorted(WORKERS), "what starts is stopped")
 
     def test_the_server_shortens_the_thread_switch_time(self) -> None:
         """At Python's 5 ms a few busy threads make every chat fall behind its agent."""
-        source = (ROOT / "server.py").read_text(encoding="utf-8")
-        self.assertRegex(source, r"async def lifespan\(.*\n.*\n    sys\.setswitchinterval\(THREAD_SWITCH_S\)\n")
-        self.assertRegex(source, r"\nTHREAD_SWITCH_S = 0\.0005\n")
+        from app import lifespan
+        self.assertIs(lifespan.START[0], lifespan.switch_threads_often)
+        self.assertEqual(lifespan.THREAD_SWITCH_S, 0.0005)
 
 
 if __name__ == "__main__":

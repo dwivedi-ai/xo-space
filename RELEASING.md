@@ -27,6 +27,8 @@ is part of a named release. Keep that in mind when deciding what merges.
    tested on `development` (`git merge --ff-only main` into it, or a merge
    commit if it has diverged) and validated there. Verify `main` itself:
    `venv/bin/python scripts/check_route_parity.py` and the test suite.
+   `VERSION` in `app/core/version.py` has to be the number you are about to
+   tag; raise it in a PR first.
 2. Tag the `main` commit (annotated):
 
    ```
@@ -78,5 +80,5 @@ deletion and updates (Settings -> Rules -> Rulesets -> New tag ruleset).
   "merged" and "released" are already different moments. If that gap starts
   to matter to users, the installer and the updater should follow release
   tags instead.
-- The API's reported version (`server.py`, `version="1.0.0"`) is a fixed
-  string and is not derived from the tag.
+- The version the server reports (`VERSION` in `app/core/version.py`, in
+  `/health` and the API document) is raised by hand, not derived from the tag.

@@ -608,7 +608,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
@@ -1356,7 +1357,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
@@ -2157,7 +2159,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
@@ -2903,7 +2906,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
@@ -3649,7 +3653,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
@@ -4333,7 +4338,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
@@ -5275,7 +5281,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
@@ -6121,7 +6128,8 @@
       "codex_cli": "codex",
       "stage": "beta",
       "status": "healthy",
-      "timestamp": "<now>"
+      "timestamp": "<now>",
+      "version": "<version>"
      },
      "status": 200
     },
