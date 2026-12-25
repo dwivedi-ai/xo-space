@@ -90,13 +90,3 @@ jobs:
           # One file per `bash -n`: given several, bash parses only the first.
           bash -n plugins/quirq/scripts/space.sh
           bash -n plugin/scripts/discover.sh
-
-      - name: Space UI modules parse
-        run: |
-          # Through stdin as a module: `node --check file.js` exits 0 on a
-          # module with a syntax error (module detection swallows it).
-          failed=0
-          while IFS= read -r f; do
-            node --input-type=module --check < "$f" || { echo "::error file=$f::does not parse"; failed=1; }
-          done < <(find space_ui/js -name '*.js' | sort)
-          exit $failed

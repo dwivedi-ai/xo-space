@@ -15,7 +15,7 @@ Install Quirq (xo-space) on this machine. The workspace directory is
 **Steps:**
 
 1. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/discover.sh"`.
-   - `running` → report the server and its `/space/` URL; stop.
+   - `running` → report the server and its URL; stop.
    - `installed` → report the existing checkout location; stop.
 
 2. Validate the directory: expand `~`, require an absolute path after
@@ -39,7 +39,7 @@ Install Quirq (xo-space) on this machine. The workspace directory is
 5. Poll `http://127.0.0.1:5002/health` (then 5003) every ~5 s, up to
    ~5 minutes — the first install builds a Python env and can be slow.
 
-6. On success: report the UI at `http://127.0.0.1:<port>/space/`, the log
+6. On success: report the UI at `http://127.0.0.1:<port>/`, the log
    file at `<dir>/.quirq/quirq.log`, and the config file at
    `<dir>/xo-space/.env` — and say clearly that the server runs only as
    long as this session (or until the background task is killed);

@@ -22,7 +22,7 @@ Pick a directory to keep Quirq in, then run:
 curl -fsSL https://quirq.ai/install | sh
 ```
 
-Open <http://localhost:5002/space/>.
+Open <http://localhost:5002/>.
 
 The command:
 
@@ -42,21 +42,16 @@ What you see first depends on where you ran the installer. Quirq does not
 create anything for you: it watches the directory you installed in — your
 workspace, the *XO root* — and shows what is there.
 
-- **An empty directory:** the Projects List says **No projects yet**,
-  and Overview, Graph, Tree and Timeline draw the same empty map. Setup and
-  the offline Wiki overview work fully; Sessions shows *no data* until a
-  runtime has run a session on this machine.
+- **An empty directory:** there are no projects yet, and nothing to show from
+  past sessions until an agent has run one on this machine. Settings works fully.
 - **A directory that already holds folders:** every non-hidden folder is
   listed as a project on the spot — your existing repos, scratch folders, and
   the `xo-space` checkout the installer just made — each marked
-  *unscaffolded*. Big repos count toward the map's file cap (400 per project,
-  1,500 across the workspace), so a very full directory shows a trimmed
-  picture. If that is not the collection you meant, point the XO root at a
-  narrower directory from the Setup tab; it changes which folders are listed
+  *unscaffolded*. If that is not the collection you meant, point the XO root at a
+  narrower directory in Settings; it changes which folders are listed
   and never moves files.
 
-Open **Wiki** at the top right for the local overview. It links to the
-[full Space guides](https://docs.quirq.dev/docs/space), which open online in a new tab.
+The [full Space guides](https://docs.quirq.dev/docs/space) are online.
 
 **A project is a direct child folder of the workspace.** The folder name is
 the project id, and the watcher lists every non-hidden folder it finds on its
@@ -79,22 +74,17 @@ Two ways to get a project in:
 
    The path must be a direct child of the XO root (400 otherwise, 409 if the
    folder exists). The root is printed by the installer (`XO projects:`),
-   shown in the Setup tab, and returned by `GET /api/config/workspace`.
+   shown in Settings, and returned by `GET /api/config/workspace`.
 
-Space opens on **Projects → Overview** (`#/projects/overview`). Projects
-contains **Overview | Data | Timeline | Manage**, with **List | Graph | Tree**
-inside Data. Sharing is under Inbox. `#/dashboard` still opens Overview.
+Projects fill in by stages: any folder can be browsed; a scaffolded project
+adds identity and todos; a `.git` inside the project adds its history; an agent
+session adds live activity and usage; credentials (Settings or `.env`) enable
+chat, connectors and backup. Nothing is required just to browse.
 
-Tabs fill in stages: any folder lights up Projects (Overview, List, Graph,
-Tree); a scaffolded project adds identity and todos; a `.git` inside
-the project adds a Timeline lane and file dates; an agent session adds live
-badges, drawer events and Sessions telemetry; credentials (Setup or `.env`)
-enable chat, connectors and backup. Nothing is required just to browse.
-
-Before the first chat, check three things in Setup: the roots are the ones you
+Before the first chat, check three things in Settings: the roots are the ones you
 meant, the agent CLI is on the server's PATH (`claude` or `codex` — the
 installer does not install it; `npm install -g @anthropic-ai/claude-code`),
-and a credential is saved (Setup values are write-only and outrank `.env`).
+and a credential is saved (Settings values are write-only and outrank `.env`).
 
 ## Stopping and starting again
 
@@ -130,8 +120,8 @@ projects. Run it the way you run the installer — from the workspace:
 It stops the running server first (the `cowork-api.sh` daemon included),
 and then removes the managed checkout (venv, `.env`, and the
 `rclone.conf` / `mcp-tokens.json` connector credentials with it), the
-`.quirq` state root (all but `secrets/`, which keeps your credentials) — `roots.env` is read first, so a root moved from the
-Setup tab is found — the workspace-tier `.xo/` the watcher wrote, the
+`.quirq` state root (all but `secrets/`, which keeps your credentials) — `roots.env` is read first, so a root moved in
+Settings is found — the workspace-tier `.xo/` the watcher wrote, the
 derived telemetry DB in `~/.argus`, and a legacy `~/.xo-cowork` migration
 source. It ends with a summary of exactly what was removed and what was
 kept, and running it again when nothing is installed exits cleanly.
@@ -194,16 +184,38 @@ self-contained and you can move or delete it as one folder.
 | `.` | Your projects root — each project is a subdirectory with its own `.xo` |
 | `./xo-space` | The Quirq source checkout |
 | `./xo-space/venv` | Python environment, made by uv — it has no `pip`. To add packages (e.g. the test suite): `~/.local/bin/uv pip install --python ./xo-space/venv/bin/python -r <file>`; uv itself lives in `~/.local/bin`, which the installer does not add to your shell's PATH |
-| `./.quirq` | Runtime configuration, saved credentials, watcher activity, cursors, locks, and other machine-local state, including `logs/quirq.log` (server output) and `inbox/activity/commands.log` (every external command Quirq runs; at 5 MB it becomes `inbox/activity/archive/commands.<stamp>.log`, which nothing deletes for you; with `QUIRQ_COMMAND_LOG_ARCHIVE=false` it replaces `inbox/activity/commands.log.1` instead, so at most two files exist). If you move the Quirq state root from Setup, both logs move with it. |
+| `./.quirq` | Runtime configuration, saved credentials, watcher activity, cursors, locks, and other machine-local state, including `logs/quirq.log` (server output) and `inbox/activity/commands.log` (every external command Quirq runs; at 5 MB it becomes `inbox/activity/archive/commands.<stamp>.log`, which nothing deletes for you; with `QUIRQ_COMMAND_LOG_ARCHIVE=false` it replaces `inbox/activity/commands.log.1` instead, so at most two files exist). If you move the Quirq state root in Settings, both logs move with it. |
 
-Open the **Setup** tab after installation. It shows the paths in use, CLI
-readiness, native session file counts, the active chat backend, and the watcher
-source mode and tick interval. It also lets you configure a different XO
-projects root and `.quirq` state root.
+Open **Settings** after installation. It shows the paths in use and lets you
+choose a different XO projects root and `.quirq` state root.
 
-The Setup tab cannot restart the server for you — nothing supervises the
-process. When it reports that a restart is required, press Ctrl-C and run the
-command again.
+A server started from a terminal can't restart itself, because nothing
+supervises the process. When Settings reports that a restart is required, press
+Ctrl-C and run the command again.
+
+## The browser UI
+
+Space serves the UI itself, at `/`. The pages are the built files of
+[xo-coworker](https://github.com/sharmasuraj0123/xo-coworker), a separate
+repository; you don't need Node to use them. `install/ui-build.json` in the
+checkout names the exact build this version of Space goes with. While its `url`
+is empty there is nothing to download, and Space needs a local build.
+
+To use a local build, build xo-coworker (`npm ci && npm run build`) and point
+Space at the folder that holds its `dist/`:
+
+```bash
+XO_UI_DIR=/absolute/path/to/xo-coworker ./install.sh
+```
+
+Links to the old address, `/space/`, open `/`.
+
+**Updating from the UI.** Settings > Updates & server moves the checkout to
+its branch at `origin`, installs packages when `requirements.txt` changed, and
+installs the UI build that version names. It only fast-forwards, and it stops
+when the checkout has local changes. A Space started in a terminal by
+`install.sh` has to be stopped with Ctrl-C and started again to run the new
+version.
 
 ## Running from a clone
 
@@ -244,7 +256,7 @@ curl -fsSL https://quirq.ai/install | PORT=8080 XO_PROJECTS_ROOT=/absolute/path 
 On first run the installer writes `./xo-space/.env` (the checkout's `.env`) recording exactly what it used,
 then never rewrites it — it is yours to edit. Change a value there and re-run
 `./install.sh` to apply it. Credentials are written commented out; uncomment
-the ones you need, or configure them through the Setup tab instead.
+the ones you need, or configure them in Settings instead.
 
 Precedence, highest first:
 
@@ -252,10 +264,10 @@ Precedence, highest first:
 2. `./xo-space/.env`
 3. the defaults above
 
-The Setup tab's `runtime.env` and `secrets.env` are loaded with `override=True`
-and beat all three, so the tab stays authoritative for whatever it manages.
+Settings' `runtime.env` and `secrets.env` are loaded with `override=True`
+and beat all three, so Settings stays authoritative for whatever it manages.
 
-Roots are also read from `settings/roots.env` in the state root, which the Setup tab
+Roots are also read from `settings/roots.env` in the state root, which Settings
 writes. Explicit environment variables take precedence over it.
 
 Quirq refuses to start if the projects root and state root are nested inside

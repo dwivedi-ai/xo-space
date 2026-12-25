@@ -1,46 +1,10 @@
 from __future__ import annotations
 
-import json
-import os
-import shutil
-import subprocess
-import tempfile
 import unittest
-from datetime import date, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from routers import space
-from services.cowork_agent.adapters.claude_code import session_prompts
 from services.cowork_agent.visualizer import session_telemetry
-
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-class SpaceSessionsUiTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("node"), "node is required for the date helper")
-    def test_ranges_include_exactly_n_utc_dates(self) -> None:
-        source = (ROOT / "space_ui/js/views/sessions.js").read_text()
-        declarations = "\n".join(line for line in source.splitlines()
-                                 if line.startswith(("const WDAYS=", "const cutoff=")))
-        script = declarations + """
-let win;
-WDAYS['90d']=90;
-const rows=[];
-for(const now of ['2026-03-01','2026-12-03','2027-01-01']){
-  Date.now=()=>Date.parse(now+'T00:00:00Z');
-  for(win of ['today','7d','30d','90d','all'])rows.push([now,win,cutoff()]);
-}
-console.log(JSON.stringify(rows));
-"""
-        result = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True)
-        days = {"today": 1, "7d": 7, "30d": 30, "90d": 90}
-        for today, window, first in json.loads(result.stdout):
-            with self.subTest(today=today, window=window):
-                expected = (date.fromisoformat(today) - timedelta(days=days[window] - 1)).isoformat() if window in days else ""
-                self.assertEqual(first, expected)
 
 
 class CombinedSessionsTests(unittest.TestCase):
@@ -109,71 +73,6 @@ class CombinedSessionsTests(unittest.TestCase):
                 "✅ session telemetry provider flaky available again",
             ],
         )
-
-
-class SessionPromptTests(unittest.IsolatedAsyncioTestCase):
-    def test_claude_prompts_are_lazy_clean_and_grouped_by_exchange(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            projects = Path(tmp) / "projects"
-            transcript = projects / "encoded-project" / "session-1.jsonl"
-            transcript.parent.mkdir(parents=True)
-            rows = [
-                {
-                    "type": "user",
-                    "timestamp": "2026-07-25T01:00:00Z",
-                    "message": {
-                        "content": "Plan this "
-                        "<system-reminder>DO_NOT_LEAK</system-reminder>"
-                    },
-                },
-                {
-                    "type": "assistant",
-                    "message": {
-                        "content": [
-                            {"type": "text", "text": "reply"},
-                            {"type": "tool_use", "name": "Read"},
-                        ]
-                    },
-                },
-                {
-                    "type": "user",
-                    "message": {
-                        "content": [{"type": "tool_result", "content": "ignored"}]
-                    },
-                },
-                {
-                    "type": "user",
-                    "timestamp": "2026-07-25T01:01:00Z",
-                    "message": {
-                        "content": "<command-name>/review</command-name>"
-                        "<command-args>src</command-args>"
-                    },
-                },
-            ]
-            transcript.write_text(
-                "".join(json.dumps(row) + "\n" for row in rows),
-                encoding="utf-8",
-            )
-
-            with mock.patch.dict(
-                os.environ,
-                {"CLAUDE_PROJECTS_DIR": str(projects)},
-            ):
-                data = session_prompts.collect_session_prompts("session-1")
-
-        self.assertEqual(data["total_prompts"], 2)
-        self.assertEqual(data["prompts"][0]["text"], "Plan this")
-        self.assertEqual(data["prompts"][0]["responses"], 1)
-        self.assertEqual(data["prompts"][0]["tool_uses"], 1)
-        self.assertEqual(data["prompts"][1]["text"], "/review src")
-        self.assertNotIn("DO_NOT_LEAK", json.dumps(data))
-
-    async def test_prompt_endpoint_degrades_for_unsupported_source(self) -> None:
-        space._session_prompts_cache.clear()
-        response = await space.session_prompts_data("hermes", "session-1")
-        body = json.loads(response.body)
-        self.assertFalse(body["supported"])
-        self.assertEqual(body["prompts"], [])
 
 
 if __name__ == "__main__":

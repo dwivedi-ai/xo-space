@@ -1,9 +1,9 @@
 # XO Space for Codex
 
-**Space inside ChatGPT:** the full Space UI in the sidebar, beside
-conversations and inline, with @-mentions and plugin settings. See
-[EXTENSIONS.md](EXTENSIONS.md) for how it works and how to build, install and
-validate it.
+**Space inside ChatGPT:** your projects, todos and active sessions in the
+sidebar, beside conversations and inline, with @-mentions and plugin settings.
+Space itself opens in the browser. See [EXTENSIONS.md](EXTENSIONS.md) for how it
+works and how to package, install and validate it.
 
 Install this plugin, then ask Codex **“Open XO Space.”** Codex installs the local
 server on first use, starts it and opens the Space UI in its browser when

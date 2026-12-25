@@ -154,7 +154,6 @@ Capabilities in use today:
 | `visualizer_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `routes` | agent-owned `APIRouter` (active-only) | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `agents` | `/api/agents` CRUD | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `session_prompts` | one session's user prompts, for the Space detail view | no | ✓ | ✓ | no | no | no |
 | `skill_roots` | where the runtime loads skills (`LABEL`, `roots(project)`), for `GET /api/xo-projects/{id}/skills` and project installs; without it, `<home_dir>/skills` only (grok_build has one too) | no | ✓ | ✓ | no | ✓ | no |
 | `model_servers` | local OpenAI-compatible model servers a runtime can use (`saved`, `detect`, `check`, `try_model`, `save`, `remove`), for `/api/chat/runtimes/{name}/model-servers`; without it, 404 (opencode has one) | no | no | no | no | no | no |
 
@@ -481,7 +480,7 @@ Uninstall removes the state root but keeps `secrets/`, so credentials
 
 Every subprocess xo-space starts goes through the `utils/commands/` package
 (`__init__.py` is the executor; `scheduler.py`, beside it, runs registered
-commands manually or on a fixed interval; see [Setup process controls and commands](#setup-process-controls-and-commands)):
+commands manually or on a fixed interval; see [Process controls and commands](#process-controls-and-commands)):
 
 `run(argv, ...)` / `run_sync(argv, ...)` for Python callers with a literal
 argv (a cancelled `run` kills the child's whole process group before the
@@ -518,31 +517,30 @@ runs, and is unsafe with threads), its output is read on the event loop under
 a byte budget, and only the argv is logged, never what is typed or printed.
 
 
-### Setup process controls and commands
+### Process controls and commands
 
 `GET /space/server/status` reports `restart_mode` and an `instance_id` that
-changes on each process start. Setup's **Restart server**, **Apply & restart**
-and post-update button all call the localhost-only `POST /space/server/restart`.
+changes on each process start. The UI restarts the server with the localhost-only
+`POST /space/server/restart`.
 The old `/api/runtime-config/restart` URL remains a localhost-only alias.
 
 | Mode | Detection | Restart behavior |
 |---|---|---|
 | `managed` | `QUIRQ_MANAGED_CONTAINER` is true | Deferred SIGTERM; the supervisor brings the process back. |
 | `native` | `cowork-api.sh` is executable and `/tmp/xo-space.pid` identifies this server or its wrapper | A detached `cowork-api.sh restart-owned` validates the managed/server PIDs under the runner lock and stops only that installation before starting its replacement. |
-| `foreground` | No matching native pid or managed supervisor; includes reload mode | HTTP 409, disabled UI control with “Ctrl-C and re-run”. |
+| `foreground` | No matching native pid or managed supervisor; includes reload mode | HTTP 409: stop it with Ctrl-C and run it again. |
 
-The footer and Setup share a status probe; Setup reloads only after a new
-instance responds, including in containers where the PID can stay the same.
+After a restart, wait for a new `instance_id` before reloading: in containers
+the PID can stay the same.
 
-Setup's Jobs card (Repeating and One time jobs) uses `/api/schedules` and the
+Jobs (repeating and one-time) use `/api/schedules` and the
 existing `CommandSpec` executor. A job repeats when `every_seconds` is set. With
 `every_seconds` omitted or null it does not repeat: with `first_run_at` it is
 one-time (the tick runs it once at that instant, a past one at once, then clears
 `next_run`; the job and its history stay, and saving it with the same time does
 not run it again), and without `first_run_at` the tick never launches it (Run
-now only). The UI's plain-language schedules ("every day at 02:00", "starting
-1 Oct") live only in `space_ui/js/core/jobs.js`, which translates them to
-`every_seconds` plus a `first_run_at` anchor; the API has no notion of presets. `description` is optional. An interval change resets the
+now only). The API has no notion of presets ("every day at 02:00"): a client
+translates them to `every_seconds` plus a `first_run_at` anchor. `description` is optional. An interval change resets the
 schedule grid; switching to manual clears `next_run` and keeps the history.
 All create/update/delete/run routes are localhost-only; browser requests must also come from the same loopback origin. Local CLI clients may omit Origin. Manual execution keeps
 single-flight and `XO_SCHEDULER_MAX_CONCURRENT` (409 when busy). GETs and run_now
@@ -567,8 +565,7 @@ Agent runs are single-flight but don't count against `XO_SCHEDULER_MAX_CONCURREN
 their run records carry `chat_id` and `thread_ts` instead of output. The person
 creates one with `POST /api/schedules` (checked by storm, no review item); an agent
 only asks, through the `create_job` comms tool, and the job exists once the person
-allows the review item (`approved_by: {review_id}`). Setup's Jobs card lists command
-jobs only.
+allows the review item (`approved_by: {review_id}`).
 
 
 - **Thin routers, logic in services.** Endpoints live in `routers/` via
@@ -783,7 +780,7 @@ every `COMPOSIO_MCP_RECONCILE_INTERVAL` seconds (default 600; `0` = no periodic 
 Saving a key (`PUT .../api-key`) runs a sweep at once, so a key added after boot
 needs no restart.
 `GET /api/connectors/composio/toolkits` also kicks a rate-limited background sweep, so
-opening the Connectors tab is what pressing "Reinstall MCP gateway" used to be.
+opening the connectors page is what pressing "Reinstall MCP gateway" used to be.
 
 Sweeps are single-flight (one asyncio lock) and idempotent: `mcp.apply` reports
 `changed: False` for a file that is already current, so an idle tick never writes, and
@@ -833,7 +830,7 @@ re-add an entry removed by hand); nothing already written is removed.
 
 The operator supplies two things; nothing else is created by hand:
 
-1. a Composio API key: `COMPOSIO_BYO_API_KEY`, or saved from the Connectors tab
+1. a Composio API key: `COMPOSIO_BYO_API_KEY`, or saved in Settings
    (`PUT /api/connectors/composio/api-key`, which checks the key with Composio and
    answers 422 "Composio rejected this API key." when it fails);
 2. `COMPOSIO_CALLBACK_URL`: this deployment's public OAuth callback.
@@ -844,8 +841,7 @@ credential is fetched from xo-swarm-api; the swarm path is gone.
 
 `COMPOSIO_CALLBACK_URL` is **required and has no default**: unset, `_callback_url()`
 raises before any network call and `/connect` returns a 422 whose detail names the
-variable, which the Connectors tab matches on (`connectErrorText` in
-`connectors.js`). Every origin that will connect must be registered as an allowed
+variable, so a client can say which setting is missing. Every origin that will connect must be registered as an allowed
 callback on the auth configs in the Composio dashboard; miss that and `/connect`
 succeeds while the OAuth redirect fails, which surfaces late, in the popup.
 
@@ -939,7 +935,7 @@ against a session that has not seen the rename gets nothing.
 
 ### 10.7 The UI
 
-`space_ui/js/views/connectors.js` renders the toolkits and the API key panel.
+The UI (xo-coworker, served at `/`) shows the toolkits and the API key in its Settings.
 No XO sign-in and no session header are involved: the routes are guarded by
 origin (§10.1). The OAuth popup's callback posts back to its opener
 with `"*"` as the target origin, so **the listener validates `event.origin`**; the
@@ -1031,9 +1027,7 @@ the MCP client, identity and scope patched on the poller module.
 `services/inbox/` (routes in `routers/cowork_agent/bff/inbox.py`) keeps
 `~/.quirq/inbox/inbox.json`: one machine-local file of what arrived in the workspace,
 its seen/done state and the feeder cursors. Core code and a property of the
-Space (§7). The user-facing description (item shape, the feeder table,
-hand-editing) is `space_ui/README.md` "Inbox tab"; what follows is the
-engineering contract.
+Space (§7). What follows is the engineering contract.
 
 **Routes.** `GET /api/inbox?status=open|done|all&limit=N`, `POST /api/inbox`,
 `PATCH /api/inbox` (`{ids, status}`: 1 to 500 ids in one locked write, answering
@@ -1056,7 +1050,7 @@ not a feeder or the write then fails, so a persistently failing feeder is
 retried once per interval rather than on every read. A forced refresh ignores
 the throttle: `services.connections.service.poll_now` awaits the listener
 `inbox.service` registered with `register_new_events_listener` whenever a poll
-collected something, so the Inbox tab's reload right after "Poll now" sees the
+collected something, so a reload right after "Poll now" sees the
 new events.
 
 **Auto-close and `auto_closed`.** The `todos` and `issues` feeders report the

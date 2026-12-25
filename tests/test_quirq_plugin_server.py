@@ -1,5 +1,5 @@
-"""The quirq plugin's MCP server (plugins/quirq/mcp/server.py): proxy policy,
-settings, mentions, views and a real stdio MCP handshake. No backend boot.
+"""The quirq plugin's MCP server (plugins/quirq/mcp/server.py): read
+policy, settings, mentions, the dashboard view and a real stdio MCP handshake. No backend boot.
 
 The server pins mcp 1.x (see its inline script header); the repo venv may have
 mcp 2.x, so these tests skip there. Run them with the plugin's own deps:
@@ -49,6 +49,7 @@ SPACE = {
         {'id': 'research', 'display_name': 'Research', 'description': 'Notes'}], 'total': 2},
     '/api/xo-projects/activity': {'open_sessions': [
         {'project_id': 'sample-app', 'session_id': 's1', 'runtime': 'codex'}]},
+    '/api/inbox?status=open&limit=50': {'items': [{'id': 'i1', 'title': 'Review it', 'status': 'open'}]},
     '/api/xo-projects/sample-app/todos': {'sessions': {'_project': {'todos': [
         {'id': 't1', 'content': 'Write the handover', 'status': 'in_progress'},
         {'id': 't2', 'content': 'Review the notes', 'status': 'pending'}]}}},
@@ -123,101 +124,47 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('transcript', encoded)
         self.assertEqual(data['project']['display_name'], '<script>')
 
-    def test_proxy_path_policy(self):
-        for path in ('/api/xo-projects', '/api/inbox?status=open&limit=1', '/space/theme', '/xo/space.json',
-                     '/space/data/session_prompts.json?agent=a'):
-            self.assertEqual(bridge.proxy_path(path), path)
-        for path in ('api/x', '//evil.example/api', '/etc/passwd', '/docs', '/api/../space', '/api/%2e%2e/x',
-                     '/api/./x', '/api/x\\y', '/api/x#frag', '/api/\nx', 'http://127.0.0.1:5002/api/x', '/' + 'a' * 5000):
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                bridge.proxy_path(path)
-        self.assertEqual(bridge.proxy_headers({'Content-Type': 'application/json', 'Cookie': 'x', 'Origin': 'https://e',
-                                               'X-XO-Session': 's'}),
-                         {'content-type': 'application/json', 'x-xo-session': 's'})
-        with self.assertRaises(ValueError):
-            bridge.proxy_headers({'Content-Type': 'a\r\nX-Evil: 1'})
-
-    async def test_proxy_forwards_like_a_local_client(self):
-        original = httpx.AsyncClient
-        seen = []
-        def handler(request):
-            seen.append(request)
-            if request.url.path == '/api/xo-projects/activity':
-                return httpx.Response(307, headers={'Location': 'http://example.com/'})
-            return httpx.Response(201, json={'ok': True})
-        def client(**kwargs):
-            self.assertFalse(kwargs['follow_redirects'])
-            self.assertFalse(kwargs['trust_env'])
-            return original(transport=httpx.MockTransport(handler), **kwargs)
-        env = {'QUIRQ_EXTENSION_BASE_URL': 'http://localhost:5002'}
-        with patch.dict(os.environ, env), patch.object(bridge.httpx, 'AsyncClient', client):
-            written = await bridge.space_api_write('/api/inbox/1', 'PATCH', {'Content-Type': 'application/json'}, '{"status":"done"}')
-            redirected = await bridge.space_api_read('/api/xo-projects/activity')
-            refused = await bridge.space_api_read('/etc/passwd')
-            restart = await bridge.space_api_write('/space/server/restart', 'POST')
-            # Default deny for any caller (visibility is only a host hint), on the
-            # decoded route: only routes the Space UI uses are forwarded.
-            denied = [await bridge.space_api_read('/api/secrets/env'),
-                      await bridge.space_api_read('/api/xo-projects-sync/status'),
-                      await bridge.space_api_write('/api/files/content', 'POST'),
-                      await bridge.space_api_write('/api/skills/install', 'POST'),
-                      await bridge.space_api_write('/api/connectors/github/token', 'POST'),
-                      await bridge.space_api_write('/api/schedules', 'POST'),
-                      await bridge.space_api_write('/space/server/re%73tart', 'POST')]
-        self.assertEqual({d.structuredContent['status'] for d in denied}, {403})
-        self.assertEqual(written.structuredContent['status'], 201)
-        self.assertEqual(json.loads(written.structuredContent['body']), {'ok': True})
-        request = seen[0]
-        self.assertEqual((request.method, str(request.url)), ('PATCH', 'http://localhost:5002/api/inbox/1'))
-        self.assertEqual(request.content, b'{"status":"done"}')
-        # No Origin: Space's browser guard treats the bridge as a local client.
-        self.assertNotIn('origin', request.headers)
-        self.assertEqual(redirected.structuredContent['status'], 502)
-        self.assertEqual(refused.structuredContent['status'], 400)
-        self.assertEqual(restart.structuredContent['status'], 403)
-        self.assertEqual(len(seen), 2, 'refused requests never reach Space')
-        def down(**kwargs):
-            def fail(request):
-                raise httpx.ConnectError('refused', request=request)
-            return original(transport=httpx.MockTransport(fail), **kwargs)
-        with patch.dict(os.environ, env), patch.object(bridge.httpx, 'AsyncClient', down):
-            offline = await bridge.space_api_read('/api/xo-projects')
-        self.assertTrue(offline.isError)
-        self.assertTrue(offline.structuredContent['offline'])
-
     def test_settings_persist_and_validate(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'QUIRQ_EXTENSION_SETTINGS': str(Path(tmp) / 's/settings.json')}):
             read = bridge.space_settings_read()
             self.assertEqual(set(read['values']), set(read['schema']['properties']))
             laid_out = {i.get('property') for g in read['layout'] for i in g['items']} - {None}
             self.assertEqual(laid_out, set(read['schema']['properties']))
-            self.assertEqual(bridge.space_settings_update({'default_section': 'agents/sessions'})['values']['default_section'], 'agents/sessions')
-            self.assertEqual(bridge.load_settings()['default_section'], 'agents/sessions')
-            for bad in ({'default_section': '../x'}, {'open_fullscreen': 'yes'}, {'unknown': True}):
+            self.assertEqual(bridge.space_settings_update({'open_fullscreen': True})['values']['open_fullscreen'], True)
+            self.assertTrue(bridge.load_settings()['open_fullscreen'])
+            for bad in ({'share_page_context': 1}, {'open_fullscreen': 'yes'}, {'unknown': True}):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     bridge.space_settings_update(bad)
-            (Path(tmp) / 's/settings.json').write_text('{"default_section": "evil", "open_fullscreen": true}')
-            self.assertEqual(bridge.load_settings()['default_section'], 'projects/overview')
-            self.assertTrue(bridge.load_settings()['open_fullscreen'])
+            # A settings file from an older plugin, or a hand-edited one: what isn't valid is ignored.
+            (Path(tmp) / 's/settings.json').write_text(
+                '{"default_section": "agents/sessions", "share_page_context": "no", "open_fullscreen": true}')
+            self.assertEqual(bridge.load_settings(), {'open_fullscreen': True, 'share_page_context': True})
 
-    async def test_open_view_routes_and_dashboard_fallback(self):
+    async def test_every_way_to_open_space_shows_the_dashboard_and_gives_the_link(self):
         env = {'QUIRQ_EXTENSION_BASE_URL': 'http://localhost:5002'}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, dict(env, QUIRQ_EXTENSION_SETTINGS=str(Path(tmp) / 's.json'))), \
                 patch.object(bridge, 'read_api', fake_read_api):
-            opened = await bridge.space_open('inbox/items', 'sample-app')
-            self.assertEqual((opened.structuredContent['route'], opened.structuredContent['project_id']), ('inbox/items', 'sample-app'))
+            bridge.space_settings_update({'share_page_context': False})
+            for tool in (bridge.space_home, bridge.space_panel, bridge.space_open, bridge.space_dashboard):
+                with self.subTest(tool=tool.__name__):
+                    data = (await tool()).structuredContent
+                    self.assertEqual(data['items'][0]['id'], 'sample-app')
+                    self.assertEqual(data['space_url'], 'http://localhost:5002/')
+                    self.assertEqual(data['settings'], {'open_fullscreen': False, 'share_page_context': False})
+            opened = await bridge.space_open('sample-app')
+            self.assertEqual(opened.structuredContent['project_id'], 'sample-app')
             # Hosts without views (Codex CLI) only show the text: it must carry the link
             # and never claim the user can already see Space.
-            self.assertIn('http://localhost:5002/space/#/inbox/items', opened.content[0].text)
+            self.assertTrue(opened.content[0].text.endswith('http://localhost:5002/'))
             self.assertNotIn('can see', opened.content[0].text)
-            self.assertTrue((await bridge.space_open('../setup')).isError)
-            self.assertTrue((await bridge.space_open('inbox/items', '../x')).isError)
-            self.assertEqual((await bridge.space_home()).structuredContent['route'], 'projects/overview')
-            with patch.object(bridge, 'APP_FILE', Path(tmp) / 'missing.html'):
-                self.assertEqual(bridge.view_uri(), bridge.UI_URI)
-                fallback = await bridge.space_panel()
-                self.assertEqual(fallback.structuredContent['items'][0]['id'], 'sample-app')
-                self.assertIn('ui/update-model-context', bridge.app_resource())
+            self.assertTrue((await bridge.space_open('../x')).isError)
+            for tool, key in ((bridge.space_open_inbox, 'inbox'), (bridge.space_open_sessions, 'active_sessions'),
+                              (bridge.space_open_setup, 'items')):
+                with self.subTest(tool=tool.__name__):
+                    shown = await tool()
+                    self.assertFalse(shown.isError)
+                    self.assertIn(key, shown.structuredContent)
+                    self.assertIn('http://localhost:5002/', shown.content[0].text)
 
     async def test_mentions_and_project_resource(self):
         with patch.dict(os.environ, {'QUIRQ_EXTENSION_BASE_URL': 'http://localhost:5002'}), \
@@ -243,29 +190,27 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(initialized.capabilities.experimental['openai/settings'],
                                  {'readTool': 'space_settings_read', 'updateTool': 'space_settings_update'})
                 tools = {t.name: t for t in (await session.list_tools()).tools}
-                self.assertLessEqual({'space_home', 'space_panel', 'space_open', 'space_dashboard', 'space_api_read',
-                                      'space_api_write', 'space_mentions', 'space_settings_read', 'space_settings_update',
-                                      'space_list_projects', 'space_project_details', 'space_active_sessions'}, set(tools))
+                self.assertEqual({'space_home', 'space_panel', 'space_open', 'space_open_inbox', 'space_open_sessions',
+                                  'space_open_setup', 'space_dashboard', 'space_status',
+                                  'space_mentions', 'space_settings_read', 'space_settings_update', 'space_inbox',
+                                  'space_list_projects', 'space_project_details', 'space_active_sessions'}, set(tools))
                 self.assertEqual(tools['space_dashboard'].meta['ui']['resourceUri'], bridge.UI_URI)
                 self.assertEqual(tools['space_home'].meta['openai/ui']['entrypoints'][0]['type'], 'global')
                 self.assertEqual(tools['space_panel'].meta['openai/ui']['entrypoints'], [{'type': 'thread'}])
-                for name in ('space_home', 'space_panel', 'space_open'):
+                for name in ('space_home', 'space_panel', 'space_open', 'space_open_inbox'):
                     self.assertTrue(tools[name].icons)
-                    self.assertEqual(tools[name].meta['ui']['resourceUri'], bridge.view_uri())
-                # The transport, mentions and settings tools are for the app and host, not the model.
-                for name in ('space_api_read', 'space_api_write', 'space_mentions', 'space_settings_read', 'space_settings_update'):
+                    self.assertEqual(tools[name].meta['ui']['resourceUri'], bridge.UI_URI)
+                # The mentions and settings tools are for the app and host, not the model.
+                for name in ('space_mentions', 'space_settings_read', 'space_settings_update'):
                     self.assertEqual(tools[name].meta['ui']['visibility'], ['app'])
                 self.assertEqual(tools['space_mentions'].meta['openai/extensions'], {'mentions/search': {}})
                 self.assertTrue(tools['space_settings_read'].outputSchema)
-                self.assertFalse(tools['space_api_write'].annotations.readOnlyHint)
                 self.assertTrue(all(t.annotations.readOnlyHint for n, t in tools.items()
-                                    if n not in ('space_api_write', 'space_settings_update')))
+                                    if n != 'space_settings_update'))
                 content = await session.read_resource(bridge.UI_URI)
                 self.assertEqual(content.contents[0].mimeType, 'text/html;profile=mcp-app')
                 self.assertEqual(content.contents[0].meta['openai/ui']['availableDisplayModes'], ['inline', 'fullscreen'])
                 self.assertIn('ui/update-model-context', content.contents[0].text)
-                app = await session.read_resource(bridge.APP_URI)
-                self.assertEqual(app.contents[0].mimeType, 'text/html;profile=mcp-app')
                 result = await session.call_tool('space_dashboard', {})
                 self.assertTrue(result.isError)
                 self.assertIn('Could not reach local Space', result.content[0].text)
