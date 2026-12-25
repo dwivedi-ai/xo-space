@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 import httpx
 import yaml
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from routers.cowork_agent.bff.read_host import require_key_host

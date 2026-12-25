@@ -236,7 +236,7 @@ def main() -> None:
         import server
         from fastapi.testclient import TestClient
 
-        client = TestClient(server.app)
+        client = TestClient(server.app, base_url="http://localhost:5002")
         routes = _routes(server.app)
         out = {"routes": routes,
                "gets": _gets(client),

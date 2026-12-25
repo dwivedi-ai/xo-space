@@ -28,8 +28,7 @@ router = APIRouter()
 @router.get("/api/config/openclaw")
 def get_openclaw_config():
     """Return the full openclaw config file (openclaw.json) with sensitive
-    fields masked. Mounted only when openclaw is the active agent; the generic
-    cross-agent reader is ``GET /api/config/agents/{name}``."""
+    fields masked. Mounted only when openclaw is the active agent."""
     cfg = load_openclaw_config()
     if not cfg:
         return JSONResponse(status_code=404, content={"detail": f"{OPENCLAW_JSON.name} not found"})

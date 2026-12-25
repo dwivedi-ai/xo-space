@@ -21,7 +21,6 @@ from pathlib import Path
 from services.cowork_agent.helpers import iso_now, ms_to_iso, parse_jsonl, strip_workspace_preamble
 from services.cowork_agent.engine.messages import convert_messages
 from services.cowork_agent.engine.sessions_io import find_session_file
-from services.cowork_agent.engine import sessions_io as _session_index
 from services.cowork_agent.adapters.openclaw.paths import AGENTS_DIR
 
 # openclaw tees project sessions into xo-projects AND keeps native sessions
