@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from services.cowork_agent.local_state import quirq_state_dir
+from services.storage.paths import quirq_state_dir
 from services.storage.layout import secrets_dir, settings_dir
 from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.registry import agent_env
@@ -269,10 +269,6 @@ def restart_reasons() -> list[str]:
     if roots_restart_required():
         reasons.append("roots")
     return reasons
-
-
-def restart_required() -> bool:
-    return bool(restart_reasons())
 
 
 def validate_settings(payload: dict[str, Any]) -> dict[str, Any]:

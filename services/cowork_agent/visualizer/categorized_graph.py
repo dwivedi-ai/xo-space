@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 
 from services.cowork_agent.project_layout import project_dir
-from services.cowork_agent.visualizer.reader import read_json
+from services.storage.reader import read_json
 from services.cowork_agent.visualizer.space_index import build_space_data
 
 

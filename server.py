@@ -15,7 +15,6 @@ import logging
 import sys
 import shutil
 from pathlib import Path
-from typing import Dict, Any
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -28,7 +27,7 @@ from services import background
 from dotenv import dotenv_values, load_dotenv
 import uvicorn
 from utils.local_port import LocalPortsUnavailableError, resolve_server_port
-from utils.commands import run, run_sync, spawn_detached
+from utils.commands import run, run_sync
 
 
 def _prune_blank_env_shadows(dotenv_path: Path) -> None:
@@ -188,47 +187,6 @@ CODEX_CLI_PATH = _resolve_cli_path(
     default_cmd="codex",
     beta_default="codex",
 )
-
-
-def _claude_auth_debug_snapshot() -> Dict[str, Any]:
-    """
-    Return a safe, non-secret snapshot of Claude auth-related environment state.
-    """
-    claude_oauth_token = (os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "") or "").strip()
-    anthropic_api_key = (os.getenv("ANTHROPIC_API_KEY", "") or "").strip()
-    anthropic_oauth_api_key = (os.getenv("ANTHROPIC_OAUTH_API_KEY", "") or "").strip()
-
-    has_claude_oauth = bool(claude_oauth_token)
-    has_anthropic_api = bool(anthropic_api_key)
-    has_anthropic_oauth_api = bool(anthropic_oauth_api_key)
-
-    present_sources = []
-    if has_claude_oauth:
-        present_sources.append("CLAUDE_CODE_OAUTH_TOKEN")
-    if has_anthropic_oauth_api:
-        present_sources.append("ANTHROPIC_OAUTH_API_KEY")
-    if has_anthropic_api:
-        present_sources.append("ANTHROPIC_API_KEY")
-
-    if has_claude_oauth:
-        likely_source = "CLAUDE_CODE_OAUTH_TOKEN"
-    elif has_anthropic_oauth_api:
-        likely_source = "ANTHROPIC_OAUTH_API_KEY"
-    elif has_anthropic_api:
-        likely_source = "ANTHROPIC_API_KEY"
-    else:
-        likely_source = "none_detected"
-
-    return {
-        "env_presence": {
-            "CLAUDE_CODE_OAUTH_TOKEN": has_claude_oauth,
-            "ANTHROPIC_OAUTH_API_KEY": has_anthropic_oauth_api,
-            "ANTHROPIC_API_KEY": has_anthropic_api,
-        },
-        "present_sources": present_sources,
-        "multiple_sources_set": len(present_sources) > 1,
-        "likely_auth_source": likely_source,
-    }
 
 
 # =============================================================================
@@ -393,7 +351,7 @@ def _write_install_pointer() -> None:
     trusting them, so a stale file after an uninstall is harmless.
     """
     try:
-        from services.cowork_agent.local_state import quirq_state_dir
+        from services.storage.paths import quirq_state_dir
         from services.cowork_agent.project_layout import xo_projects_root
 
         config_home = Path(
@@ -477,16 +435,6 @@ async def lifespan(app: FastAPI):
         writer_key.ensure()
     except Exception as exc:
         print(f"⚠️ UI writer key not made (saving project files is refused until it is): {exc}")
-
-    # Boot sweep: drop the per-turn Claude Code mcp.json folders left by
-    # versions before storm PR 19 (their chat path wrote one per turn, with
-    # the loopback Composio proxy URL, and a crash or hard kill could leave
-    # it). Storm's sessions keep theirs in their own run folder. Kept for one
-    # release.
-    tmp_root = Path(os.getenv("XO_MCP_TMP_ROOT", "/tmp/xo-cowork"))
-    if tmp_root.exists():
-        for child in tmp_root.iterdir():
-            shutil.rmtree(child, ignore_errors=True)
 
     # Bootstrap the agent runtime (OpenClaw, etc.) before serving traffic.
     # Done synchronously so the API doesn't accept requests until the
@@ -1020,21 +968,6 @@ async def health_check():
     }
 
 
-@app.get("/debug/ai-auth")
-async def debug_ai_auth():
-    """Debug endpoint to inspect effective AI auth configuration (safe output)."""
-    snapshot = _claude_auth_debug_snapshot()
-    return {
-        "stage": STAGE,
-        "claude_cli": CLAUDE_CLI_PATH,
-        "auth_debug": snapshot,
-        "note": (
-            "Secrets are never returned. This is a best-effort hint based on server env; "
-            "CLI internals may apply their own precedence."
-        ),
-    }
-
-
 @app.post("/gateway/restart")
 async def gateway_restart():
     """Restart the active agent's gateway via its ``config/agents/<agent>/agent.sh``.
@@ -1060,39 +993,6 @@ async def gateway_restart():
         "status": "restarted" if result.returncode == 0 else "error",
         "output": result.output,
         "error": result.stderr if result.returncode != 0 else None
-    }
-
-
-@app.post("/app/restart")
-async def app_restart():
-    """Restart the XO Space API app process via cowork-api.sh."""
-    # Timestamped marker: a restart kills every in-flight subprocess (e.g. a
-    # pending auth login); correlate this line with mid-flow failures.
-    print(f"[app] restart requested at {datetime.datetime.now().isoformat()}, killing process tree")
-    script = (Path(__file__).resolve().parent / "cowork-api.sh").resolve()
-    if not script.exists() or not script.is_file():
-        raise HTTPException(status_code=404, detail="App restart script not found")
-    spawned = spawn_detached([str(script), "restart"], cwd=str(script.parent))
-    if not spawned.ok:
-        raise HTTPException(status_code=500, detail={"error": spawned.output})
-    return {
-        "status": "accepted",
-        "message": "Restart triggered in background"
-    }
-
-
-@app.post("/app/update")
-async def app_update():
-    """Pull latest code safely via cowork-update.sh in background."""
-    script = (Path(__file__).resolve().parent / "cowork-update.sh").resolve()
-    if not script.exists() or not script.is_file():
-        raise HTTPException(status_code=404, detail="App update script not found")
-    spawned = spawn_detached([str(script)], cwd=str(script.parent))
-    if not spawned.ok:
-        raise HTTPException(status_code=500, detail={"error": spawned.output})
-    return {
-        "status": "accepted",
-        "message": "Update triggered in background"
     }
 
 

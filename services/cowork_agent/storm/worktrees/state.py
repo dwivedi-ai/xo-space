@@ -36,7 +36,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from services.cowork_agent.storm.worktrees.git import GitFailed, git
+from services.git_safe import GitFailed, git
 from utils.commands import run
 
 #: The fields of a state, in the order the API shows them.

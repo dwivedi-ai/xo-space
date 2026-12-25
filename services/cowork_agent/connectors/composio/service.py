@@ -275,27 +275,6 @@ def list_toolkit_accounts(user_id: str, toolkit_id: str) -> list[dict[str, Any]]
     return newest_first(rows)
 
 
-def set_alias(connected_account_id: str, alias: Optional[str]) -> Optional[str]:
-    """Set or clear one connected account's alias.
-
-    Returns the stored alias (None when cleared). Raises RuntimeError on an SDK
-    failure: unlike the read paths, a silent no-op here would leave the caller
-    believing a rename happened.
-    """
-    normalized = normalize_alias(alias)
-    try:
-        swarm_client.set_alias(connected_account_id, normalized)
-    except swarm_client.ComposioError as exc:
-        # No special-casing of "not owned" (a 404 from xo-swarm-api) here on purpose:
-        # the router has never distinguished it from any other alias-update failure,
-        # so both keep mapping to the same 502.
-        log.warning(
-            "composio: set_alias failed for account=%s: %s", connected_account_id, exc,
-        )
-        raise RuntimeError(f"Composio rejected the alias update: {exc}") from exc
-    return normalized
-
-
 def disconnect(connected_account_id: str) -> bool:
     """Delete a connected account. Raises ValueError if it is not this user's: that
     ownership check now lives on xo-swarm-api, the only thing that can tell "not
@@ -420,7 +399,7 @@ def _load_store() -> tuple[Optional[str], Optional[str], Optional[str], set[str]
     keep their MCP URLs. ``backend`` comes back ``None`` for such a store so the caller
     drops the session but adopts the tokens.
     """
-    from services.cowork_agent.visualizer.reader import read_json
+    from services.storage.reader import read_json
 
     paths.migrate_legacy(_SESSIONS_PATH, _LEGACY_SESSIONS_PATHS, mode=0o600)
     data = read_json(_SESSIONS_PATH)
@@ -507,8 +486,8 @@ def _write_store(mutate) -> None:
     survive a key change while a stale session does not.
     """
     global _STORE_ACCOUNT
-    from services.cowork_agent.visualizer.atomic_write import write_json_atomic
-    from services.cowork_agent.visualizer.flock import locked
+    from services.storage.atomic_write import write_json_atomic
+    from services.storage.flock import locked
 
     backend = _backend_stamp()
     account = _STORE_ACCOUNT or byo_key.user_id()

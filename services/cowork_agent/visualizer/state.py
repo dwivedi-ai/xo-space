@@ -18,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from services.cowork_agent.helpers import normalize_agent_id
-from services.cowork_agent.local_state import legacy_state_dir
+from services.storage.paths import legacy_state_dir
 from services.storage.layout import cache_dir, projects_dir
 
 

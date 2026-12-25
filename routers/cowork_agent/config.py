@@ -19,8 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from utils.commands import run
 
-from services.cowork_agent.registry.agent_registry import get_agent, get_active_agent
-from services.cowork_agent.helpers import _mask_sensitive
+from services.cowork_agent.registry.agent_registry import get_active_agent
 from services.cowork_agent.registry.agent_env import upsert_env_entry
 from services.cowork_agent.registry.agent_settings import (
     clear_settings_env,
@@ -193,90 +192,6 @@ def list_models():
 
 
 # ── /api/config/* routes ─────────────────────────────────────────────────────
-
-
-@router.get("/api/config/api-key")
-def config_api_key():
-    return {"has_key": True, "provider": get_active_agent().name}
-
-
-@router.get("/api/config/providers")
-def config_providers():
-    return []
-
-
-@router.get("/api/config/openai-subscription")
-def openai_subscription():
-    return {"is_connected": False, "email": "", "needs_reauth": False}
-
-
-@router.get("/api/config/openyak-account")
-def openyak_account():
-    return {"linked": False}
-
-
-@router.get("/api/config/ollama")
-def ollama_config():
-    return {"installed": False}
-
-
-@router.get("/api/config/local")
-def local_provider():
-    return {"available": False}
-
-
-@router.get("/api/config/agents/{name}")
-def get_agent_config(name: str):
-    """Unified per-agent config loader the FE Settings → Config tab calls.
-
-    Returns ``{agent, config_file, config}`` where ``config`` is the parsed
-    config file (json for openclaw, yaml for hermes) with sensitive values
-    masked. The FE refresh button hits this route — without it both
-    backends 404 and the panel hangs at "Failed to load configuration".
-
-    Dispatch by manifest name so we don't accidentally re-anchor to the
-    active default agent (same rule that protects the hermes-named routes).
-    """
-    try:
-        manifest = get_agent(name)
-    except (KeyError, ValueError):
-        return JSONResponse(
-            status_code=400,
-            content={"detail": f"Unknown agent backend: {name}"},
-        )
-
-    config_path = manifest.config_file
-    if not config_path.exists():
-        return JSONResponse(
-            status_code=404,
-            content={"detail": f"{config_path.name} not found at {config_path}"},
-        )
-
-    suffix = config_path.suffix.lower()
-    try:
-        if suffix in (".yaml", ".yml"):
-            import yaml
-            raw = yaml.safe_load(config_path.read_text()) or {}
-        else:
-            import json as _json
-            raw = _json.loads(config_path.read_text() or "{}")
-    except (OSError, ValueError) as e:
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Failed to read {config_path}: {e}"},
-        )
-
-    if not isinstance(raw, dict):
-        return JSONResponse(
-            status_code=500,
-            content={"detail": f"Unexpected top-level shape in {config_path.name}: {type(raw).__name__}"},
-        )
-
-    return {
-        "agent": name,
-        "config_file": str(config_path),
-        "config": _mask_sensitive(raw),
-    }
 
 
 @router.get("/api/config/workspace")

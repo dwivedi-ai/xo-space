@@ -100,15 +100,12 @@ class FilePathContainmentTests(unittest.TestCase):
         requests = [
             ("/api/files/list-directory", {"path": str(self.sibling)}),
             ("/api/files/content", {"path": str(secret)}),
-            ("/api/files/content-binary", {"path": str(secret)}),
-            ("/api/files/save", {"path": str(self.sibling / "planted.txt"), "content": "x"}),
             ("/api/files/mkdir", {"path": str(self.sibling / "newdir")}),
             ("/api/files/mkdir", {"path": str(self.home / "copy-target"), "files": [str(secret)]}),
         ]
         for path, body in requests:
             with self.subTest(route=path, body=body):
                 self.assertEqual(self.client.post(path, json=body).status_code, 403)
-        self.assertFalse((self.sibling / "planted.txt").exists())
         self.assertFalse((self.sibling / "newdir").exists())
         self.assertFalse((self.home / "copy-target").exists())
 
@@ -116,8 +113,6 @@ class FilePathContainmentTests(unittest.TestCase):
         (self.home / "notes.md").write_text("hello", encoding="utf-8")
         self.assertEqual(self.client.post("/api/files/list-directory", json={"path": str(self.home)}).status_code, 200)
         self.assertEqual(self.client.post("/api/files/content", json={"path": str(self.home / "notes.md")}).json()["content"], "hello")
-        saved = self.client.post("/api/files/save", json={"path": str(self.home / "a" / "b.txt"), "content": "x"})
-        self.assertEqual(saved.status_code, 200, saved.text)
         made = self.client.post("/api/files/mkdir", json={"path": str(self.home / "fresh")})
         self.assertEqual(made.status_code, 200, made.text)
 

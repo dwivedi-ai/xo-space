@@ -624,15 +624,3 @@ def build_space_data() -> dict:
         "milestones": milestones,
         "gitHistory": git_history,
     }
-
-
-def materialize(path: Path) -> None:
-    """Atomically write ``build_space_data()`` output to ``path``.
-
-    NOT called anywhere in v1. Integration seam for the watcher owner:
-    call from the workspace re-aggregate step in ``watcher.tick()`` for
-    event-driven freshness, then point the route at the file. See
-    docs/space-module-design.md."""
-    from services.cowork_agent.visualizer.atomic_write import write_json_atomic
-
-    write_json_atomic(path, build_space_data())

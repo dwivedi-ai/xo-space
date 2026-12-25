@@ -948,43 +948,6 @@ def run_sync(
     return result
 
 
-async def run_chain(
-    argvs: Sequence[Sequence[str]],
-    *,
-    cwd: str | Path | None = None,
-    timeout: float | None = None,
-    env: dict[str, str] | None = None,
-    log_path: str | Path | None = None,
-    log_label: str = "",
-    abort_on_failure: bool = True,
-) -> list[CommandResult]:
-    """Run a sequence of commands, optionally aborting on the first failure.
-
-    Matches the provider/channel provisioning pattern — batch first, then
-    post-commands — so those call sites can migrate to this helper later
-    without reshaping their control flow.
-    """
-    results: list[CommandResult] = []
-    for argv in argvs:
-        result = await run(
-            argv,
-            cwd=cwd,
-            timeout=timeout,
-            env=env,
-            log_path=log_path,
-            log_label=log_label,
-        )
-        results.append(result)
-        if not result.ok and abort_on_failure:
-            if log_path is not None:
-                _write_log(
-                    Path(log_path),
-                    f"[chain aborted{' for ' + log_label if log_label else ''} at: {' '.join(argv)}]\n",
-                )
-            break
-    return results
-
-
 # =============================================================================
 # Long-lived processes: spawn_stream
 # =============================================================================

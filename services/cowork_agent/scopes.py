@@ -11,7 +11,7 @@ from services.cowork_agent import project_layout
 from services.cowork_agent.engine import sessions_io as session_index
 from services.cowork_agent.registry import agent_env
 from services.cowork_agent.visualizer import peers_store
-from services.cowork_agent.visualizer import reader as visualizer_reader
+from services.storage import reader as visualizer_reader
 from services.cowork_agent.visualizer import todos_store
 from services.cowork_agent.visualizer import workitem_claims
 from services.cowork_agent.visualizer import workitems_store
@@ -404,20 +404,6 @@ class WorkspaceVisualizerScope(_XoReader):
             project_layout.workspace_sessions_dir() / "sessionslist.json"
         )
         return doc if isinstance(doc, dict) else {}
-
-    def read_projects(self) -> Optional[dict]:
-        """``<XO root>/.xo/projects.json`` — the projects registry."""
-        doc = visualizer_reader.read_json(self._xo_root / "projects.json")
-        if doc is None:
-            doc = visualizer_reader.read_json(self._xo_root / "workspace.json")
-        return doc
-
-    def read_workspace(self) -> Optional[dict]:
-        """
-        Deprecated alias for :meth:`read_projects`. ``workspace.json`` was
-        renamed to ``projects.json`` and reshaped (syncplan §5.2).
-        """
-        return self.read_projects()
 
     # ── The workspace rollup (workitems-plan §7.3, W9) ────────────────
 

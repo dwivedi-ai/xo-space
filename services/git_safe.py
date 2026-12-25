@@ -1,7 +1,6 @@
 """XO's own git commands, through the one executor (``utils.commands.run``),
 and the parsers for what they print. Storm's worktrees and integrity check,
-and Space's project files (history, changes), all run git through here; the
-old ``storm/worktrees/git`` import path still resolves to this module.
+and Space's project files (history, changes), all run git through here.
 
 Every command runs with the project's (or the tree's) parent as git's
 ceiling, so a broken ``.git`` never makes git act on a repository above the

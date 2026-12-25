@@ -15,7 +15,7 @@ select agy's native settings. Prompts go over stdin.
 from __future__ import annotations
 
 import json
-from typing import Any, Mapping
+from typing import Mapping
 
 from services.cowork_agent.adapters.contract import SessionSpec
 
@@ -69,7 +69,3 @@ def acp_argv(binary: str, spec: SessionSpec) -> list[str]:
 def user_line(text: str) -> bytes:
     """One turn's stdin line. agy takes only text blocks."""
     return (json.dumps({"event": "user", "message": {"content": text}}) + "\n").encode()
-
-
-def schema_text(schema: Mapping[str, Any] | None) -> str | None:
-    return json.dumps(schema) if schema is not None else None

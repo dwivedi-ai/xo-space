@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 from services import usage_sync
 from services.connections import store as connections_store
-from services.cowork_agent import project_layout, runtime_config, xo_cowork_state
+from services.cowork_agent import project_layout, runtime_config
 from routers.cowork_agent.bff._visualizer_models import TimelineEvent
 from services.cowork_agent.connectors import token_store
 from services.cowork_agent.engine import sessions_io
@@ -117,7 +117,6 @@ class StorePathTests(_Sandbox):
     def test_stores_resolved_at_import_use_their_folders(self) -> None:
         # Resolved once at import against the real state root, so only the
         # folder they sit in can be compared.
-        self.assertEqual(xo_cowork_state.STATE_FILE.parent.name, "settings")
         self.assertEqual(Path(usage_sync._default_watermark_path()).parent.name, "usage")
         self.assertEqual(token_store._DEFAULT_TOKEN_FILE.parent.name, "secrets")
         self.assertIn(Path.home() / ".config" / "token.json", token_store._LEGACY_TOKEN_FILES)
@@ -313,10 +312,6 @@ class ExampleStoreTests(unittest.TestCase):
         roots = runtime_config._parse_env_file(runtime_config.root_config_file(), runtime_config.ROOT_CONFIG_KEYS)
         self.assertEqual(roots["XO_PROJECTS_ROOT"], "/home/you/xo-projects")
         self.assertEqual(runtime_config._parse_env_file(runtime_config.runtime_config_file())["QUIRQ_WATCHER_ENABLED"], "true")
-        settings = self.root / "settings"
-        with patch.object(xo_cowork_state, "STATE_DIR", settings), \
-             patch.object(xo_cowork_state, "STATE_FILE", settings / "onboarding.json"):
-            self.assertTrue(xo_cowork_state.get_state()["onboarding_completed"])
 
     def test_credentials_and_usage(self) -> None:
         with patch.object(token_store, "TOKEN_FILE", self.root / "secrets" / "token.json"), \

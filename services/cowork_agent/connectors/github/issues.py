@@ -41,9 +41,6 @@ DEFAULT_PAGE_SIZE = 50
 OPEN_PULLS_PAGE = 40
 RECENT_PULLS_PAGE = 20
 
-#: The measured cost of one poll, first page included, in GraphQL points.
-MAX_QUERY_COST = 1
-
 _ISSUE_FIELDS = """
         id
         number
@@ -138,32 +135,28 @@ ISSUES_QUERY_WITH_CLOSED = _issues_query("states: [OPEN, CLOSED]", pulls=False)
 ISSUES_AND_PULLS_QUERY = _issues_query("states: [OPEN]", pulls=True)
 ISSUES_AND_PULLS_QUERY_WITH_CLOSED = _issues_query("states: [OPEN, CLOSED]", pulls=True)
 
-#: The closed vocabulary of failure states.
-ERROR_KINDS: tuple[str, ...] = (
-    "no_cli",             # gh is not installed on this machine
-    "not_authenticated",  # no gh session and no stored token, or it was revoked
-    "forbidden",          # authenticated, but this token cannot see this repo
-    "not_found",          # repo deleted, renamed, transferred, or never existed
-    "rate_limited",       # primary or secondary GraphQL rate limit
-    "network",            # DNS/TLS/connection failure, or GitHub returned 5xx
-    "timeout",            # gh did not answer inside timeout_s
-    "bad_remote",         # the remote URL is not a GitHub owner/repo
-    "bad_response",       # gh answered with something this module cannot parse
-    "unknown",            # gh failed in a way not classified above
-)
-
-#: Every kind in :data:`ERROR_KINDS`, as the HTTP answer a route gives it:
-#: ``(status, code)``. A ``not_found`` route names its own code.
+#: The closed vocabulary of failure kinds, each with the HTTP answer a route
+#: gives it: ``(status, code)``. A ``not_found`` route names its own code.
 ERROR_ANSWERS: dict[str, tuple[int, str]] = {
+    # gh is not installed on this machine
     "no_cli": (503, "github_unavailable"),
+    # no gh session and no stored token, or it was revoked
     "not_authenticated": (503, "github_not_connected"),
+    # authenticated, but this token cannot see this repo
     "forbidden": (403, "github_forbidden"),
+    # repo deleted, renamed, transferred, or never existed
     "not_found": (404, "issue_not_found"),
+    # primary or secondary GraphQL rate limit
     "rate_limited": (503, "github_rate_limited"),
+    # DNS/TLS/connection failure, or GitHub returned 5xx
     "network": (502, "github_unavailable"),
+    # gh did not answer inside timeout_s
     "timeout": (502, "github_unavailable"),
+    # the remote URL is not a GitHub owner/repo
     "bad_remote": (400, "not_a_github_project"),
+    # gh answered with something this module cannot parse
     "bad_response": (502, "github_unavailable"),
+    # gh failed in a way not classified above
     "unknown": (502, "github_unavailable"),
 }
 
@@ -273,15 +266,6 @@ def _coerce_ref(value: str) -> RepoRef | None:
     return parse_remote_url(text)
 
 
-def parse_repo_slug(url: str | None) -> str | None:
-    """
-    ``owner/repo`` for a remote URL, or ``None``. Convenience over
-    :func:`parse_remote_url` for callers that only want the slug.
-    """
-    ref = parse_remote_url(url)
-    return ref.slug if ref else None
-
-
 # ---------------------------------------------------------------------------
 # The cost contract, made checkable
 # ---------------------------------------------------------------------------
@@ -325,18 +309,6 @@ class RateLimit:
     def known(self) -> bool:
         return self.remaining is not None and self.reset_at is not None
 
-    def as_document(self) -> dict[str, Any] | None:
-        """The ``rate`` value for the mirror, or ``None`` when unknown."""
-        if not self.known:
-            return None
-        doc: dict[str, Any] = {"remaining": self.remaining, "reset_at": self.reset_at}
-        if self.limit is not None:
-            doc["limit"] = self.limit
-        if self.cost is not None:
-            doc["cost"] = self.cost
-        return doc
-
-
 @dataclass(frozen=True)
 class IssuesResult:
     """One poll's outcome — never an exception, always one of these."""
@@ -359,12 +331,6 @@ class IssuesResult:
     #: How many pull requests are open on GitHub, which may exceed the open
     #: rows in :attr:`pulls` (capped at :data:`OPEN_PULLS_PAGE`).
     open_pulls_total: int | None = None
-
-    @property
-    def high_water_mark(self) -> str | None:
-        """The newest ``updated_at`` in this page, for the next ``since``."""
-        stamps = [i["updated_at"] for i in self.issues if i.get("updated_at")]
-        return max(stamps) if stamps else None
 
     def issues_by_node_id(self) -> dict[str, dict[str, Any]]:
         """The rows keyed the way the mirror keys them (§5.2)."""
@@ -521,7 +487,7 @@ def _classify_stderr(stderr: str, returncode: int | None) -> tuple[str, str]:
 class GhResult:
     """
     One ``gh api`` call, already classified. ``ok`` carries ``data``, else
-    ``kind``/``message`` (the :data:`ERROR_KINDS` vocabulary). ``rate`` is set
+    ``kind``/``message`` (the :data:`ERROR_ANSWERS` vocabulary). ``rate`` is set
     on both paths — a failed call still spent the point the budget tracks.
     """
 
@@ -887,17 +853,3 @@ async def fetch_open_issues(
         pulls=pulls,
         open_pulls_total=open_pulls_total,
     )
-
-
-async def fetch_open_issues_for_remote(
-    remote_url: str | None, **kwargs: Any
-) -> IssuesResult:
-    """:func:`fetch_open_issues` straight from ``project.json:git.remote_url``."""
-    ref = parse_remote_url(remote_url)
-    if ref is None or not ref.is_github_com:
-        return _failure(
-            None, "bad_remote",
-            f"Not a github.com remote: {remote_url!r}."
-            if remote_url else "This project has no git remote.",
-        )
-    return await fetch_open_issues(ref, **kwargs)

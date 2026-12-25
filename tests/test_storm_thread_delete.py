@@ -208,12 +208,9 @@ class DeleteTests(Case):
         self.assertEqual((await self.client.get(f"/api/chat/chats/{CHAT}/threads")).json()["threads"], [])
         timeline = (await self.client.get(f"/api/chat/chats/{CHAT}/messages")).json()["messages"]
         self.assertEqual(timeline, [])                                  # its root went with it
-        for path in (f"/api/chat/chats/{CHAT}/messages?thread={TS}", f"/api/chat/chats/{CHAT}/threads/{TS}/events"):
-            self.assertEqual((await self.client.get(path)).json()["detail"]["code"], "thread_deleted")
+        path = f"/api/chat/chats/{CHAT}/messages?thread={TS}"
+        self.assertEqual((await self.client.get(path)).json()["detail"]["code"], "thread_deleted")
         self.assertEqual((await self.client.get(f"/api/chat/chats/{CHAT}/hops")).json()["hops"], [])
-        self.assertEqual((await self.client.get(f"/api/chat/chats/{CHAT}/thread-events")).json()["events"], [])
-        work = (await self.client.get(f"/api/chat/chats/{CHAT}/work")).json()
-        self.assertEqual(work["tasks"], [])
         listing = (await self.client.get("/api/chat/worktrees", params={"chat": CHAT})).json()
         self.assertEqual((listing["worktrees"], listing["removed"]), ([], []))
         posted = await self.client.post(f"/api/chat/chats/{CHAT}/messages",

@@ -47,10 +47,7 @@ services/                         Placement rule: only what is specific to runni
                                     does (the Inbox, connections, the swarm client) is a top-level package.
   usage_sync.py  xo_manifest.py   background jobs / static xo.json builder
   storage/                        Space-level file primitives: flock (locked), atomic_write, reader
-                                    (read_json, read_jsonl_tail_reverse), paths (quirq_state_dir).
-                                    Moved out of the agent tree; the old cowork_agent/visualizer/
-                                    {flock,atomic_write,reader} and cowork_agent/local_state import
-                                    paths alias these modules in sys.modules
+                                    (read_json, read_jsonl_tail_reverse), paths (quirq_state_dir)
   timestamps.py errors.py         parse_ts, now_iso, iso (one time parser for every Space package);
   periodic.py                       ServiceError, the base of every typed service failure;
                                     run_forever, the loop under the GitHub and connections pollers
@@ -81,7 +78,7 @@ services/                         Placement rule: only what is specific to runni
     visualizer/  xo_projects_sync/  project_template/   subsystems
     project_sharing/                 project sharing: swarm poll + git fetch/report loop (core, agent-free);
                                     state in ~/.quirq/sharing/, routes in bff/project_sharing.py
-    helpers.py project_layout.py scopes.py xo_cowork_state.py skill_installer.py providers_status_lib.py
+    helpers.py project_layout.py scopes.py skill_installer.py providers_status_lib.py
 
 utils/
   commands/                       THE ONE EXECUTOR for external commands (__init__.py): run/run_spec over
@@ -152,7 +149,7 @@ Capabilities in use today:
 | `streaming` | SSE shaping | ✓ | no | no | ✓ | no | no |
 | `visualizer_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `routes` | agent-owned `APIRouter` (active-only) | ✓ | ✓ | ✓ | ✓ | ✓ | no |
-| `agents` | `/api/agents` CRUD | ✓ | ✓ | ✓ | ✓ | ✓ | no |
+| `agents` | `/api/agents` CRUD | ✓ | no | no | ✓ | no | no |
 | `session_prompts` | one session's user prompts, for the Space detail view | no | ✓ | ✓ | no | no | no |
 | `skill_roots` | where the runtime loads skills (`LABEL`, `roots(project)`), for `GET /api/xo-projects/{id}/skills` and project installs; without it, `<home_dir>/skills` only (grok_build has one too) | no | ✓ | ✓ | no | ✓ | no |
 | `model_servers` | local OpenAI-compatible model servers a runtime can use (`saved`, `detect`, `check`, `try_model`, `save`, `remove`), for `/api/chat/runtimes/{name}/model-servers`; without it, 404 (opencode has one) | no | no | no | no | no | no |
@@ -398,16 +395,12 @@ Routes are unaffected by this rule; the `/api/*` surface stays under
 
 What the Space packages share lives at the top level too, as small
 Space-level modules rather than inside either package: `services/storage/`
-(the locked, atomic file primitives and the state root, moved out of the
-agent tree; the old `services.cowork_agent.visualizer.{flock,atomic_write,reader}`
-and `services.cowork_agent.local_state` import paths still resolve to the
-same module objects, so a patch through either path is shared),
+(the locked, atomic file primitives and the state root),
 `services/timestamps.py` (`parse_ts`, `now_iso`, `iso`), `services/errors.py`
 (`ServiceError`, the base every typed service failure subclasses) and
 `services/periodic.py` (`run_forever`, the loop under both background
 pollers) and `services/git_safe.py` (every XO git command: hooks, fsmonitor
-and transports off; the old `services.cowork_agent.storm.worktrees.git` path
-still resolves to it). The HTTP side has one shared piece as well,
+and transports off). The HTTP side has one shared piece as well,
 `routers/cowork_agent/bff/errors.py` (`http_error`, `ForbidExtra`). Between
 the two packages the dependency points one way: `services/inbox` imports
 `services/connections` (its feeder reads the events, and `inbox.service`

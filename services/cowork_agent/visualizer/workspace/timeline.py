@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Iterable
 
 from services.cowork_agent.project_layout import workspace_timeline_path
-from services.cowork_agent.visualizer.atomic_write import append_jsonl
+from services.storage.atomic_write import append_jsonl
 
 
 def apply(events: Iterable[dict], *, project_id: str) -> bool:

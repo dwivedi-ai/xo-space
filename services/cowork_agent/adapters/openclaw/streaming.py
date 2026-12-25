@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import uuid
 from typing import AsyncIterator
 
 import httpx
@@ -93,18 +92,3 @@ async def stream_to_normalized(
                     yield {"type": "token", "token": content}
 
     yield {"done": True, "native_session_id": native_session_id}
-
-
-async def create_session(question: str) -> tuple[str, str, str]:
-    """
-    Create a new OpenClaw session by sending the first message.
-    Returns (session_key, session_id, response_text).
-
-    Wraps services.cowork_agent.adapters.openclaw.direct_stream.create_new_session.
-    """
-    from services.cowork_agent.adapters.openclaw.direct_stream import create_new_session
-
-    agent = get_active_agent()
-    oc_agent = "main"
-    session_key = f"agent:{oc_agent}:web:{uuid.uuid4().hex[:8]}"
-    return await create_new_session(question, session_key=session_key)

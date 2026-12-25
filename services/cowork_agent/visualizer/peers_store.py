@@ -7,11 +7,11 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.atomic_write import (
     read_stamped_document,
     unsupported_schema_message,
 )
-from services.cowork_agent.visualizer.flock import locked
+from services.storage.flock import locked
 from services.cowork_agent.visualizer.store_common import (
     SAFE_KEY_RE as _SAFE_KEY_RE,
     UNSET,

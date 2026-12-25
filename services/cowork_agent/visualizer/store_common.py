@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.atomic_write import (
     CorruptDocumentError,
     write_json_owned,
 )

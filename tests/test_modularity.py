@@ -58,8 +58,7 @@ ALLOWED = (
 #: Not exceptions: a count may only fall, and a file not listed may name none.
 PREDATING: dict[tuple[str, str], int] = {
     # The app: each CLI's path, Claude's auth debug.
-    ("server.py", "claude"): 18,
-    ("server.py", "claude_code"): 4,
+    ("server.py", "claude"): 8,
     ("server.py", "codex"): 9,
     # /providers/status: the Claude CLI's auth probe, beyond the OAuth keys §6 names.
     ("services/cowork_agent/providers_status_lib.py", "claude"): 16,

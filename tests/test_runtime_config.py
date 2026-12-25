@@ -127,7 +127,7 @@ class RuntimeConfigTests(unittest.TestCase):
                     }
                 ))
                 self.assertEqual(saved["agent_name"], "second")
-                self.assertTrue(runtime_config.restart_required())
+                self.assertTrue(runtime_config.restart_reasons())
 
             self.assertEqual(stat.S_IMODE(config_file.stat().st_mode), 0o600)
             text = config_file.read_text(encoding="utf-8")
@@ -167,7 +167,7 @@ class RuntimeConfigTests(unittest.TestCase):
                     "agent_name": agent, "watcher_enabled": True,
                     "watcher_interval_seconds": 1, "watcher_source_mode": "active",
                 }))
-                return config_file.read_text(encoding="utf-8"), runtime_config.restart_required()
+                return config_file.read_text(encoding="utf-8"), bool(runtime_config.restart_reasons())
 
     def test_choosing_a_runtime_sets_the_space_default_and_applies_at_once(self) -> None:
         set_default = AsyncMock()

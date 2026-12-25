@@ -12,9 +12,8 @@ from routers.cowork_agent.bff.read_host import require_read_host
 from routers.cowork_agent.bff.ui_writer import check_ui_writer
 from services.errors import ServiceError
 from services.project_files import changes as project_changes
-from services.project_files import edits as edit_log
 from services.project_files import ops, versions
-from services.project_files.address import FileRefused, invalid_path_code, project_root
+from services.project_files.address import FileRefused, invalid_path_code
 from services.project_files.save import Saved, save, undo
 from services.project_files.watch import touch
 from services.timestamps import parse_ts
@@ -86,23 +85,6 @@ async def project_changes_route(project_id: str, worktree: Optional[str] = None,
 
 
 # ── edits ─────────────────────────────────────────────────────────────────────
-
-
-@router.get("/api/xo-projects/{project_id}/edits")
-def project_edits(project_id: str, relative_path: Optional[str] = None, worktree: Optional[str] = None,
-                  since: Optional[str] = None, limit: int = Query(default=50, ge=1, le=edit_log.LIST_MAX)) -> Any:
-    """The person's edits, newest first: each with ``still_current`` (the
-    file is still as it left it) and ``undoable``."""
-    try:
-        pid, root = project_root(project_id)
-    except ServiceError as exc:
-        return refused_response(exc)
-    after = parse_ts(since) if since else None
-    if since and after is None:
-        raise HTTPException(status_code=400, detail={"code": "invalid_since",
-                                                     "message": "since must be an ISO-8601 time."})
-    items = edit_log.listing(pid, root, path=relative_path, worktree=worktree, since=after, limit=limit)
-    return {"project_id": pid, "items": items, "total": len(items)}
 
 
 @router.post("/api/xo-projects/{project_id}/edits/{edit_id}/undo")

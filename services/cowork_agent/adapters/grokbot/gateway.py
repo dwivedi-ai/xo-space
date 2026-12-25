@@ -239,9 +239,6 @@ class GrokbotGateway:
         )
         return payload if isinstance(payload, dict) else None
 
-    async def get_agent_transcript_tail(self, agent_id: str, *, limit: int = 50) -> Any:
-        return await self.command("getAgentTranscriptTail", {"id": agent_id, "limit": limit})
-
     async def get_agent_transcript(self, agent_id: str) -> Any:
         return await self.command("getAgentTranscript", {"id": agent_id})
 

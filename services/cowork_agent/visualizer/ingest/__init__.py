@@ -12,6 +12,6 @@ Three stateless modules:
 
 Stateful coordination (e.g. pairing a ``TaskCreate`` tool_use with
 its tool_result to recover the assigned task id) lives in the
-**source** layer (``services/cowork_agent/visualizer/sources/``),
+**source** layer (each agent's ``adapters/<name>/visualizer_source.py``),
 not here.
 """

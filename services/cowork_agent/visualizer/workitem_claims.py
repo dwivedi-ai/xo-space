@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from services.cowork_agent.visualizer.atomic_write import (
+from services.storage.atomic_write import (
     read_stamped_document,
     unsupported_schema_message,
 )
@@ -18,7 +18,7 @@ from services.cowork_agent.visualizer.store_common import (
     StoreError,
     write_owned,
 )
-from services.cowork_agent.visualizer.flock import locked
+from services.storage.flock import locked
 from services.cowork_agent.visualizer.ingest.events import Event, WorkitemEvent
 from services.cowork_agent.visualizer.sinks import timeline
 
