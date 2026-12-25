@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
+from app.db.repositories import sessions as sessions_db
 from services.cowork_agent.adapters.contract import Event, SessionSpec
 from services.cowork_agent.storm.engine.model import Ask, CallRef, ReviewUnavailable, Wake
 from services.cowork_agent.storm.records import intents
@@ -198,10 +199,8 @@ class Writes:
                 **({"confirmed_runs": wake.confirmed_runs} if wake.confirmed_runs is not None else {}),
                 **({"images": list(wake.images)} if wake.images else {}),
                 **({"background": True} if wake.background else {})}
-        inserted = self.tx.execute(
-            "INSERT INTO wakes (id, session_id, priority, reason, envelope, meta, state, created_at) "
-            "VALUES (?, ?, ?, ?, ?, json(?), 'queued', ?) ON CONFLICT (id) DO NOTHING",
-            (wake.id, target, wake.priority, wake.reason, wake.text, json.dumps(meta), self.now)).rowcount == 1
+        inserted = sessions_db.add_wake(self.tx, wake_id=wake.id, session_id=target, priority=wake.priority,
+                                        reason=wake.reason, envelope=wake.text, meta=json.dumps(meta), now=self.now)
         if inserted:
             self.woken.add(target)
             if target != session_id:
@@ -218,18 +217,16 @@ class Writes:
         moved: list[str] = []
         if live_successor(self.tx.conn, old) in (None, old):
             return moved
-        for wake_id, priority, reason, envelope, meta, redelivery, created_at in self.execute(
-                "SELECT id, priority, reason, envelope, meta, redelivery, created_at FROM wakes "
-                "WHERE session_id = ? AND state = 'queued' ORDER BY rowid", (old,)).fetchall():
+        for wake_id, priority, reason, envelope, meta, redelivery, created_at in sessions_db.queued_wakes_to_move(
+                self, old):
             target = self._target(old, wake_id, person=_founders_own(wake_id, json.loads(meta).get("origin")))
             if target is None:                  # a successor is there: the founder's Stop refused it
-                self.execute("UPDATE wakes SET state = 'dropped', done_at = ? WHERE id = ?", (self.now, wake_id))
+                sessions_db.drop_wake(self, wake_id, self.now)
                 scrub(self.tx, [wake_id])
                 continue
-            self.execute("DELETE FROM wakes WHERE id = ?", (wake_id,))
-            self.execute("INSERT INTO wakes (id, session_id, priority, reason, envelope, meta, state, redelivery, "
-                         "created_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
-                         (wake_id, target, priority, reason, envelope, meta, redelivery, created_at))
+            sessions_db.delete_wake(self, wake_id)
+            sessions_db.readd_wake(self, wake_id=wake_id, session_id=target, priority=priority, reason=reason,
+                                   envelope=envelope, meta=meta, redelivery=redelivery, created_at=created_at)
             self.append("wake.moved", {"id": wake_id, "from": old, "to": target}, session_id=target)
             self.woken.add(target)
             moved.append(wake_id)
@@ -244,8 +241,7 @@ class Writes:
             self.append("wake.refused", {"id": wake_id, "reason": "no_live_session", "scope": None},
                         session_id=session_id)
             return None
-        task = self.execute("SELECT t.state FROM tasks t JOIN sessions s ON s.chat_id = t.chat_id "
-                            "AND s.thread_ts = t.thread_ts WHERE s.id = ?", (target,)).fetchone()
+        task = sessions_db.task_state(self, target)
         if task is not None and task[0] in ("stopped", "cancelled") and not person:
             self.append("wake.refused", {"id": wake_id, "reason": "task_stopped", "scope": None},
                         session_id=target)
@@ -269,11 +265,10 @@ def live_successor(conn, session_id: str) -> str | None:
     current: str | None = session_id
     while current is not None and current not in seen:
         seen.add(current)
-        row = conn.execute("SELECT retired_at IS NULL FROM sessions WHERE id = ?", (current,)).fetchone()
+        row = sessions_db.is_not_retired(conn, current)
         if row is None or row[0]:
             return current
-        after = conn.execute("SELECT id FROM sessions WHERE predecessor = ? ORDER BY seq DESC LIMIT 1",
-                             (current,)).fetchone()
+        after = sessions_db.latest_successor(conn, current)
         current = after[0] if after else None
     return None
 

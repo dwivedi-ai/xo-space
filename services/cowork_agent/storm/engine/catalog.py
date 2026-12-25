@@ -138,7 +138,7 @@ class Catalogs:
     """Each runtime's last good catalog, one store per engine, for labels that can't wait on a CLI."""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()           # /api/models reads on worker threads
+        self._lock = threading.Lock()           # reads may come from worker threads
         self._kept: dict[str, Catalog] = {}
 
     async def read(self, runtime: c.Runtime, agent: str | None = None, *, saved: bool = False) -> Catalog:

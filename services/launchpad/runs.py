@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from app.core.paths import REPO_ROOT
 from services import project_management
 from services.cowork_agent import project_layout
 from services.errors import ServiceError
@@ -43,7 +44,6 @@ from utils.commands import run, spawn_stream
 log = logging.getLogger(__name__)
 
 SCRIPT = Path(launchpad.__file__).resolve()
-REPO_ROOT = SCRIPT.parents[2]
 HEARTBEAT_SECONDS = 15.0
 #: How long a browser's EventSource waits before it reconnects (the SSE ``retry`` field).
 RECONNECT_MS = 3000

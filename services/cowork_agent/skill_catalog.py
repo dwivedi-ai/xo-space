@@ -9,6 +9,10 @@ host paths). Commands run through ``utils.commands`` as argv lists — there is
 no shell, so a catalog entry can never chain, pipe or redirect. Distinct from ``skill_installer.py``, which copies repo-bundled
 skills at startup.
 
+An entry that serves one agent only is in that agent's
+``config/agents/<name>/settings.json`` instead, under ``skills``, in the same
+shape; the catalog adds those of every agent.
+
 Catalog entry shape (one of ``command``/``commands`` is required):
 
     name             required, unique
@@ -47,20 +51,19 @@ import json
 import re
 from pathlib import Path
 
+from app.core.paths import SKILLS_CATALOG
 from services.cowork_agent.registry import agent_registry
 from services.cowork_agent.registry.settings import load_agent_config
 from utils.commands import CommandSpec, CommandSpecError, run_spec
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-CATALOG_PATH = _REPO_ROOT / "config" / "skills" / "catalog.json"
+CATALOG_PATH = SKILLS_CATALOG
 
 DEFAULT_TIMEOUT_SECONDS = 300
 _SKILL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _OUTPUT_CAP = 10_000  # chars kept per stream per step
 
 # One lock per skill name, guarding against concurrent installs of the same
-# skill. In-process only — like chat_state.py, this does not coordinate across
-# multiple workers.
+# skill. In-process only: it does not coordinate across multiple workers.
 _locks: dict[str, asyncio.Lock] = {}
 
 
@@ -96,14 +99,31 @@ def load_catalog() -> dict[str, dict]:
         return {}
 
     catalog: dict[str, dict] = {}
-    for entry in entries:
+    for entry, source in [*((e, str(CATALOG_PATH)) for e in entries), *_agents_entries()]:
         normalized = _normalize(entry)
         if normalized is None:
             label = entry.get("name", "<unnamed>") if isinstance(entry, dict) else "<not an object>"
-            print(f"⚠️ skill catalog: skipping invalid entry {label!r} in {CATALOG_PATH}")
+            print(f"⚠️ skill catalog: skipping invalid entry {label!r} in {source}")
             continue
         catalog[normalized["name"]] = normalized
     return catalog
+
+
+def _agents_entries() -> list[tuple[object, str]]:
+    """The entries each agent keeps in its own settings.json (``skills``), with the file they are from."""
+    found: list[tuple[object, str]] = []
+    for agent in agent_registry.all_agents():
+        source = f"{agent.name}/settings.json"
+        try:
+            own = load_agent_config(agent.name).get("skills") or []
+        except Exception as exc:
+            print(f"⚠️ skill catalog: could not read {source}: {exc}")
+            continue
+        if not isinstance(own, list):
+            print(f"⚠️ skill catalog: 'skills' in {source} must be a list; skipping it")
+            continue
+        found.extend((entry, source) for entry in own)
+    return found
 
 
 async def install(name: str, agent: str | None = None, project: Path | None = None) -> dict:

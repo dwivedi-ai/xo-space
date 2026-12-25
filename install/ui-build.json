@@ -1,0 +1,8 @@
+{
+  "about": "The xo-coworker build Space serves at /. url and sha256 stay null until xo-coworker publishes a release with its built files; until then point XO_UI_DIR at a local build.",
+  "repository": "https://github.com/sharmasuraj0123/xo-coworker",
+  "commit": "8eed6e68edb8445641121a40c4199df8b685842f",
+  "version": "8c0c4b89a578",
+  "url": null,
+  "sha256": null
+}

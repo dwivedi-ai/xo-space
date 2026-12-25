@@ -14,10 +14,7 @@
     "url_env": "HERMES_API_URL",
     "url_default": "http://127.0.0.1:8642/v1/chat/completions",
     "token_env": "API_SERVER_KEY",
-    "token_default": "",
-    "model_env": "HERMES_MODEL",
-    "model_default": "hermes-agent",
-    "session_header": "X-Hermes-Session-Id"
+    "token_default": ""
   },
   "model_prefix": "hermes",
   "mcp": {

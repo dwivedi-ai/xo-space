@@ -54,7 +54,7 @@ from utils.commands import spawn_stream
 
 #: How long a failed model probe is answered from memory instead of starting
 #: claude again (a missing or hung CLI would otherwise cost a process, and up to
-#: the probe's timeout, on every /api/models call).
+#: the probe's timeout, on every models read).
 MODELS_FAILURE_TTL_S = 30.0
 #: Claude Code's own built-in limits on sub-agents (ch 01 §3.6).
 BUILT_IN_LIMITS = {"max_subagents": 20, "max_depth": 3}
@@ -144,10 +144,10 @@ class ClaudeRuntime:
         installed binary and login. One probe at a time: callers that arrive
         while it runs wait for it (at most the probe's own timeout) and share
         its answer, success or failure. A failed probe is kept for
-        ``MODELS_FAILURE_TTL_S``, so ``/api/models`` never starts a CLI per
+        ``MODELS_FAILURE_TTL_S``, so a models read never starts a CLI per
         call; a changed binary or login asks again at once.
 
-        ``/api/models`` calls this on several worker threads, each with its
+        Reads may come from several worker threads, each with its
         own event loop: ``KeptProbe`` shares one probe across them."""
         binary = self.binary()
         key = (binary, await asyncio.to_thread(_mtime_ns, binary),

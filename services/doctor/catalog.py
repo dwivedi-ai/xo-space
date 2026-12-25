@@ -224,12 +224,6 @@ ABOUT: dict[str, About] = {
             "next_step": "If you have an earlier copy of this file, put it back before the server restarts.",
         }},
     ),
-    "projects/*/workitems/claims.json": About(
-        name="Project {project}'s claim list", owner="work items",
-        consequence="Claiming or releasing a work item in this project fails, and no work item shows as in progress.",
-        self_repair="Nothing: the claims store refuses a damaged file.",
-        next_step="Move it aside: nothing lasting is lost, and the next claim recreates it.",
-    ),
     "projects/*/sessions/sessions-augment.json": About(
         name="Project {project}'s session-counter record", owner="the watcher",
         consequence=("Message and tool counts for this project's sessions can't be read, and the next agent "
@@ -325,8 +319,7 @@ ABOUT: dict[str, About] = {
     ),
     "cache/activity/projects/*.json": About(
         name="Project {project}'s live activity", owner="the watcher",
-        consequence=("The project doesn't show who is working in it right now, and work items being worked on "
-                     "stop showing as in progress."),
+        consequence=("The project doesn't show who is working in it right now."),
         self_repair="Rebuilt when activity in the project next changes, at " + _CHANGE_CACHE_REPAIR + ".",
         next_step="Delete it; the watcher writes it again within seconds.",
         overrides={"wrong_type": {"consequence": "The project's live-activity request fails with a server error."}},
@@ -351,7 +344,7 @@ ABOUT: dict[str, About] = {
     ),
     "project.json": About(
         name="Project {project}'s identity", owner="the project layout",
-        consequence=("The project's history (sessions, usage, timeline, claims) is hidden: new activity is "
+        consequence=("The project's history (sessions, usage, timeline) is hidden: new activity is "
                      "recorded under its folder name instead, and leftover checks are paused."),
         self_repair="Nothing: the server refuses to replace a damaged identity.",
         next_step=(_RESTORE_PROJECT + "; it holds the project's pid. Don't delete it: a new pid would be created "
@@ -374,13 +367,6 @@ ABOUT: dict[str, About] = {
                                             "file holds; adding or changing todos fails, and the project's todo "
                                             "items in the Inbox are closed.")},
         },
-    ),
-    "workitems.json": About(
-        name="Project {project}'s work-item list", owner="the work-item store",
-        consequence="Every work-item request for this project fails, and its GitHub issues show as untracked.",
-        self_repair="Nothing.",
-        next_step=(_RESTORE_PROJECT + ", or repair the record the server log names. Don't delete it: an empty "
-                   "list would be created in its place."),
     ),
     "peers.json": About(
         name="Project {project}'s collaborator list", owner="the collaborator store",

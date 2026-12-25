@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import fields
-from pathlib import Path
 
 from .history import read_page
 from .session import AcpSession
@@ -287,6 +286,10 @@ class AcpRuntime:
 
     def session_meta(self, spec):
         return {}
+
+    def sends_role(self, meta):
+        """Whether ``session_meta`` carries the role text, so the first prompt needn't."""
+        return False
 
     async def list_runs(self, native_id):
         def listed():

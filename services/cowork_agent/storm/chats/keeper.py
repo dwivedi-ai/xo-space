@@ -20,6 +20,7 @@ import json
 import logging
 from typing import Any, Sequence
 
+from app.db.repositories import approvals as approvals_db, chat_sessions as chat_sessions_db
 from services.cowork_agent.storm.chats import envelope, rows
 from services.cowork_agent.storm.engine import Wake
 from services.cowork_agent.storm.engine.admission import HOLDS
@@ -39,22 +40,14 @@ _KICKS = frozenset({"chat", "goal", "task", "task.report", "result", "timer", "i
 
 def progress(conn, chat_id: str) -> int:
     """Changes that can make another attempt useful; keeper bookkeeping cannot."""
-    return conn.execute(
-        "SELECT coalesce(max(seq), 0) FROM events WHERE chat_id = ? AND ("
-        "type IN ('task', 'task.report', 'result') OR "
-        "(type = 'timer' AND json_extract(data, '$.action') IN ('arm', 'redefine')) OR "
-        "(type = 'message' AND json_extract(data, '$.author_kind') = 'owner'))", (chat_id,)).fetchone()[0]
+    return chat_sessions_db.goal_progress(conn, chat_id)[0]
 
 
 def busy(conn, chat_id: str) -> bool:
     """Work already has a cause to continue, or waits for the founder."""
-    return any(conn.execute(sql, (chat_id,)).fetchone() for sql in (
-        "SELECT 1 FROM turns t JOIN sessions s ON s.id = t.session_id WHERE s.chat_id = ? "
-        "AND t.status = 'running' LIMIT 1",
-        "SELECT 1 FROM wakes k JOIN sessions s ON s.id = k.session_id WHERE s.chat_id = ? "
-        "AND s.retired_at IS NULL AND k.state IN ('queued', 'taken') LIMIT 1",
-        "SELECT 1 FROM timers WHERE chat_id = ? AND state = 'armed' AND job IS NULL LIMIT 1",   # a wake, not a job
-        "SELECT 1 FROM review_items WHERE chat_id = ? AND state = 'open' AND blocking = 1 LIMIT 1"))
+    return any(found(conn, chat_id) for found in (
+        chat_sessions_db.running_turn_in_chat, chat_sessions_db.unfinished_wake_in_chat,
+        chat_sessions_db.armed_wake_timer, approvals_db.open_blocking_item))
 
 
 def reconcile(w, goal_id: str, session_id: str) -> None:
@@ -67,16 +60,13 @@ def reconcile(w, goal_id: str, session_id: str) -> None:
         goals.move(w, goal, state="expired", reason="goal end time reached", actor=ledger.XO)
         return
     held = intents.session_run(w, session_id, now)
-    pool = w.execute("SELECT p.state, p.resets_at FROM pools p JOIN sessions s ON s.pool = p.id WHERE s.id = ?",
-                     (session_id,)).fetchone()
+    pool = chat_sessions_db.pool_of_session(w, session_id)
     reason = f"founder {held.value}" if held else (f"account {pool[0]}" if pool and pool[0] in HOLDS else None)
     if reason:
         if (goal.state, goal.state_reason) != ("paused", reason):
             goals.move(w, goal, state="paused", reason=reason, actor=ledger.XO)
         return
-    latest = w.execute("SELECT data FROM events WHERE type = 'keeper.wake' AND chat_id = ? "
-                       "AND json_extract(data, '$.goal_id') = ? ORDER BY seq DESC LIMIT 1",
-                       (goal.chat_id, goal.id)).fetchone()
+    latest = chat_sessions_db.latest_keeper_wake(w, goal.chat_id, goal.id)
     previous = json.loads(latest[0]) if latest else None
     moved = progress(w, goal.chat_id)
     if goal.state == "paused" or (goal.state == "stalled" and previous and moved > previous["progress"]):
@@ -84,12 +74,10 @@ def reconcile(w, goal_id: str, session_id: str) -> None:
     if goal.state != "active" or busy(w, goal.chat_id):
         return
     if previous and moved <= previous["progress"]:
-        wake = w.execute("SELECT state, turn_id FROM wakes WHERE id = ?", (previous["wake_id"],)).fetchone()
+        wake = chat_sessions_db.wake_state_and_turn(w, previous["wake_id"])
         if wake is not None and wake[0] in ("queued", "taken"):
             return
-        if wake is not None and wake[1] is not None and not w.execute(
-                "SELECT 1 FROM events e, json_each(e.data, '$.turns') t WHERE e.type = 'input.ended' "
-                "AND t.value = ? LIMIT 1", (wake[1],)).fetchone():
+        if wake is not None and wake[1] is not None and not chat_sessions_db.input_ended_with_turn(w, wake[1]):
             return  # Wait for the reply gate and lifecycle to settle this input.
         goals.move(w, goal, state="stalled", reason="keeper input ended without new work or progress",
                    actor=ledger.XO)
@@ -152,9 +140,7 @@ class GoalKeeper:
     async def sweep(self) -> float:
         """Advance every goal that hasn't ended, each in its own
         transaction; how long until the keeper should look again."""
-        marks = ", ".join("?" * len(goals.FINAL))
-        pending = await self.engine.store.read(lambda conn: conn.execute(
-            f"SELECT id, chat_id, ends_at FROM goals WHERE state NOT IN ({marks})", goals.FINAL).fetchall())
+        pending = await self.engine.store.read(lambda conn: chat_sessions_db.goals_not_in(conn, goals.FINAL))
         retry = MAX_SLEEP_S
         for goal_id, chat_id, end in pending:
             try:
@@ -193,9 +179,8 @@ class GoalKeeper:
                     goals.move(w, goal, state="expired", reason="goal end time reached", actor=ledger.XO)
             await self.engine.write(expire)
             return
-        sid = await self.engine.store.read(lambda conn: conn.execute(
-            "SELECT id FROM sessions WHERE chat_id = ? AND role LIKE '%-coordinator' "
-            "AND retired_at IS NULL LIMIT 1", (chat_id,)).fetchone())
+        sid = await self.engine.store.read(
+            lambda conn: chat_sessions_db.live_coordinator_of_any_role(conn, chat_id))
         if sid:
             await self.engine.write(lambda w: reconcile(w, goal_id, sid[0]))
         else:

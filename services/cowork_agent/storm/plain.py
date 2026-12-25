@@ -3,28 +3,21 @@ and ``GET /api/chat/active`` do (design ch 17 §2.1, §3; ch 10 §4.1; owner
 §0.108, §0.109; sedc 09 #5, #6, #12).
 
 **Where a prompt goes** (``route``), read from the raw body before any model
-validates it, so a caller of an agent without a runtime keeps today's body:
+validates it:
 
 1. a ``session_id`` storm knows (its ``cse_…`` id, or a storm session's
    ``native_id``): that session;
-2. else a ``session_id`` today's chat path knows (XO's session index, or an
+2. else a ``session_id`` from before storm (XO's session index, or an
    adapter's own store): that chat's agent;
-3. else the body's ``agent`` (storm's field) or ``agent_name`` (today's),
+3. else the body's ``agent`` or ``agent_name`` (the field before storm),
    else the Space's agent.
 
 A prompt for an agent this Space doesn't have is refused (``404
-unknown_runtime``) before any chat starts.
-
-A body bound for storm that carries ``agent_name`` is refused (``400
-use_agent``, naming ``agent``): today's field chose the route, but storm's
-body is strict and names its agent one way.
-
-An agent with a storm runtime is storm's; any other keeps today's chat path
-exactly (told the agent this routing chose, and, for a storm session whose
-body names an agent without a runtime, given no session: today's agent
-switch starts a fresh chat), unless it has no chat of its own either (an adapter whose plain
-chat is waiting for its runtime): that is refused up front, ``501
-unsupported`` with feature ``chat``.
+unknown_runtime``), and one for an agent without a storm runtime, which
+chats through its own gateway, too (``501 unsupported``, feature ``chat``),
+before any chat starts. So is a body that names its agent with
+``agent_name`` (``400 use_agent``, naming ``agent``): the body is strict and
+names its agent one way.
 
 **On storm** a prompt without ``session_id`` creates a plain session (preset
 ``plain_chat``) and delivers the text as the person's message; with one it
@@ -58,6 +51,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Mapping
 
+from app.db.repositories import chat_sessions as chat_sessions_db, chats as chats_db, messages as messages_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.engine import sessions_io
@@ -124,7 +118,7 @@ class Session:
 
 @dataclass(frozen=True)
 class Adopted:
-    """A chat today's ``/api/chat`` started (§0.109), as XO's session index has it."""
+    """A chat from before storm (§0.109), as XO's session index has it."""
 
     chat_id: str
     native_id: str
@@ -133,12 +127,10 @@ class Adopted:
 
 @dataclass(frozen=True)
 class Route:
-    """Where a prompt goes. ``storm`` False: today's chat path, with the raw
-    body and ``today`` over it. Otherwise ``agent``'s plain chat, continuing
-    ``session`` or resuming ``adopted``, or a new one."""
+    """Where a prompt goes: ``agent``'s plain chat, continuing ``session`` or
+    resuming ``adopted``, or a new one."""
 
-    storm: bool
-    agent: str | None = None
+    agent: str
     session: Session | None = None
     adopted: Adopted | None = None
 
@@ -171,9 +163,9 @@ def running() -> Engine | None:
 
 async def route(body: Any) -> Route:
     to = await _route(body)
-    if to.storm and "agent_name" in body:
+    if "agent_name" in body:
         raise PlainRefused("use_agent", f"This chat runs on storm, whose body names its agent with agent, not "
-                                        f"agent_name (today's field): send agent: {json.dumps(to.agent)} instead.")
+                                        f"agent_name: send agent: {json.dumps(to.agent)} instead.")
     return to
 
 
@@ -185,7 +177,7 @@ async def _route(body: Any) -> Route:
     named = _text(body.get("agent")) or _text(body.get("agent_name"))
     known = await find(engine, session_id) if session_id and engine is not None else None
     if known is not None and (named is None or _has_runtime(engine, named)):
-        return Route(storm=True, agent=known.agent, session=known)
+        return Route(agent=known.agent, session=known)
     owner = await asyncio.to_thread(sessions_io.find_session_backend, session_id) \
         if session_id and known is None else None
     agent = named or owner or space_agent()
@@ -193,11 +185,11 @@ async def _route(body: Any) -> Route:
         if agent not in {m.name for m in all_agents()}:
             raise PlainRefused("unknown_runtime", f"No agent is named {agent!r}; GET /api/chat/runtimes lists the "
                                                   "runtimes.", status=404)
-        raise Unsupported("chat", f"{agent} has no storm runtime, so it can't chat here yet; chat with another agent.")
+        raise Unsupported("chat", f"{agent} has no storm runtime, so it can't chat here; use its own gateway, or chat with another agent.")
     if engine is None:
         storm_engine.current()              # raises why this server runs no engine (503)
     if not session_id:
-        return Route(storm=True, agent=agent)
+        return Route(agent=agent)
     await _not_retired(engine, session_id, session_id)
     if owner is not None and owner != agent:
         raise PlainRefused("other_agents_chat", f"Chat {session_id} is {owner}'s, not {agent}'s. Leave out "
@@ -208,7 +200,7 @@ async def _route(body: Any) -> Route:
     if not _text(row.get("directory")):
         raise PlainRefused("chat_folder_unknown", f"XO's index names no folder for chat {session_id}, so it can't be "
                                                   "continued; start a new chat.", status=409)
-    return Route(storm=True, agent=agent, adopted=Adopted(session_id, row["nativeSessionId"], row["directory"]))
+    return Route(agent=agent, adopted=Adopted(session_id, row["nativeSessionId"], row["directory"]))
 
 
 async def prompt(engine: Engine, to: Route, req: Prompt) -> dict[str, Any]:
@@ -276,23 +268,17 @@ async def abort(engine: Engine, session_id: str) -> dict[str, Any]:
 
 async def active(engine: Engine) -> dict[str, Any]:
     """The turns running now, one per session (ch 17 §2.1)."""
-    rows = await engine.store.read(lambda conn: conn.execute(
-        "SELECT t.session_id, s.agent, s.role, s.chat_id, s.thread_ts, t.id, t.origin, t.started_at FROM turns t "
-        "JOIN sessions s ON s.id = t.session_id WHERE t.status = 'running' ORDER BY t.started_at, t.id").fetchall())
+    rows = await engine.store.read(chat_sessions_db.running_turns)
     keys = ("session_id", "agent", "role", "chat_id", "thread_ts", "turn_id", "origin", "started_at")
     return {"turns": [dict(zip(keys, row)) for row in rows]}
-
-
-_SESSION = "SELECT id, agent, role, json_extract(spec, '$.cwd'), spec, paused, retired_at IS NOT NULL FROM sessions"
 
 
 async def find(engine: Engine, session_id: str) -> Session | None:
     """A storm session by its id, else by its CLI's native id (the id
     observation lists it under; the newest that isn't retired)."""
     def read(conn) -> tuple | None:
-        return conn.execute(f"{_SESSION} WHERE id = ?", (session_id,)).fetchone() or conn.execute(
-            f"{_SESSION} WHERE native_id = ? AND retired_at IS NULL ORDER BY seq DESC LIMIT 1",
-            (session_id,)).fetchone()
+        return (chat_sessions_db.plain_session(conn, session_id)
+                or chat_sessions_db.plain_session_by_native_id(conn, session_id))
     row = await engine.store.read(read)
     if row is None:
         return None
@@ -315,13 +301,11 @@ async def _request_key(engine: Engine) -> bytes:
     """The store's key for request hashes, made the first time one is
     needed (``INSERT OR IGNORE``: overlapping first requests keep one)."""
     def read(conn) -> str | None:
-        row = conn.execute("SELECT json_extract(value, '$') FROM space_settings WHERE key = ?",
-                           (REQUEST_KEY,)).fetchone()
+        row = chats_db.setting_scalar(conn, REQUEST_KEY)
         return row[0] if row else None
 
     def make(w: Writes) -> str:
-        w.execute("INSERT OR IGNORE INTO space_settings (key, value, updated_at) VALUES (?, json(?), ?)",
-                  (REQUEST_KEY, json.dumps(secrets.token_hex(REQUEST_KEY_BYTES)), w.now))
+        chats_db.add_setting_if_missing(w, REQUEST_KEY, json.dumps(secrets.token_hex(REQUEST_KEY_BYTES)), w.now)
         return read(w)
     return bytes.fromhex(await engine.store.read(read) or await engine.write(make))
 
@@ -336,17 +320,14 @@ class _Claimed(Exception):
 def _claim(client_id: str, wake_id: str, digest: str):
     """Record the request in the transaction that delivers it."""
     def claim(w: Writes, session_id: str) -> None:
-        if w.execute("SELECT 1 FROM prompt_requests WHERE client_id = ?", (client_id,)).fetchone():
+        if messages_db.prompt_request_exists(w, client_id):
             raise _Claimed(client_id)
-        w.execute("INSERT INTO prompt_requests (client_id, session_id, wake_id, request_sha256, created_at) "
-                  "VALUES (?, ?, ?, ?, ?)", (client_id, session_id, wake_id, digest, w.now))
+        messages_db.add_prompt_request(w, client_id, session_id, wake_id, digest, w.now)
     return claim
 
 
 async def _first(engine: Engine, client_id: str) -> tuple[str, str, str] | None:
-    return await engine.store.read(lambda conn: conn.execute(
-        "SELECT session_id, wake_id, request_sha256 FROM prompt_requests WHERE client_id = ?",
-        (client_id,)).fetchone())
+    return await engine.store.read(lambda conn: messages_db.prompt_request(conn, client_id))
 
 
 async def _replay(engine: Engine, first: tuple[str, str, str], digest: str) -> dict[str, Any]:
@@ -360,8 +341,7 @@ async def _replay(engine: Engine, first: tuple[str, str, str], digest: str) -> d
 async def _turn_of(engine: Engine, wake_id: str) -> str | None:
     """The turn that took the wake; None while it waits (or once retention
     pruned the wake)."""
-    row = await engine.store.read(lambda conn: conn.execute("SELECT turn_id FROM wakes WHERE id = ?",
-                                                            (wake_id,)).fetchone())
+    row = await engine.store.read(lambda conn: chat_sessions_db.wake_turn(conn, wake_id))
     return row[0] if row else None
 
 
@@ -385,9 +365,7 @@ async def _not_retired(engine: Engine, native_id: str, chat_id: str) -> None:
     """A transcript a retired session holds (and no live one) is refused:
     the successor carries that conversation, so it never comes back as a
     plain chat."""
-    retired = await engine.store.read(lambda conn: conn.execute(
-        "SELECT id FROM sessions WHERE native_id = ? AND retired_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "
-        "sessions WHERE native_id = ? AND retired_at IS NULL) LIMIT 1", (native_id, native_id)).fetchone())
+    retired = await engine.store.read(lambda conn: chat_sessions_db.only_retired_session_of_native_id(conn, native_id))
     if retired is not None:
         raise SessionRefused("session_retired", f"Chat {chat_id} belongs to storm session {retired[0]}, which was "
                                                 "retired; continue in its successor.", status=409)
@@ -411,11 +389,10 @@ async def _start(engine: Engine, to: Route, req: Prompt, wake: Wake, claim) -> s
 
     def first_input(w: Writes, session_id: str) -> None:
         if adopted is not None:             # its process resumes the chat's own transcript
-            holder = w.execute("SELECT id FROM sessions WHERE native_id = ? AND id <> ?",
-                               (adopted.native_id, session_id)).fetchone()
+            holder = chat_sessions_db.other_session_of_native_id(w, adopted.native_id, session_id)
             if holder is not None:
                 raise _AdoptedMeanwhile(holder[0])
-            w.execute("UPDATE sessions SET native_id = ? WHERE id = ?", (adopted.native_id, session_id))
+            chat_sessions_db.set_native_id(w, session_id, adopted.native_id)
         claim(w, session_id)
         w.wake(session_id, wake)
     return await engine.create_session(result.spec, agent=agent, role=ROLE, preset=PRESET, requires=result.requires,

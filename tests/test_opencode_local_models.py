@@ -12,7 +12,7 @@ from services.cowork_agent.adapters.opencode import lifecycle, local_models, mod
 from services.cowork_agent.adapters.opencode.runtime import OpencodeRuntime, probe, runtime
 from services.cowork_agent.adapters.opencode.runtime.config import session_config
 from services.cowork_agent.storm.engine.catalog import Catalogs
-from services.cowork_agent.storm.engine.catalog_rows import http_models
+from tests.model_rows import http_models
 from tests.fakes import install, scenario
 from tests.fakes.agy import acp as base
 from tests.fakes.host import ScriptedHost
@@ -24,7 +24,7 @@ LOCAL = "xo-home/qwen"
 
 
 def api_models() -> list[dict]:
-    """/api/models as the route serves OpenCode's: the core row builder over its runtime."""
+    """OpenCode's models, one row each, read over its runtime."""
     return http_models("opencode", runtime(), Catalogs())
 
 

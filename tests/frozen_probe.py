@@ -62,7 +62,7 @@ def _own_folders(agent: str) -> Path:
     os.environ.update(HOME=str(mine / "home"), XO_PROJECTS_ROOT=str(mine / "projects"), QUIRQ_STATE_ROOT=str(state),
                       QUIRQ_RUNTIME_FILE=str(state / "settings" / "runtime.env"),
                       QUIRQ_SECRETS_FILE=str(state / "secrets" / "secrets.env"),
-                      USAGE_SYNC_STATE_FILE=str(state / "usage-sync.json"), SPACE_DIR=str(mine / "space"),
+                      USAGE_SYNC_STATE_FILE=str(state / "usage-sync.json"), XO_UI_DIR=str(mine / "space"),
                       COMPOSIO_STORE_DIR=str(state / "composio"))
     return mine
 
@@ -119,13 +119,15 @@ def _gets(client) -> dict[str, Any]:
              f"/api/messages/{XO_SESSION}", f"/api/messages/{NATIVE}", "/api/messages/no-such-session",
              "/api/remote-control/status"]
     from services.cowork_agent.adapters import usage_common
+    from services.cowork_agent.adapters.openclaw.usage import views
     from services.telemetry import query
 
     class Today(datetime):
         @classmethod
         def now(cls, tz=None):
             return USAGE_TODAY.astimezone(tz) if tz else USAGE_TODAY.astimezone().replace(tzinfo=None)
-    with mock.patch.object(usage_common, "datetime", Today), mock.patch.object(query, "datetime", Today):
+    with (mock.patch.object(usage_common, "datetime", Today), mock.patch.object(views, "datetime", Today),
+          mock.patch.object(query, "datetime", Today)):
         out = {path: _answer(client.get(path)) for path in paths}
     out["/health"]["body"]["timestamp"] = "<now>"
     for key in ("pid", "instance_id"):
@@ -234,7 +236,7 @@ def main() -> None:
         import server
         from fastapi.testclient import TestClient
 
-        client = TestClient(server.app)
+        client = TestClient(server.app, base_url="http://localhost:5002")
         routes = _routes(server.app)
         out = {"routes": routes,
                "gets": _gets(client),

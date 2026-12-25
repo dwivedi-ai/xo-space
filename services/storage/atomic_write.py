@@ -118,7 +118,7 @@ def append_jsonl(path: Path, lines: list[dict]) -> None:
     multiplexed ``workspace/timeline.py``.
 
     **This file has many writers**: the watcher tick, plus the request threads
-    behind ``todos_store``, ``workitems_store`` and ``workitem_claims``. The
+    behind ``todos_store`` and ``peers_store``. The
     count has only gone up; do not re-narrow this claim, widen the list.
     (Defect **O-D** was a docstring here that said "exactly one writer".)
 

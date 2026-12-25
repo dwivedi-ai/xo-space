@@ -1,6 +1,10 @@
 """What adding or changing an agent sends."""
 
-from pydantic import BaseModel, Field
+from __future__ import annotations
+
+from pydantic import BaseModel, Field, create_model
+
+from services.cowork_agent.adapters.loader import list_capability_providers, load_capability
 
 
 class CreateAgentBody(BaseModel):
@@ -16,15 +20,23 @@ class CreateAgentBody(BaseModel):
     backend: str | None = Field(None, max_length=80)
 
 
-class UpdateAgentBody(BaseModel):
-    """PATCH /api/agents/{id} — only fields present in the JSON body are applied."""
-
+class _CommonAgentFields(BaseModel):
     name: str | None = Field(None, max_length=200)
     description: str | None = Field(None, max_length=4000)
     workspace: str | None = Field(None, max_length=2048)
     model: str | None = Field(None, max_length=400)
-    identity_name: str | None = Field(None, max_length=200)
-    identity_emoji: str | None = Field(None, max_length=32)
-    # Hermes-only today: writes to ``<profile>/SOUL.md``. OpenClaw uses
-    # ``identity_*`` for the same role; claude_code doesn't take it.
-    system_prompt: str | None = Field(None, max_length=64_000)
+
+
+def _own_fields() -> dict:
+    """Each backend's own PATCH fields (``PatchFields`` in its ``agents`` module): name -> (type, field)."""
+    fields: dict = {}
+    for name in list_capability_providers("agents"):
+        own = getattr(load_capability("agents", agent=name), "PatchFields", None)
+        for field, info in (own.model_fields if own else {}).items():
+            fields[field] = (info.annotation, info)
+    return fields
+
+
+UpdateAgentBody = create_model(
+    "UpdateAgentBody", __base__=_CommonAgentFields, __module__=__name__,
+    __doc__="PATCH /api/agents/{id} — only fields present in the JSON body are applied.", **_own_fields())

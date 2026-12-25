@@ -39,10 +39,12 @@ from urllib.parse import urlparse
 import httpx
 import yaml
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from routers.cowork_agent.bff.read_host import require_key_host
+from routers.page_guard import refuse_pages
+from app.core.paths import agent_dir
 from services.cowork_agent.registry.agent_registry import get_agent
 from services.cowork_agent.adapters.hermes import gateway_pool
 from services.cowork_agent.helpers import _mask_sensitive
@@ -457,7 +459,7 @@ async def hermes_profile_config_set(profile: str, body: HermesConfigSetBody):
 # ── Raw secrets (.env) ───────────────────────────────────────────────────────
 
 
-@router.get("/api/agents/hermes/{profile}/secrets", dependencies=[Depends(require_key_host)])
+@router.get("/api/agents/hermes/{profile}/secrets", dependencies=[Depends(require_key_host), Depends(refuse_pages)])
 async def hermes_profile_secrets_get(profile: str, request: Request):
     """Return ``<profile>/.env`` as a list of entries. Values are NEVER
     masked here — the FE's secrets tab wants the raw values to let the
@@ -485,7 +487,7 @@ class HermesSecretsPutBody(BaseModel):
     entries: list[EnvEntry]
 
 
-@router.put("/api/agents/hermes/{profile}/secrets")
+@router.put("/api/agents/hermes/{profile}/secrets", dependencies=[Depends(refuse_pages)])
 async def hermes_profile_secrets_put(profile: str, body: HermesSecretsPutBody):
     """Replace the entire ``<profile>/.env`` with the provided entries.
     Existing comments/blank lines are NOT preserved — for surgical edits
@@ -1668,7 +1670,7 @@ async def add_hermes_channel(request: Request):
 # that ships in this repo. The script handles PID tracking, log rotation,
 # orphan cleanup, and the auto-restart loop.
 
-_HERMES_SH = Path(__file__).resolve().parents[4] / "config" / "agents" / "hermes" / "agent.sh"
+_HERMES_SH = agent_dir("hermes") / "agent.sh"
 _HERMES_GATEWAY_STATE_FILE = _HERMES.home_dir / "gateway_state.json"
 
 

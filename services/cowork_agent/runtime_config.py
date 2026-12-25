@@ -24,14 +24,16 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from app.core.paths import INSTALL_SCRIPT, REPO_ROOT
 from services.storage.paths import quirq_state_dir
 from services.storage.layout import secrets_dir, settings_dir
 from services.cowork_agent.project_layout import xo_projects_root
 from services.cowork_agent.registry import agent_env
 from services.cowork_agent.registry.agent_env import load_env_entries
 from services.cowork_agent.registry.agent_registry import (
-    all_agents, default_runtime, get_active_agent, preferred_runtime, runtimes,
+    all_agents, chosen, default_runtime, get_active_agent, preferred_runtime, runtimes,
 )
+from services import supervised
 from services.errors import ServiceError
 from services.runtime_lifecycle.registry import cli_installed
 
@@ -52,8 +54,6 @@ INSTALL_COMMAND = "curl -fsSL https://quirq.ai/install | sh"
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _SESSION_SCAN_CAP = 10_000
-_AGENT_HEALTH_TIMEOUT_SECONDS = 5.0
-REPO_ROOT = Path(__file__).resolve().parents[2]
 NATIVE_PID_FILE = Path("/tmp/xo-space.pid")  # cowork-api.sh's process manager
 
 
@@ -176,7 +176,7 @@ def _listen_port() -> int:
 
 def effective_settings() -> dict[str, Any]:
     return {
-        "agent_name": get_active_agent().name,
+        "agent_name": chosen(get_active_agent().name),
         "watcher_enabled": _as_bool(
             os.getenv("QUIRQ_WATCHER_ENABLED"),
             default=True,
@@ -205,12 +205,12 @@ def saved_settings() -> dict[str, Any] | None:
     if not values:
         return None
     saved_agent = values.get("AGENT_NAME")
-    if not saved_agent:
-        agent = get_active_agent().name
+    if saved_agent not in {m.name for m in all_agents()}:      # none saved, or an agent this version doesn't have
+        agent = chosen(get_active_agent().name)
     elif _is_exception(saved_agent) or preferred_runtime() is None:
         agent = saved_agent
     else:
-        agent = default_runtime()       # the Space setting outranks the saved seed
+        agent = chosen(default_runtime())       # the Space setting outranks the saved seed
     return {
         "agent_name": agent,
         "watcher_enabled": _as_bool(
@@ -339,9 +339,11 @@ async def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
     # choice: then the saved seed stays. Leaving the current runtime unchanged
     # records nothing, so the boot order keeps applying until someone chooses.
     took = (agent in {m.name for m in runtimes()} and not _is_exception(get_active_agent().name)
-            and not (agent == default_runtime() and preferred_runtime() is None)
+            and not (agent == chosen(default_runtime()) and preferred_runtime() is None)
             and await _set_space_default(agent))
     agent_line = _parse_env_file(runtime_config_file()).get("AGENT_NAME") if took else agent
+    if agent_line not in {m.name for m in all_agents()}:
+        agent_line = None
     interval = f"{clean['watcher_interval_seconds']:g}"
     text = (
         "# Managed by Quirq Runtime Setup. Non-secret settings only.\n"
@@ -486,9 +488,11 @@ def _root_apply_command() -> str:
     Falls back to the website one-liner if that script is not on disk, so a
     checkout without ``install.sh`` never shows a broken command.
     """
+    if supervised.on():
+        return "xo-space restart"
     if _as_bool(os.getenv("QUIRQ_MANAGED_CONTAINER"), default=False):
         return INSTALL_COMMAND
-    script = Path(__file__).resolve().parents[2] / "install.sh"
+    script = INSTALL_SCRIPT
     if not script.is_file():
         return INSTALL_COMMAND
     return f'cd "{script.parent}" && ./install.sh'
@@ -643,10 +647,7 @@ def runtime_sources() -> list[dict[str, Any]]:
 
 
 async def runtime_status() -> dict[str, Any]:
-    # Filesystem diagnostics stay off the event loop; only the applied,
-    # binary-less agent needs a live check. Inactive runtimes are not probed.
-    status = await asyncio.to_thread(_runtime_status)
-    return status
+    return await asyncio.to_thread(_runtime_status)     # filesystem diagnostics stay off the event loop
 
 
 def _runtime_status() -> dict[str, Any]:

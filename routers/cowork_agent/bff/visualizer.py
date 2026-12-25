@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import ValidationError
+from fastapi import APIRouter, HTTPException, Query
 
 logger = logging.getLogger(__name__)
 
 from app.schemas.projects.activity import (
     ActivityResponse,
-    AdoptIssueRequest,
-    AssignWorkitemRequest,
-    ClaimWorkitemRequest,
-    CreateWorkitemRequest,
-    DeleteWorkitemResponse,
+    CreateTodoRequest,
+    DeleteTodoResponse,
     GithubIssue,
     GithubIssueAssignee,
     GithubIssuesResponse,
@@ -28,7 +23,6 @@ from app.schemas.projects.activity import (
     OpenSession,
     Peer,
     PeersResponse,
-    ReleaseWorkitemClaimResponse,
     SessionCostSummary,
     SessionTodos,
     TimelineEvent,
@@ -36,13 +30,7 @@ from app.schemas.projects.activity import (
     Todo,
     TodosResponse,
     UpdatePeerRequest,
-    UpdateWorkitemRequest,
-    Workitem,
-    WorkitemAssignment,
-    WorkitemClaim,
-    WorkitemLinks,
-    WorkitemSource,
-    WorkitemsResponse,
+    UpdateTodoRequest,
 )
 from routers.cowork_agent.bff import _usage_views
 from routers.cowork_agent.bff._visualizer_presenter import (
@@ -50,18 +38,14 @@ from routers.cowork_agent.bff._visualizer_presenter import (
     check_dates as _check_dates,
     parse_types_param as _parse_types_param,
 )
-from services.cowork_agent import coder_identity, github_poller, scopes
-from services.cowork_agent.connectors import github as github_connector
-from services.cowork_agent.connectors.github import issue_actions as github_issue_actions
-from services.cowork_agent.connectors.github import issues as github_issues_client
-from services.cowork_agent.visualizer import workitem_projection as _projection
+from services.cowork_agent import github_poller, scopes
 from services.cowork_agent.visualizer.peers_store import VALID_ROLES as _PEER_ROLES
 from services.cowork_agent.visualizer.todo_status import VALID_TODO_STATUSES
 from services.cowork_agent.visualizer.workspace.sessionslist import usage_rows
-from services.cowork_agent.visualizer.workitems_store import (
-    VALID_STATE_REASONS as _WORKITEM_STATE_REASONS,
-    VALID_STATUSES as _WORKITEM_STATUSES,
-    is_adopted as _is_adopted,
+from services.cowork_agent.visualizer.workitem_projection import (
+    ISSUE_STATE_REASONS as _ISSUE_STATE_REASONS,
+    ISSUE_STATES as _ISSUE_STATES,
+    mirror_issues,
 )
 
 router = APIRouter()
@@ -186,25 +170,138 @@ def _make_todo_model(d: dict) -> Todo:
     )
 
 
-# ── /api/xo-projects/{id}/workitems — CRUD for any runtime ──────────────────
-# The project tier of workitems-plan §7.1, and deliberately the todos surface
-# again: same ``runtime`` vocabulary, same tombstone semantics, same ``{"code":
-# ..., "message": ...}`` 400 bodies, same optional ``?runtime=`` on DELETE.
+@router.post(
+    "/api/xo-projects/{project_id}/todos",
+    response_model=Todo,
+    status_code=201,
+)
+def project_todos_create(project_id: str, body: CreateTodoRequest) -> Todo:
+    """Create a new todo under the project (any runtime can call).
+
+    ``session_id`` defaults to the ``"_project"`` pseudo-session so
+    callers without a session concept don't have to invent one.
+    """
+    scope = _require_project(project_id)
+    try:
+        new = scope.create_todo(
+            runtime=body.runtime,
+            content=body.content,
+            description=body.description,
+            active_form=body.active_form,
+            session_id=body.session_id,
+            status=body.status,
+        )
+    except Exception as exc:
+        # Surface validation errors from todos_store as 400; the store
+        # raises TodosStoreError with .code set to a stable machine code.
+        code = getattr(exc, "code", None)
+        if code in {"invalid_runtime", "invalid_session_id", "invalid_value", "invalid_status"}:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": code, "message": str(exc)},
+            ) from exc
+        raise _todo_write_error(exc) from exc
+    return _make_todo_model(new)
 
 
-#: Store codes that mean *the caller asked for something invalid*.
-_WORKITEM_CALLER_ERRORS: frozenset[str] = frozenset({
-    "invalid_runtime",
-    "invalid_assignee",
-    "invalid_todo_id",
-    "invalid_session_id",
-    "invalid_node_id",
-    "invalid_value",
-    "invalid_status",
-    "invalid_state_reason",
-    "invalid_source",
-    "github_authoritative",
-})
+@router.get(
+    "/api/xo-projects/{project_id}/todos/{todo_id}",
+    response_model=Todo,
+)
+def project_todos_get(project_id: str, todo_id: str) -> Todo:
+    """Fetch one todo by id."""
+    scope = _require_project(project_id)
+    found = scope.get_todo(todo_id)
+    if found is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "todo_not_found", "message": "Todo not found."},
+        )
+    _, todo = found
+    return _make_todo_model(todo)
+
+
+@router.patch(
+    "/api/xo-projects/{project_id}/todos/{todo_id}",
+    response_model=Todo,
+)
+def project_todos_update(
+    project_id: str, todo_id: str, body: UpdateTodoRequest,
+) -> Todo:
+    """Update fields on an existing todo. Most common: status transition
+    ``pending`` → ``in_progress`` → ``completed``.
+    """
+    scope = _require_project(project_id)
+    try:
+        updated = scope.update_todo(
+            todo_id,
+            status=body.status,
+            content=body.content,
+            description=body.description,
+            active_form=body.active_form,
+        )
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        if code == "todo_not_found":
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "todo_not_found", "message": "Todo not found."},
+            ) from exc
+        if code in {"invalid_status", "invalid_value"}:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": code, "message": str(exc)},
+            ) from exc
+        raise _todo_write_error(exc) from exc
+    return _make_todo_model(updated)
+
+
+@router.delete(
+    "/api/xo-projects/{project_id}/todos/{todo_id}",
+    response_model=DeleteTodoResponse,
+)
+def project_todos_delete(
+    project_id: str,
+    todo_id: str,
+    runtime: Optional[str] = Query(
+        default=None,
+        description=(
+            "Calling runtime, recorded as the tombstone's `deleted_by`. "
+            "Optional; the todo is tombstoned either way. Same charset as "
+            "the required `runtime` on create."
+        ),
+    ),
+) -> DeleteTodoResponse:
+    """
+    Soft delete — the record is tombstoned (``deleted_at`` set), never removed,
+    so it cannot come back and the history stays readable.
+    """
+    scope = _require_project(project_id)
+    try:
+        deleted = scope.delete_todo(todo_id, deleted_by=runtime)
+    except Exception as exc:
+        # An invalid ``runtime`` is a caller error, not a write failure.
+        if getattr(exc, "code", None) == "invalid_runtime":
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "invalid_runtime", "message": str(exc)},
+            ) from exc
+        raise _todo_write_error(exc) from exc
+    return DeleteTodoResponse(project_id=project_id, todo_id=todo_id, deleted=deleted)
+
+
+def _todo_write_error(exc: Exception) -> HTTPException:
+    """A refused ``todos.json`` (unparseable, e.g. merge conflict markers, or
+    a newer schema) is a 409 with the shared document message; anything else
+    stays the 500 it always was."""
+    return _store_error(
+        exc,
+        failure="todos.json write failed.",
+        document="todos.json",
+        not_found=("todo_not_found", "Todo not found."),
+        caller_errors=frozenset(),
+    )
+
 
 #: Store codes that mean *the document on disk cannot be acted on*, with the
 #: message served in their place. Shared by every authored document.
@@ -263,361 +360,26 @@ def _store_error(
     )
 
 
-def _workitem_error(
-    exc: Exception, *, failure: str, document: str = "workitems.json",
-) -> HTTPException:
-    """Map a ``WorkitemsStoreError`` onto its HTTP answer."""
-    return _store_error(
-        exc,
-        failure=failure,
-        document=document,
-        not_found=("workitem_not_found", "Workitem not found."),
-        caller_errors=_WORKITEM_CALLER_ERRORS,
-    )
-
-
-def _coerce_workitem_choice(
-    raw: object, *, allowed: frozenset[str], fallback: Optional[str],
-    field: str, workitem_id: str,
+def _issue_choice(
+    row: dict, field: str, allowed: frozenset[str],
 ) -> Optional[str]:
-    """Map an on-disk enum value onto the declared vocabulary."""
-    if raw is None:
-        return None
-    value = str(raw)
-    if value in allowed:
-        return value
+    """A mirror row's enum value, or ``None`` when this Space doesn't know it.
+
+    ``None``, not ``open``: inventing a state for a row we cannot read would
+    be a claim about the issue."""
+    raw = row.get(field)
+    if raw is None or str(raw) in allowed:
+        return raw if raw is None else str(raw)
     logger.warning(
-        "workitem %s carries %s %r, which is not in the declared vocabulary "
-        "%s; rendering it as %r. Repair the record or delete it.",
-        workitem_id or "<no id>", field, value, sorted(allowed), fallback,
+        "mirror row %s carries %s %r, which is not one of %s; serving none.",
+        row.get("node_id") or "<no id>", field, raw, sorted(allowed),
     )
-    return fallback
+    return None
 
 
-def _make_workitem_source(d: dict, *, workitem_id: str) -> WorkitemSource:
-    """Shape ``source`` for the wire."""
-    if not _is_adopted(d):
-        return WorkitemSource(kind="local")
-    ref = (d.get("source") or {}).get("github")
-    if isinstance(ref, dict):
-        try:
-            return WorkitemSource(kind="github", github=ref)
-        except ValidationError:
-            pass
-    logger.warning(
-        "workitem %s is adopted but its source.github reference is not "
-        "usable; serving the adoption without it.", workitem_id or "<no id>",
-    )
-    return WorkitemSource(kind="github")
-
-
-def _require_workitem(
-    scope: scopes.VisualizerScope, workitem_id: str, *, include_deleted: bool = False,
-) -> dict:
-    """The stored record, or the 404/4xx the store's failure deserves."""
-    try:
-        found = scope.get_workitem(workitem_id, include_deleted=include_deleted)
-    except Exception as exc:
-        raise _workitem_error(
-            exc, failure="workitems.json is not readable.",
-        ) from exc
-    if found is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"code": "workitem_not_found", "message": "Workitem not found."},
-        )
-    return found
-
-
-def _in_progress_ids(scope: scopes.VisualizerScope) -> frozenset[str]:
-    """The derived set of workitems an agent is working right now (§5.4)."""
-    return scope.in_progress_workitem_ids()
-
-
-def _mirror_issues(scope: scopes.VisualizerScope) -> dict[str, dict]:
-    """The GitHub mirror's issue rows for this project, keyed by node id."""
-    try:
-        return _projection.mirror_issues(scope.read_github_mirror())
-    except Exception:  # pragma: no cover - defensive; the read must be total
-        logger.warning(
-            "could not read the GitHub mirror for project %s; adopted "
-            "workitems will render stale", scope.project_id, exc_info=True,
-        )
-        return {}
-
-
-def _make_workitem_model(d: dict, *, in_progress: bool = False) -> Workitem:
-    """Build the wire model from a stored record, tolerating a bad row."""
-    workitem_id = str(d.get("id", ""))
-    raw_assignees = d.get("assignees")
-    raw_github_assignees = d.get("github_assignees")
-    raw_labels = d.get("labels")
-    raw_links = d.get("links")
-    raw_links = raw_links if isinstance(raw_links, dict) else {}
-    source = _make_workitem_source(d, workitem_id=workitem_id)
-    assignee = d.get("assignee")
-    assignee = assignee if isinstance(assignee, str) and assignee else None
-    return Workitem(
-        id=workitem_id,
-        title=str(d.get("title", "")),
-        body=d.get("body"),
-        labels=[str(x) for x in raw_labels] if isinstance(raw_labels, list) else [],
-        status=_coerce_workitem_choice(
-            d.get("status"), allowed=_WORKITEM_STATUSES,
-            # The least-committal *open* value: the row stays visible and
-            # actionable rather than reading as work someone finished.
-            fallback="open", field="status", workitem_id=workitem_id,
-        ),
-        state_reason=_coerce_workitem_choice(
-            d.get("state_reason"), allowed=_WORKITEM_STATE_REASONS,
-            fallback=None, field="state_reason", workitem_id=workitem_id,
-        ),
-        source=source,
-        origin="github" if source.kind == "github" else "space",
-        assignee=assignee,
-        assigned=assignee is not None,
-        assignees=(
-            [str(x) for x in raw_assignees if isinstance(x, str)]
-            if isinstance(raw_assignees, list) else []
-        ),
-        github_assignees=(
-            [str(x) for x in raw_github_assignees if isinstance(x, str)]
-            if isinstance(raw_github_assignees, list) else []
-        ),
-        stale=bool(d.get("stale")),
-        in_progress=in_progress,
-        links=WorkitemLinks(
-            todo_ids=[str(x) for x in raw_links.get("todo_ids") or []],
-            session_ids=[str(x) for x in raw_links.get("session_ids") or []],
-        ),
-        created_at=d.get("created_at"),
-        updated_at=d.get("updated_at"),
-        created_by=d.get("created_by"),
-        deleted_at=d.get("deleted_at"),
-        deleted_by=d.get("deleted_by"),
-    )
-
-
-@router.get(
-    "/api/xo-projects/{project_id}/workitems",
-    response_model=WorkitemsResponse,
-)
-def project_workitems_list(
-    project_id: str,
-    status: Optional[str] = Query(
-        default=None, description="Filter to `open` or `closed`."
-    ),
-    assignee: Optional[str] = Query(
-        default=None, description="Filter to one assignee."
-    ),
-    kind: Optional[str] = Query(
-        default=None, description="Filter to `local` or `github` (adopted) items."
-    ),
-    include_deleted: bool = Query(
-        False, description="Include soft-deleted workitems (tombstones)."
-    ),
-) -> WorkitemsResponse:
-    """Every workitem in the project, oldest first."""
-    scope = _require_project(project_id)
-    try:
-        rows = scope.list_workitems(
-            status=status,
-            kind=kind,
-            assignee=assignee,
-            include_deleted=include_deleted,
-        )
-    except Exception as exc:
-        raise _workitem_error(
-            exc, failure="workitems.json is not readable.",
-        ) from exc
-    live = _in_progress_ids(scope)
-    issues = _mirror_issues(scope)
-    return WorkitemsResponse(
-        project_id=project_id,
-        workitems=[
-            _make_workitem_model(
-                _projection.project_workitem(row, issues=issues),
-                in_progress=row.get("id") in live,
-            )
-            for row in rows
-        ],
-    )
-
-
-@router.post(
-    "/api/xo-projects/{project_id}/workitems",
-    response_model=Workitem,
-    status_code=201,
-)
-def project_workitems_create(
-    project_id: str, body: CreateWorkitemRequest,
-) -> Workitem:
-    """Create a workitem under the project (any runtime can call)."""
-    scope = _require_project(project_id)
-    try:
-        new = scope.create_workitem(
-            runtime=body.runtime,
-            title=body.title,
-            body=body.body,
-            labels=body.labels,
-            status=body.status,
-            state_reason=body.state_reason,
-            assignee=body.assignee,
-            todo_ids=body.todo_ids,
-            session_ids=body.session_ids,
-        )
-    except Exception as exc:
-        raise _workitem_error(
-            exc, failure="workitems.json write failed.",
-        ) from exc
-    # Projected even though a created item is always local and the mirror can
-    # therefore say nothing about it: the projection is what fills
-    # ``assignees``/``github_assignees`` beside the stored ``assignee``, and a
-    # create that answered in a different shape from the following GET would be
-    # a second wire contract for one record.
-    return _make_workitem_model(_projection.project_workitem(new))
-
-
-@router.get(
-    "/api/xo-projects/{project_id}/workitems/{workitem_id}",
-    response_model=Workitem,
-)
-def project_workitems_get(project_id: str, workitem_id: str) -> Workitem:
-    """Fetch one workitem by id."""
-    scope = _require_project(project_id)
-    found = _require_workitem(scope, workitem_id)
-    return _make_workitem_model(
-        _projection.project_workitem(found, issues=_mirror_issues(scope)),
-        in_progress=workitem_id in _in_progress_ids(scope),
-    )
-
-
-@router.patch(
-    "/api/xo-projects/{project_id}/workitems/{workitem_id}",
-    response_model=Workitem,
-)
-def project_workitems_update(
-    project_id: str, workitem_id: str, body: UpdateWorkitemRequest,
-) -> Workitem:
-    """Update fields on an existing workitem."""
-    scope = _require_project(project_id)
-    try:
-        updated = scope.update_workitem(workitem_id, **body.store_kwargs())
-    except Exception as exc:
-        raise _workitem_error(
-            exc, failure="workitems.json write failed.",
-        ) from exc
-    projected = _projection.project_workitem(updated, issues=_mirror_issues(scope))
-    if updated.get("status") == "closed":
-        scope.release_workitem_quiet(workitem_id)
-        return _make_workitem_model(projected, in_progress=False)
-    return _make_workitem_model(
-        projected, in_progress=workitem_id in _in_progress_ids(scope),
-    )
-
-
-@router.delete(
-    "/api/xo-projects/{project_id}/workitems/{workitem_id}",
-    response_model=DeleteWorkitemResponse,
-)
-def project_workitems_delete(
-    project_id: str,
-    workitem_id: str,
-    runtime: Optional[str] = Query(
-        default=None,
-        description=(
-            "Calling runtime, recorded as the tombstone's `deleted_by`. "
-            "Optional; the workitem is tombstoned either way. Same charset "
-            "as the required `runtime` on create."
-        ),
-    ),
-) -> DeleteWorkitemResponse:
-    """
-    Soft delete — the record is tombstoned (``deleted_at`` set), never removed,
-    so it cannot come back and the history stays readable.
-    """
-    scope = _require_project(project_id)
-    try:
-        deleted = scope.delete_workitem(workitem_id, deleted_by=runtime)
-    except Exception as exc:
-        # An invalid ``runtime`` is a caller error, not a write failure: the
-        # request never reached disk, and reporting "write failed" would send
-        # the caller looking in the wrong place.
-        raise _workitem_error(
-            exc, failure="workitems.json write failed.",
-        ) from exc
-    if deleted:
-        # Same implicit release as closing (§5.4): a tombstoned workitem is not
-        # work in progress.
-        scope.release_workitem_quiet(workitem_id)
-    return DeleteWorkitemResponse(
-        project_id=project_id, workitem_id=workitem_id, deleted=deleted,
-    )
-
-
-# ── /api/xo-projects/{id}/workitems/{id}/claim — derived in_progress ────────
-# §5.4, task W7b.
-
-
-@router.post(
-    "/api/xo-projects/{project_id}/workitems/{workitem_id}/claim",
-    response_model=WorkitemClaim,
-)
-def project_workitems_claim(
-    project_id: str, workitem_id: str, body: ClaimWorkitemRequest,
-) -> WorkitemClaim:
-    """Record that a session is working this workitem."""
-    scope = _require_project(project_id)
-    _require_workitem(scope, workitem_id)
-    try:
-        claim = scope.claim_workitem(
-            workitem_id, session_id=body.session_id, runtime=body.runtime,
-        )
-    except Exception as exc:
-        raise _workitem_error(
-            exc,
-            failure="the workitem claim could not be recorded.",
-            document="claims.json",
-        ) from exc
-    return WorkitemClaim(
-        project_id=project_id,
-        workitem_id=workitem_id,
-        session_id=claim["session_id"],
-        runtime=claim["runtime"],
-        started_at=claim["started_at"],
-        in_progress=workitem_id in _in_progress_ids(scope),
-    )
-
-
-@router.delete(
-    "/api/xo-projects/{project_id}/workitems/{workitem_id}/claim",
-    response_model=ReleaseWorkitemClaimResponse,
-)
-def project_workitems_release(
-    project_id: str, workitem_id: str,
-) -> ReleaseWorkitemClaimResponse:
-    """Drop the claim — the explicit half of "stopped working on this"."""
-    scope = _require_project(project_id)
-    _require_workitem(scope, workitem_id, include_deleted=True)
-    try:
-        released = scope.release_workitem(workitem_id)
-    except Exception as exc:
-        raise _workitem_error(
-            exc,
-            failure="the workitem claim could not be released.",
-            document="claims.json",
-        ) from exc
-    return ReleaseWorkitemClaimResponse(
-        project_id=project_id, workitem_id=workitem_id, released=released,
-    )
-
-
-# ── /api/xo-projects/{id}/github/* — the mirror, and adoption ───────────────
-# §7.2, tasks W7 and W8. Three facts shape everything below. (1) GitHub is
-# read-only to this system: assignment writes a local annotation into
-# ``.xo/workitems.json``, never an issue. (2) Adoption is explicit — the mirror
-# holds every issue in the repo, ``.xo/workitems.json`` only what someone chose
-# to track. (3) The poller is the mirror's only writer; these routes read it.
+# ── /api/xo-projects/{id}/github/issues — the mirror ────────────────────────
+# GitHub is read-only to this system, and the poller is the mirror's only
+# writer; this route reads it.
 
 
 #: The cold-mirror fetch's bounds (issuesplan I1/Phase 2).
@@ -628,68 +390,6 @@ _COLD_FETCH_PAGES = 1
 #: tick for the same data to arrive anyway; and the ``gh`` client carries its
 #: own timeout, so this is the ceiling on the *request*, not on the subprocess.
 _COLD_FETCH_TIMEOUT_S = 8.0
-
-
-#: Every kind in ``connectors/github/issues.ERROR_ANSWERS``, mapped onto the
-#: answer it deserves (shared with the coworker's issue and pull request pages).
-_GITHUB_FAILURES: dict[str, tuple[int, str]] = github_issues_client.ERROR_ANSWERS
-
-
-def _github_error(kind: Optional[str], message: Optional[str]) -> HTTPException:
-    """One ``gh`` failure, as an HTTP answer."""
-    status, code = _GITHUB_FAILURES.get(kind or "", (502, "github_unavailable"))
-    return HTTPException(
-        status_code=status,
-        detail={"code": code, "message": message or f"GitHub call failed ({kind})."},
-    )
-
-
-def _require_github_repo(scope: scopes.VisualizerScope) -> str:
-    """The project's ``owner/name``, or a 400 that says why there is none."""
-    repo = scope.github_repo()
-    if not repo:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "not_a_github_project",
-                "message": (
-                    "This project has no github.com remote in project.json, "
-                    "so there are no issues to adopt. Set a GitHub origin, or "
-                    "keep the work as local workitems."
-                ),
-            },
-        )
-    return repo
-
-
-def _github_budget_gate() -> None:
-    """Refuse an interactive GitHub call the poller has already stood down for."""
-    snapshot = github_poller.budget_snapshot()
-    if snapshot.get("paused"):
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "github_rate_limited",
-                "message": (
-                    "GitHub calls are paused: "
-                    f"{snapshot.get('pause_reason') or 'the poller backed off'}. "
-                    "This affects the whole machine, not this project, and it "
-                    "clears on its own."
-                ),
-            },
-        )
-    remaining = snapshot.get("remaining")
-    if isinstance(remaining, int) and remaining <= 0:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "github_rate_limited",
-                "message": (
-                    "The GraphQL budget is spent; it refills at "
-                    f"{snapshot.get('reset_at') or 'the next reset'}."
-                ),
-            },
-        )
 
 
 def _issues_state(
@@ -722,9 +422,7 @@ def _issue_number(row: dict) -> int:
     return 0
 
 
-def _issue_model(
-    row: dict, tracked: dict[str, str], live: frozenset[str] = frozenset()
-) -> GithubIssue:
+def _issue_model(row: dict) -> GithubIssue:
     """One mirror row on the wire, tolerating a row that is not quite right."""
     node_id = str(row.get("node_id") or "")
     assignees = []
@@ -744,18 +442,8 @@ def _issue_model(
         node_id=node_id,
         number=_issue_number(row),
         title=str(row.get("title") or ""),
-        state=_coerce_workitem_choice(
-            row.get("state"), allowed=_WORKITEM_STATUSES,
-            # ``None``, not ``open``: this is the mirror's own claim about an
-            # issue, and inventing "open" for a row we cannot read would be a
-            # statement about who owes what.
-            fallback=None, field="state", workitem_id=f"{node_id} (mirror row)",
-        ),
-        state_reason=_coerce_workitem_choice(
-            row.get("state_reason"), allowed=_WORKITEM_STATE_REASONS,
-            fallback=None, field="state_reason",
-            workitem_id=f"{node_id} (mirror row)",
-        ),
+        state=_issue_choice(row, "state", _ISSUE_STATES),
+        state_reason=_issue_choice(row, "state_reason", _ISSUE_STATE_REASONS),
         assignees=assignees,
         # ``None`` on a row written before the poll fetched labels: an empty
         # list would be the claim that the issue has none.
@@ -764,11 +452,6 @@ def _issue_model(
         ),
         url=str(row.get("url") or ""),
         updated_at=row.get("updated_at") if isinstance(row.get("updated_at"), str) else None,
-        adopted=node_id in tracked,
-        workitem_id=tracked.get(node_id),
-        # Same derivation the workitem listing uses, resolved once per request
-        # by the caller.
-        in_progress=tracked.get(node_id) in live,
         author=_issue_author(row.get("author")),
         comment_count=(
             row["comment_count"]
@@ -800,7 +483,7 @@ async def project_github_issues(
         ),
     ),
 ) -> GithubIssuesResponse:
-    """The GitHub issue mirror for this project, and what is untracked."""
+    """The GitHub issue mirror for this project."""
     scope = _require_project(project_id)
     mirror = scope.read_github_mirror()
 
@@ -816,32 +499,12 @@ async def project_github_issues(
         )
         if outcome.polled:
             mirror = scope.read_github_mirror()
-    issues = _projection.mirror_issues(mirror)
-    try:
-        records = scope.list_workitems()
-    except Exception:
-        # The workitems document being unreadable is a real 409 on the
-        # workitems surface, and it is answered there.
-        logger.warning(
-            "project %s: workitems.json is unreadable; serving the issue "
-            "mirror with nothing marked as tracked", project_id, exc_info=True,
-        )
-        records = []
-    tracked = _projection.tracked_node_ids(records)
-
     rows = sorted(
-        issues.values(),
+        mirror_issues(mirror).values(),
         key=lambda row: (str(row.get("updated_at") or ""), _issue_number(row)),
         reverse=True,
     )
-    # Resolved once for the whole page, not per row: it reads the claims file
-    # and the presence snapshot, and doing that eighty-five times would turn a
-    # browse into a storm.
-    live = _in_progress_ids(scope) if tracked else frozenset()
-    models = [_issue_model(row, tracked, live) for row in rows]
-    untracked = sum(
-        1 for row in models if row.state == "open" and not row.adopted
-    )
+    models = [_issue_model(row) for row in rows]
 
     error = None
     raw_error = (mirror or {}).get("error")
@@ -864,198 +527,10 @@ async def project_github_issues(
         fetched_at=fetched_at if isinstance(fetched_at, str) else None,
         error=error,
         issues=models,
-        untracked=untracked,
-        tracked=sum(1 for row in models if row.adopted),
+        untracked=sum(1 for row in models if row.state == "open"),
         state=_issues_state(
             repo=repo, mirror=mirror, error=error, rows=len(models),
         ),
-    )
-
-
-def _mirror_row_for_number(
-    scope: scopes.VisualizerScope, number: int
-) -> Optional[dict]:
-    """The mirror's row for issue ``number``, or ``None``."""
-    for row in _mirror_issues(scope).values():
-        if row.get("number") == number:
-            return dict(row)
-    return None
-
-
-@router.post(
-    "/api/xo-projects/{project_id}/github/issues/{issue_number}/adopt",
-    response_model=Workitem,
-    status_code=201,
-)
-async def project_github_issue_adopt(
-    project_id: str,
-    issue_number: int,
-    body: AdoptIssueRequest,
-    response: Response,
-) -> Workitem:
-    """Track a GitHub issue as a workitem (§7.2, D2)."""
-    scope = _require_project(project_id)
-    repo = _require_github_repo(scope)
-
-    _github_budget_gate()
-    fetched = await github_issue_actions.fetch_issue(repo, issue_number)
-    issue = fetched.issue
-    if issue is None:
-        # The mirror is the fallback, and it is a good one: it is the same
-        # reference, written by the same client, minus the labels this call
-        # exists to add.
-        issue = _mirror_row_for_number(scope, issue_number)
-        if issue is None:
-            raise _github_error(fetched.error_kind, fetched.error)
-        logger.warning(
-            "project %s: adopting %s#%s from the mirror (%s: %s); the label "
-            "snapshot will be empty",
-            project_id, repo, issue_number, fetched.error_kind, fetched.error,
-        )
-
-    try:
-        record, created = await asyncio.to_thread(
-            scope.adopt_workitem,
-            runtime=body.runtime,
-            github={
-                "repo": issue.get("repo") or repo,
-                "number": issue.get("number") or issue_number,
-                "node_id": issue.get("node_id"),
-                "url": issue.get("url"),
-            },
-            title=issue.get("title") or f"{repo}#{issue_number}",
-            labels=[str(x) for x in issue.get("labels") or []],
-            workitem_id=body.workitem_id,
-        )
-    except Exception as exc:
-        raise _workitem_error(
-            exc, failure="workitems.json write failed.",
-        ) from exc
-
-    if not created:
-        # Already tracked, or an existing workitem now mirrors the issue.
-        # Nothing was minted, so 201 would be a lie a client may act on.
-        response.status_code = 200
-    return _make_workitem_model(
-        _projection.project_workitem(record, issues=_mirror_issues(scope)),
-        in_progress=record.get("id") in _in_progress_ids(scope),
-    )
-
-
-@router.delete(
-    "/api/xo-projects/{project_id}/workitems/{workitem_id}/adoption",
-    response_model=Workitem,
-)
-def project_workitem_unadopt(project_id: str, workitem_id: str) -> Workitem:
-    """Stop mirroring the issue. **Keep the workitem** (§7.2)."""
-    scope = _require_project(project_id)
-    found = _require_workitem(scope, workitem_id)
-
-    projected = _projection.project_workitem(found, issues=_mirror_issues(scope))
-    try:
-        record = scope.unadopt_workitem(
-            workitem_id,
-            status=projected.get("status"),
-            state_reason=projected.get("state_reason"),
-        )
-    except Exception as exc:
-        raise _workitem_error(
-            exc, failure="workitems.json write failed.",
-        ) from exc
-    return _make_workitem_model(
-        _projection.project_workitem(record),
-        in_progress=workitem_id in _in_progress_ids(scope),
-    )
-
-
-# ── /api/xo-projects/{id}/workitems/{id}/assignee — W8, amended ─────────────
-# **This endpoint used to write to GitHub. It does not any more.**
-# GitHub is read-only to this system (workitems-plan §13, amendment 33):
-# assignment is a local annotation in ``.xo/workitems.json``, for adopted
-# and local items alike.
-
-
-#: The spellings of "me", resolved to this Space's own identity. §4 is why no
-#: mapping table is needed: each Space only has to recognise itself.
-_SELF_ALIASES: frozenset[str] = frozenset({"me", "@me", "self"})
-
-
-def _self_identities() -> list[str]:
-    """The names this Space answers to."""
-    out: list[str] = []
-    for value in (
-        coder_identity.resolve_user_id(),
-        coder_identity.space_id(),
-        coder_identity.owner_name(),
-    ):
-        if isinstance(value, str) and value and value not in out:
-            out.append(value)
-    return out
-
-
-async def _self_github_login() -> Optional[str]:
-    """This Space's own GitHub login, or ``None``."""
-    try:
-        token = github_connector.get_github_token()
-    except Exception:  # pragma: no cover - the token store is best-effort here
-        token = None
-    if token:
-        try:
-            result = await github_connector.validate_token(token)
-        except Exception:  # pragma: no cover - validate_token catches its own
-            result = {}
-        login = result.get("username") if isinstance(result, dict) else None
-        if result.get("valid") and isinstance(login, str) and login:
-            return login
-    found = await github_issue_actions.authenticated_login()
-    return found.login if found.ok else None
-
-
-@router.put(
-    "/api/xo-projects/{project_id}/workitems/{workitem_id}/assignee",
-    response_model=WorkitemAssignment,
-)
-async def project_workitem_assign(
-    project_id: str, workitem_id: str, body: AssignWorkitemRequest,
-) -> WorkitemAssignment:
-    """Set (or clear) who owes this workitem. **Always a local write.**"""
-    scope = _require_project(project_id)
-    _require_workitem(scope, workitem_id)
-
-    wanted = (body.assignee or "").strip() or None
-    if wanted is None:
-        resolved: Optional[str] = None
-    elif wanted.lower() in _SELF_ALIASES:
-        # ``resolve_user_id`` is total — the authenticated user, the Coder
-        # owner, or the literal ``"local"`` — so this list is never empty and
-        # there is no "me is nobody" case to answer.
-        resolved = _self_identities()[0]
-    else:
-        # A leading ``@`` is how people write a login and is not part of it.
-        resolved = wanted.lstrip("@").strip() or None
-
-    try:
-        # Off the event loop: it is a locked read-modify-write of a file.
-        updated = await asyncio.to_thread(
-            scope.update_workitem, workitem_id, assignee=resolved,
-        )
-    except Exception as exc:
-        raise _workitem_error(
-            exc, failure="workitems.json write failed.",
-        ) from exc
-
-    stored = updated.get("assignee")
-    stored = stored if isinstance(stored, str) and stored else None
-    return WorkitemAssignment(
-        project_id=project_id,
-        workitem_id=workitem_id,
-        # The workitem's own kind, as stored — not "where the write went",
-        # which is now always the same place.
-        kind="github" if _is_adopted(updated) else "local",
-        assignee=stored,
-        assignees=[stored] if stored else [],
-        # Nothing is outstanding: the file is the record and it is written.
-        pending=False,
     )
 
 

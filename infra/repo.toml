@@ -17,7 +17,7 @@ platforms."linux-x86_64" = { source = "oci://ghcr.io/quirq-ai/toolchains/python@
 [[targets]]
 name = "server"
 kind = "python-service"
-srcs = ["server.py", "requirements.txt", "config/**", "routers/**", "services/**", "utils/**", "space_ui/**"]
+srcs = ["server.py", "requirements.txt", "app/**", "config/**", "routers/**", "services/**", "utils/**", "space_ui/**"]
 params = { entry = "server.py", port_env = "PORT", ready_path = "/health" }
 
 # The full pytest suite. It reads scripts, docs and plugin bundles across the repo, so it is never

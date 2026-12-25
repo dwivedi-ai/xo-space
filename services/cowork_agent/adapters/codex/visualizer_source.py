@@ -6,8 +6,8 @@ The watcher discovers this Source through the visualizer_source capability.
 
 Unlike claude_code (one Anthropic jsonl shape) codex stores every line as
 ``{"timestamp": ISO8601, "type": <TOP>, "payload": {...}}``; this module carries
-its OWN in-class normaliser (mirror of openclaw's) rather than reusing the
-Claude-shaped ``pii_filter``. Mapping (PII boundary enforced — names/paths/counts
+its OWN in-class normaliser (mirror of openclaw's) rather than reusing
+claude_code's ``pii_filter``. Mapping (PII boundary enforced — names/paths/counts
 only, never prompts / message text / reasoning / tool inputs):
 
     session_meta (first sight)              → SessionFirstSeen(cwd=session_meta.cwd)

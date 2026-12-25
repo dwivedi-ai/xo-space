@@ -11,8 +11,9 @@ Dispatch (no backend is named here — everything resolves through
   installed adapter's ``agents`` capability in registry order; the first whose
   hook returns non-None handles the request.
 
-The per-backend logic (openclaw.json mutation, hermes profile CLI, claude_code
-project records) lives in ``adapters/<name>/agents.py``.
+The per-backend logic (changing a config file, calling a CLI, keeping a project
+record) lives in ``adapters/<name>/agents.py``. So do the fields of a PATCH
+that only one backend takes: its ``PatchFields``.
 """
 
 from fastapi import APIRouter
@@ -24,8 +25,6 @@ from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.helpers import normalize_agent_id
 
 router = APIRouter()
-
-
 
 
 # ── Ownership resolution ──────────────────────────────────────────────────────
@@ -89,7 +88,7 @@ def get_agent(agent_id: str):
 @router.delete("/api/agents/{agent_id}")
 def delete_agent(agent_id: str):
     """Delete an agent, resolved to whichever backend owns the id. Backends
-    without a delete contract (openclaw / claude_code today) return None, so an
+    without a delete contract return None, so an
     unknown id falls through to a generic 404."""
     for name in sorted(a.name for a in all_agents()):
         mod = try_load_capability("agents", agent=name)

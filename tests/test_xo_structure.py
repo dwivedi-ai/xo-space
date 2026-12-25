@@ -32,7 +32,7 @@ from unittest.mock import AsyncMock, patch
 
 from services import xo_structure
 from services.cowork_agent import coder_identity, project_layout
-from services.cowork_agent.visualizer import peers_store, todos_store, workitems_store
+from services.cowork_agent.visualizer import peers_store, todos_store
 from services.cowork_agent.visualizer import watcher as watcher_mod
 from services.storage import atomic_write
 from services.git_clone import GitCloneResult
@@ -82,7 +82,7 @@ class CanonicalSampleTests(unittest.TestCase):
     def test_the_sample_documents_satisfy_their_schemas(self) -> None:
         import jsonschema
 
-        for name in ("project.json", "todos.json", "workitems.json", "peers.json"):
+        for name in ("project.json", "todos.json", "peers.json"):
             schema = json.loads(
                 (SCHEMAS / name.replace(".json", ".schema.json")).read_text(encoding="utf-8")
             )
@@ -242,7 +242,16 @@ class SafetyTests(_Sandbox):
         report = xo_structure.ensure_xo_structure(PROJECT)
         for name, body in existing.items():
             self.assertEqual((xo / name).read_bytes(), body, name)
-        self.assertEqual(report.created, ("project.json", "workitems.json"))
+        self.assertEqual(report.created, ("project.json",))
+
+    def test_a_work_item_file_from_an_older_version_is_left_alone(self) -> None:
+        xo = self.folder() / ".xo"
+        xo.mkdir()
+        (xo / "workitems.json").write_bytes(b'{"schema": 1, "items": {}}')
+        report = xo_structure.ensure_xo_structure(PROJECT)
+        self.assertTrue(report.ok, report)
+        self.assertNotIn("workitems.json", report.created)
+        self.assertEqual((xo / "workitems.json").read_bytes(), b'{"schema": 1, "items": {}}')
 
     def test_an_unreadable_project_json_is_reported_not_repaired(self) -> None:
         project = self.folder()
@@ -252,7 +261,7 @@ class SafetyTests(_Sandbox):
         report = xo_structure.ensure_xo_structure(PROJECT)
         self.assertEqual((xo / "project.json").read_bytes(), b"{broken")
         self.assertTrue(any("project.json" in problem for problem in report.problems), report)
-        self.assertEqual(report.created, ("todos.json", "workitems.json", "peers.json"))
+        self.assertEqual(report.created, ("todos.json", "peers.json"))
 
     def test_an_existing_identity_is_kept_and_only_missing_fields_are_added(self) -> None:
         project = self.folder()
@@ -328,16 +337,14 @@ class StoreCompatibilityTests(_Sandbox):
         xo = self.folder() / ".xo"
         xo_structure.ensure_xo_structure(PROJECT)
         self.assertEqual(peers_store.list_peers(xo / "peers.json"), [])
-        self.assertEqual(workitems_store.list_workitems(xo / "workitems.json"), [])
         self.assertIsNone(todos_store.get_todo(xo / "todos.json", "missing"))
 
     def test_a_first_store_write_keeps_the_document_shape(self) -> None:
         xo = self.folder() / ".xo"
         xo_structure.ensure_xo_structure(PROJECT)
         todos_store.create_todo(xo / "todos.json", runtime="test-runtime", content="first")
-        workitems_store.create_workitem(xo / "workitems.json", runtime="test-runtime", title="first")
         peers_store.create_peer(xo / "peers.json", user_id="ada", role="collaborator")
-        for name in ("todos.json", "workitems.json", "peers.json"):
+        for name in ("todos.json", "peers.json"):
             written = json.loads((xo / name).read_text(encoding="utf-8"))
             expected = _fixture(name)
             with self.subTest(document=name):

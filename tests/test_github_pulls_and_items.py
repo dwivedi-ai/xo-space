@@ -22,7 +22,7 @@ import jsonschema
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from services.cowork_agent import github_poller
+from services.cowork_agent import github_poller, project_layout
 from services.cowork_agent.connectors.github import issue_actions, issues
 from services.cowork_agent.connectors.github.issues import GhResult, RateLimit
 from services.cowork_agent.visualizer import github_mirror
@@ -279,6 +279,18 @@ class RouteTests(_Env):
         self.assertEqual(row["author"]["login"], "ada")
         self.assertEqual(row["comment_count"], 3)
         self.assertEqual(row["labels"], ["bug", "ui"])
+
+    def test_no_issue_is_tracked_even_beside_an_old_work_item_file(self) -> None:
+        self.poll()
+        path = project_layout.xo_dir("demo") / "workitems.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"$schema": "xo/workitems.schema.json", "schema": 1, "items": {"w": {
+            "id": "w", "source": {"kind": "github", "github": {"node_id": "I_1"}}}}}))
+        body = self.client.get("/api/xo-projects/demo/github/issues").json()
+        self.assertTrue(body["issues"])
+        for row in body["issues"]:
+            self.assertEqual((row["adopted"], row["workitem_id"], row["in_progress"]), (False, None, False))
+        self.assertEqual((body["tracked"], body["untracked"]), (0, len(body["issues"])))
 
     def test_pulls_list_has_exact_types_and_no_nulls(self) -> None:
         self.gh.open_pulls = [pull_node(10, checks=None)]

@@ -13,7 +13,7 @@ from unittest import mock
 from services import telemetry
 from services.advisory.advisory import Advisory
 from services.cowork_agent.storm import engine as storm_engine
-from services.cowork_agent.storm.engine import engine as engine_module
+from services.cowork_agent.storm.engine import admitting, pools
 from tests.fakes import claude
 from tests.storm_engine_kit import SID, Kit, message
 
@@ -70,7 +70,9 @@ class EngineFeedTests(unittest.IsolatedAsyncioTestCase):
         advisory = Advisory(clock=kit.clock.time)
         kit.scenario([*claude.initialize(), claude.user_message(), claude.init(SID),
                       unified(kit.clock.time() + 3600), *claude.text_turn(SID, "ok"), claude.idle(SID)])
-        with mock.patch.object(engine_module, "pool_id", lambda agent, account: f"pool/{agent}/{account}"):
+        def named(agent, account):
+            return f"pool/{agent}/{account}"
+        with mock.patch.object(pools, "pool_id", named), mock.patch.object(admitting, "pool_id", named):
             engine = await kit.boot(advisory=advisory)
             sid = await kit.session()
             await engine.deliver(sid, message(1))

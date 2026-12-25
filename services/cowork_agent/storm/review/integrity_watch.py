@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from app.db.repositories import approvals as approvals_db, chat_sessions as chat_sessions_db
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.storm.engine import Engine, Writes
 from services.cowork_agent.storm.engine.session import Meta
@@ -236,8 +237,8 @@ class IntegrityWatch:
 
         def record(w: Writes) -> None:
             if upgrade:
-                w.execute("UPDATE integrity_baselines SET sha256 = ? WHERE session_id = ? AND path IN (?, ?) "
-                          "AND sha256 = ?", (found.snapshot[key][0], session_id, key, REPORTED + key, raw))
+                approvals_db.replace_integrity_hash(w, session_id=session_id, paths=(key, REPORTED + key), old=raw,
+                                                    new=found.snapshot[key][0])
             if keeping and _keep_baseline(w, session_id, found.snapshot) and _has_run(w, session_id):
                 _report_failure(w, queue, target, integrity.CheckFailed(LATE_BASELINE, _late(target)), moment)
             _clear(w, session_id, cleared)
@@ -274,11 +275,8 @@ class IntegrityWatch:
         an item reported and the person marked seen. Writes nothing: a
         session whose first check hasn't run has no baseline and isn't
         listed."""
-        marks = ", ".join("?" * len(CHECKED_ROLES))
-        ids = await engine.store.read(lambda conn: [sid for (sid,) in conn.execute(
-            f"SELECT s.id FROM sessions s WHERE s.retired_at IS NULL AND s.role IN ({marks}) AND EXISTS ("
-            "SELECT 1 FROM integrity_baselines b WHERE b.session_id = s.id AND b.path = ? AND b.kind = ?) "
-            "ORDER BY s.created_at", (*CHECKED_ROLES, MARKER, MARKER_KIND))])
+        ids = await engine.store.read(lambda conn: [sid for (sid,) in approvals_db.sessions_with_baseline(
+            conn, CHECKED_ROLES, MARKER, MARKER_KIND)])
         out = []
         for session_id in ids:
             target, baseline, seen = await engine.store.read(lambda conn: (
@@ -347,10 +345,7 @@ def _late(target: Target) -> str:
 
 
 def _target(conn, session_id: str) -> Target | None:
-    row = conn.execute(
-        "SELECT s.role, json_extract(s.spec, '$.cwd'), s.chat_id, s.thread_ts, s.retired_at IS NOT NULL, "
-        "t.worktree_path, t.base_commit FROM sessions s LEFT JOIN threads t ON t.chat_id = s.chat_id "
-        "AND t.ts = s.thread_ts WHERE s.id = ?", (session_id,)).fetchone()
+    row = chat_sessions_db.integrity_target(conn, session_id)
     if row is None:
         return None
     role, cwd, chat_id, thread_ts, retired, worktree_path, base_commit = row
@@ -360,54 +355,48 @@ def _target(conn, session_id: str) -> Target | None:
 
 
 def _has_baseline(conn, session_id: str) -> bool:
-    return conn.execute("SELECT 1 FROM integrity_baselines WHERE session_id = ? AND path = ? AND kind = ?",
-                        (session_id, MARKER, MARKER_KIND)).fetchone() is not None
+    return approvals_db.integrity_row(conn, session_id, MARKER, MARKER_KIND) is not None
 
 
 def _baseline(conn, session_id: str) -> dict[str, tuple[str, str]] | None:
     """path → (sha256, group), or None when no baseline was taken yet."""
     if not _has_baseline(conn, session_id):
         return None
-    return {path: (sha, kind) for path, sha, kind in conn.execute(
-        "SELECT path, sha256, kind FROM integrity_baselines WHERE session_id = ? AND kind NOT IN (?, ?)",
-        (session_id, MARKER_KIND, REPORTED_KIND))}
+    return {path: (sha, kind) for path, sha, kind in approvals_db.integrity_rows_except(
+        conn, session_id, MARKER_KIND, REPORTED_KIND)}
 
 
 def _keep_baseline(w: Writes, session_id: str, snapshot: Mapping[str, tuple[str, str]]) -> bool:
     """Keep the first baseline; False when one was taken meanwhile."""
     if _has_baseline(w, session_id):
         return False
-    w.tx.conn.executemany(
-        "INSERT INTO integrity_baselines (session_id, path, sha256, kind) VALUES (?, ?, ?, ?)",
+    approvals_db.insert_integrity_rows(
+        w.tx.conn,
         [(session_id, MARKER, None, MARKER_KIND),
          *((session_id, path, sha, group) for path, (sha, group) in sorted(snapshot.items()))])
     return True
 
 
 def _has_run(w: Writes, session_id: str) -> bool:
-    return w.execute("SELECT 1 FROM turns WHERE session_id = ? LIMIT 1", (session_id,)).fetchone() is not None
+    return chat_sessions_db.any_turn(w, session_id) is not None
 
 
 def _reported(conn, session_id: str) -> dict[str, str | None]:
     """The last state reported for each path (its sha256; None for
     nothing there), and each failure reason reported (``!<reason>``)."""
-    return {path.removeprefix(REPORTED): sha for path, sha in conn.execute(
-        "SELECT path, sha256 FROM integrity_baselines WHERE session_id = ? AND kind = ?",
-        (session_id, REPORTED_KIND))}
+    return {path.removeprefix(REPORTED): sha for path, sha in approvals_db.integrity_rows_of_kind(
+        conn, session_id, REPORTED_KIND)}
 
 
 def _mark(w: Writes, session_id: str, key: str, sha: str | None, item_id: str | None) -> None:
     """Record a state as reported by ``item_id`` (a ``reported`` row's
     ``accepted_from_item``: the item whose "Seen" covers it)."""
-    w.execute("INSERT INTO integrity_baselines (session_id, path, sha256, kind, accepted_from_item) "
-              "VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id, path) DO UPDATE SET sha256 = excluded.sha256, "
-              "accepted_from_item = excluded.accepted_from_item",
-              (session_id, REPORTED + key, sha, REPORTED_KIND, item_id))
+    approvals_db.save_integrity_report(w, session_id=session_id, path=REPORTED + key, sha256=sha, kind=REPORTED_KIND,
+                                       item_id=item_id)
 
 
 def _clear(w: Writes, session_id: str, keys: Sequence[str]) -> None:
-    w.tx.conn.executemany("DELETE FROM integrity_baselines WHERE session_id = ? AND path = ? AND kind = ?",
-                          [(session_id, REPORTED + key, REPORTED_KIND) for key in keys])
+    approvals_db.delete_integrity_rows(w.tx.conn, [(session_id, REPORTED + key, REPORTED_KIND) for key in keys])
 
 
 def _report(w: Writes, queue: ReviewQueue, target: Target, details: list[dict],
@@ -456,9 +445,8 @@ def _report_failure(w: Writes, queue: ReviewQueue, target: Target, failure: inte
 def _seen(conn, session_id: str) -> set[tuple[str, str | None]]:
     """(path, sha256) and (``!reason``, None) last reported by an item the
     person marked seen, listed in it or only counted."""
-    return {(path.removeprefix(REPORTED), sha) for path, sha in conn.execute(
-        "SELECT b.path, b.sha256 FROM integrity_baselines b JOIN review_items r ON r.id = b.accepted_from_item "
-        "WHERE b.session_id = ? AND b.kind = ? AND r.state = 'decided'", (session_id, REPORTED_KIND))}
+    return {(path.removeprefix(REPORTED), sha) for path, sha in approvals_db.integrity_rows_seen(
+        conn, session_id, REPORTED_KIND)}
 
 
 def _who(conn, target: Target, details: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -467,16 +455,9 @@ def _who(conn, target: Target, details: Sequence[Mapping[str, Any]]) -> dict[str
     calls say so. One read of the session's naming tool calls, matched here,
     outside any write. A sub-agent's own calls aren't stored (ch 14 §2.1), so
     those stay unknown."""
-    since = {path: seq for path, seq in conn.execute(
-        "SELECT json_extract(c.value, '$.path'), max(r.seq) FROM review_items r, json_each(r.detail, '$.changes') c "
-        "WHERE r.session_id = ? AND r.kind = 'integrity' GROUP BY 1", (target.session_id,))}
+    since = {path: seq for path, seq in approvals_db.last_integrity_item_by_path(conn, target.session_id)}
     start = min(since.get(d["path"], 0) for d in details)
-    marks = ", ".join("?" * len(NAMING))
-    calls = conn.execute(
-        "SELECT seq, turn_id, run_id, json_extract(data, '$.tool'), json_extract(data, '$.title'), "
-        "json_extract(data, '$.kind'), json_extract(data, '$.target') FROM events WHERE session_id = ? AND "
-        f"type = 'step.tool' AND seq > ? AND json_extract(data, '$.kind') IN ({marks}) ORDER BY seq DESC",
-        (target.session_id, start, *NAMING)).fetchall()
+    calls = chat_sessions_db.tool_calls_of_kinds(conn, target.session_id, start, NAMING)
     written: dict[str, tuple] = {}              # a written path → its latest call
     commands: list[tuple] = []                  # latest first
     for call in calls:

@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from services.cowork_agent.registry.agent_registry import get_agent
 from services.cowork_agent.helpers import normalize_agent_id
@@ -236,6 +237,12 @@ def _run_profile_cli(argv: list[str]) -> tuple[int, str]:
 def _profile_dir(profile_id: str) -> Path:
     """Return the on-disk path for a hermes profile (used for collision checks)."""
     return get_agent("hermes").agents_dir / profile_id
+
+
+class PatchFields(BaseModel):
+    """What ``PATCH /api/agents/{id}`` takes for this agent beside the common fields."""
+
+    system_prompt: str | None = Field(None, max_length=64_000)      # written to the profile's SOUL.md
 
 
 # ── Uniform agents contract ───────────────────────────────────────────────────

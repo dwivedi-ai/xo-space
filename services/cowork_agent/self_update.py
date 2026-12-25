@@ -11,12 +11,10 @@ the running server keeps executing the old version until restarted.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Optional
 
+from app.core.paths import REPO_ROOT
 from utils.commands import CommandResult, run_sync
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _FETCH_TIMEOUT_S = 20
 _APPLY_TIMEOUT_S = 60

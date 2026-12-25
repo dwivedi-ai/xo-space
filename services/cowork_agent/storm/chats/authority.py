@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Sequence
 
+from app.db.repositories import approvals as approvals_db, chat_sessions as chat_sessions_db
 from services.cowork_agent.storm.review.items import ItemSpec
 
 if TYPE_CHECKING:
@@ -34,8 +35,7 @@ def flag(chats: Chats, w: Writes, *, session_id: str, chat_id: str | None, threa
     already there (open or decided). A refused citation names the tool, the
     id it cited and why."""
     subject = f"authority:{session_id}:{turn_id or epoch}:{reason}"
-    if w.execute("SELECT 1 FROM review_items WHERE subject = ? AND state IN ('open', 'decided')",
-                 (subject,)).fetchone():
+    if approvals_db.raised(w, subject):
         return
     chats.queue.open_item(w, ItemSpec(
         kind="integrity", origin="xo", title="Agent authority check failed", session_id=session_id, chat_id=chat_id,
@@ -69,9 +69,7 @@ class Reporter:
         """At boot: an event whose item a crash kept from being opened gets
         it now (``flag`` opens each once)."""
         def reopen(w: Writes) -> None:
-            for session_id, chat_id, thread_ts, epoch, turn_id in w.execute(
-                    "SELECT session_id, chat_id, thread_ts, epoch, turn_id FROM events WHERE type = ?",
-                    (FORGED,)).fetchall():
+            for session_id, chat_id, thread_ts, epoch, turn_id in chat_sessions_db.origins_of_type(w, FORGED):
                 flag(self.chats, w, session_id=session_id, chat_id=chat_id, thread_ts=thread_ts, epoch=epoch,
                      turn_id=turn_id, reason=FORGED_ENVELOPE)
         await self.chats.engine.write(reopen)

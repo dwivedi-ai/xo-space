@@ -10,10 +10,11 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Optional
 
 from fastapi import HTTPException
+
+from app.core.paths import SCHEMA_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -48,11 +49,7 @@ def zero_filled_dates(days: int) -> list[str]:
 
 def _declared_timeline_types() -> frozenset[str]:
     """Every event type ``timeline.schema.json`` declares a branch for."""
-    schema_path = (
-        Path(__file__).resolve().parents[3]
-        / "services" / "cowork_agent" / "visualizer" / "schema"
-        / "timeline.schema.json"
-    )
+    schema_path = SCHEMA_DIR / "timeline.schema.json"
     try:
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
     except Exception:  # pragma: no cover - a packaging accident, not a branch

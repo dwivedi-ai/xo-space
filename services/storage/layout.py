@@ -17,9 +17,12 @@
     ├── secrets/       credentials (and ui-writer.key, the UI proxy's save key)
     ├── engine/        storm's store (xo.db): sessions, turns, chats, review;
     │                  turns/ holds each turn's raw CLI output
+    ├── install/       the xo-space command's own state: its settings, locks and the
+    │                  database backups from before each update
     ├── upkeep/        what the storage upkeep did, and its working files
     ├── run/           live processes' folders and the engine lock; nothing to keep
     ├── cache/         safe to delete: rebuilt automatically
+    │                  (ui/ holds the downloaded pages, fetched again at startup)
     ├── logs/          safe to delete
     ├── quarantine/    moved aside by a person; delete by hand
     └── .locks/        internal
@@ -36,6 +39,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from app.core.paths import secrets_dir, settings_dir  # noqa: F401  (both re-exported)
 from services.storage.paths import quirq_state_dir
 from utils.runtime_env import inbox_activity_dir, logs_dir, scheduler_dir  # noqa: F401  (defined below the services layer)
 
@@ -84,14 +88,6 @@ def sharing_dir() -> Path:
 
 def usage_dir() -> Path:
     return quirq_state_dir() / "usage"
-
-
-def settings_dir() -> Path:
-    return quirq_state_dir() / "settings"
-
-
-def secrets_dir() -> Path:
-    return quirq_state_dir() / "secrets"
 
 
 def engine_dir() -> Path:

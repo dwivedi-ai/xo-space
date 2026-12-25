@@ -1,7 +1,7 @@
 """The Space timeline carries every event a project timeline does.
 
-Todos, workitems and claims are written through the HTTP API, so their stores,
-not the watcher, emit their events. Each line lands in the project's timeline
+Todos are written through the HTTP API, so their store, not the watcher, emits
+their events. Each line lands in the project's timeline
 and, tagged with the project's folder name, in the Space timeline
 (``~/.quirq/projects/timeline.jsonl``), which the Inbox's timeline feeder and
 ``GET /api/xo-projects/timeline`` read.
@@ -13,12 +13,11 @@ import json
 import os
 import tempfile
 import unittest
-import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-from services.cowork_agent import project_layout, scopes
-from services.cowork_agent.visualizer import todos_store, workitems_store
+from services.cowork_agent import project_layout
+from services.cowork_agent.visualizer import todos_store
 from services.cowork_agent.visualizer.ingest.events import TaskCreated
 from services.cowork_agent.visualizer.sinks import timeline
 
@@ -75,20 +74,6 @@ class TodoEventTests(_Sandbox):
         self.assertEqual(added["todo"]["id"], todo["id"])
         todos_store.update_todo(self.xo / "todos.json", todo["id"], status="completed")
         self.assert_in_both("todo.completed")
-
-
-class WorkitemEventTests(_Sandbox):
-    def test_creating_a_workitem_reaches_the_space_timeline(self) -> None:
-        workitems_store.create_workitem(self.xo / "workitems.json", runtime="r", title="ship it")
-        self.assert_in_both("workitem.created")
-
-    def test_claiming_and_releasing_through_the_project_scope(self) -> None:
-        scope = scopes.resolve_scope("xo-projects-visualizer", PROJECT)
-        workitem_id = str(uuid.uuid4())
-        scope.claim_workitem(workitem_id, session_id="s1", runtime="r")
-        self.assert_in_both("workitem.claimed")
-        self.assertTrue(scope.release_workitem(workitem_id))
-        self.assert_in_both("workitem.released")
 
 
 class SinkTests(_Sandbox):

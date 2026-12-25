@@ -19,8 +19,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,19 +30,6 @@ from services.cowork_agent.adapters.hermes.paths import HERMES_DIR, HERMES_PROFI
 _DEFAULT_PROFILE = "default"
 _TITLE_FALLBACK = "Untitled Session"
 
-# ── In-flight exchange cache ──────────────────────────────────────────────────
-#
-# Hermes commits messages to state.db ~3-10 s after the chat stream ends. In
-# that window the frontend refetches /api/messages/<sid> and gets an empty
-# list — the just-completed chat appears to vanish until the user types
-# something else (which forces another refetch after commit lag passes).
-#
-# We bridge that gap with a small in-memory cache: the hermes adapter calls
-# ``register_inflight_exchange`` when a stream completes; ``load_hermes_session_records``
-# falls back to the cache if state.db has fewer records than the cache holds.
-# Entries expire ``_INFLIGHT_TTL`` seconds after the last write — well past
-# any realistic commit lag — so the cache never serves stale data once
-# state.db owns the truth.
 
 def _profile_state_dbs() -> list[tuple[str, Path]]:
     """Return ``[(profile_name, state_db_path), ...]`` for every profile with a state.db.
@@ -208,20 +193,12 @@ def load_hermes_session_records(session_id: str) -> list[dict[str, Any]]:
       role=assistant → ``{message: {role: assistant, content: [thinking?, text?, toolCall*], model, stopReason}}``
       role=tool      → ``{message: {role: toolResult, toolCallId, content: [{type:text, text:...}], isError: False}}``
       role=session_meta → skipped
-
-    During the 3-10 s window between stream end and state.db commit we
-    fall back to the in-flight cache so the frontend doesn't see an empty
-    chat. Once state.db has *at least as many records* as the cache, the
-    cache yields and state.db wins.
     """
     if not session_id:
         return []
 
     profile = find_hermes_profile(session_id)
-
     if profile is None:
-        # State.db doesn't know about this session yet (commit hasn't even
-        # created the sessions row). Serve the in-flight cache if we have one.
         return []
 
     db_path = HERMES_DIR / "state.db" if profile == _DEFAULT_PROFILE else HERMES_PROFILES_DIR / profile / "state.db"

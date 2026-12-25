@@ -10,7 +10,6 @@ sample-project/
 └── .xo/               committed with the project; travels through git and backups
     ├── project.json     identity and description
     ├── todos.json       session-scoped todos
-    ├── workitems.json   durable work items, optionally adopted from GitHub issues
     └── peers.json       who the project is shared with
 ```
 
@@ -20,7 +19,6 @@ sample-project/
 |---|---|---|---|
 | `project.json` | the identity sink (`visualizer/sinks/project_json.fill_identity`), then `project_layout.seed_project_metadata` | the identity sink (`schema`, `pid`, `name`, `owner_user_id`, `created_at`); `project_layout._upsert_metadata` (`display_name`, `description`); the git refresher (`git`) | `project.schema.json` |
 | `todos.json` | `services/xo_structure.py`, empty | the todos API only (`visualizer/todos_store.py`) | `todos.schema.json` |
-| `workitems.json` | `services/xo_structure.py`, empty | the workitems API only (`visualizer/workitems_store.py`) | `workitems.schema.json` |
 | `peers.json` | `services/xo_structure.py`, empty | the peers API only (`visualizer/peers_store.py`) | `peers.schema.json` |
 
 Schemas live in `services/cowork_agent/visualizer/schema/`. Every store document
@@ -64,7 +62,7 @@ refresher has recorded the project's provenance.
 ## What is not here
 
 Machine-local state (stats, the timeline, the session index, the
-GitHub issue mirror, work-item claims) lives outside the project under
+GitHub issue mirror) lives outside the project under
 `~/.quirq/projects/<pid>/`, keyed by the `pid` in `project.json`.
 
 ## Changing the structure

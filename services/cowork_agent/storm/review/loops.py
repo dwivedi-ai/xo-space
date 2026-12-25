@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.db.repositories import approvals as approvals_db
+
 #: Identical denials in a row that pause the thread.
 STREAK_TO_PAUSE = 10
 #: Every this many denials in a thread, a suggestion to start fresh.
@@ -43,14 +45,12 @@ def count(w, *, scope: str, action: str) -> Outcome:
     """Count one denial in ``scope`` (inside the transaction that records
     it). A pause starts a new streak, so after the person resumes, the same
     step pauses again only after ten more denials."""
-    row = w.execute("SELECT action, streak, denials FROM loop_breaker WHERE scope = ?", (scope,)).fetchone()
+    row = approvals_db.loop_count(w, scope)
     streak = row[1] + 1 if row and row[0] == action else 1
     denials = (row[2] if row else 0) + 1
     pause = streak >= STREAK_TO_PAUSE
-    w.execute("INSERT INTO loop_breaker (scope, action, streak, denials, updated_at) VALUES (?, ?, ?, ?, ?) "
-              "ON CONFLICT (scope) DO UPDATE SET action = excluded.action, streak = excluded.streak, "
-              "denials = excluded.denials, updated_at = excluded.updated_at",
-              (scope, action, 0 if pause else streak, denials, w.now))
+    approvals_db.save_loop_count(w, scope=scope, action=action, streak=0 if pause else streak, denials=denials,
+                                 updated_at=w.now)
     return Outcome(pause=pause, suggest=denials % SUGGEST_EVERY == 0, denials=denials)
 
 

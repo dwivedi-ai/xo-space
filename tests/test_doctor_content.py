@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from services.cowork_agent.visualizer import peers_store, todos_store, workitems_store
+from services.cowork_agent.visualizer import peers_store, todos_store
 from services.doctor import content
 from services.inbox import store as inbox_store
 from tests.doctor_sandbox import DoctorSandbox
@@ -57,9 +57,12 @@ class ContentTests(ContentSandbox):
         self.assertEqual(finding["problem_key"], "file:sample-project/.xo/todos.json")
         self.assertIn("Don't delete it", finding["next_step"])
 
-    def test_work_items_whose_items_are_a_list(self) -> None:
-        self.edit(self.xo("workitems.json"), lambda d: d.update(items=[]))
-        self.assertEqual(self.problem(self.one()), "items is a list, expected object")
+    def test_a_leftover_work_item_file_is_never_reported(self) -> None:
+        # Older versions wrote it; nothing reads it now, whatever it holds.
+        for text in ('{"items": []}', "{", '{"schema": 9}'):
+            self.xo("workitems.json").write_text(text, encoding="utf-8")
+            with self.subTest(text=text):
+                self.assertNotIn("workitems", json.dumps(self.report()))
 
     def test_a_collaborator_listed_twice(self) -> None:
         peer = {"user_id": "u1", "role": "editor"}
@@ -108,7 +111,6 @@ class StoreAgreementTests(ContentSandbox):
         cases = [
             ("todos.json", lambda d: d.update(sessions=[]),
              lambda p: todos_store.create_todo(p, runtime="r", content="x")),
-            ("workitems.json", lambda d: d.update(items=[]), workitems_store.list_workitems),
             ("peers.json", lambda d: d.update(peers={}), peers_store.list_peers),
         ]
         for name, change, use in cases:

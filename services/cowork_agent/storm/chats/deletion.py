@@ -11,6 +11,10 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from app.db.repositories import (
+    approvals as approvals_db, chat_sessions as chat_sessions_db, chats as chats_db, messages as messages_db,
+    threads as threads_db,
+)
 from services.cowork_agent.storm.chats import ChatRefused, attachments, requests, rows, thread_scope
 from services.cowork_agent.storm.engine import Writes
 from services.cowork_agent.storm.engine.ports import iso
@@ -97,8 +101,7 @@ async def delete(chats: Any, chat_id: str, ts: str, *, confirm: str | None = Non
     trees_service = worktrees.current()
     async with _lock(chat_id, ts):
         def read(conn) -> tuple:
-            row = conn.execute("SELECT session_id, deleted_at, purged_at, branch FROM threads WHERE chat_id = ? AND "
-                               "ts = ?", (chat_id, ts)).fetchone()
+            row = threads_db.for_deletion(conn, chat_id, ts)
             return row, row is not None and can_delete(conn, chat_id, ts)
         row, deletable = await engine.store.read(read)
         if row is None:
@@ -133,7 +136,7 @@ async def delete(chats: Any, chat_id: str, ts: str, *, confirm: str | None = Non
                 raise ThreadWouldLoseWork(again, _confirmation(chat_id, ts, now)) from None
 
             def record(w: Writes) -> str:
-                w.execute("UPDATE threads SET deleted_at = ? WHERE chat_id = ? AND ts = ?", (w.now, chat_id, ts))
+                threads_db.mark_deleted(w, chat_id, ts, w.now)
                 w.append(DELETED, {"chat_id": chat_id, "ts": ts}, chat_id=chat_id, thread_ts=ts,
                          session_id=session_id)
                 return w.now
@@ -157,17 +160,12 @@ async def _what(chats: Any, trees_service: worktrees.Worktrees, chat_id: str, ts
 
     def counts(conn) -> dict[str, int]:
         sessions = _sessions(conn, chat_id, ts)
-        marks = ", ".join("?" * len(sessions)) or "NULL"
         return {
-            "runs": conn.execute(f"SELECT count(*) FROM runs WHERE session_id IN ({marks}) "
-                                 "AND state IN ('running', 'waiting')", sessions).fetchone()[0],
-            "wakes": conn.execute(f"SELECT count(*) FROM wakes WHERE session_id IN ({marks}) "
-                                  "AND state IN ('queued', 'requeued')", sessions).fetchone()[0],
+            "runs": chat_sessions_db.live_run_count(conn, sessions)[0],
+            "wakes": chat_sessions_db.queued_wake_count(conn, sessions)[0],
             "timers": len([t for t in timers.addressed(conn, chat_id=chat_id, role="thread", thread_ts=ts)
                            if t.state == "armed"]),
-            "asks": conn.execute(f"SELECT count(*) FROM review_items WHERE state = 'open' AND (session_id IN "
-                                 f"({marks}) OR (chat_id = ? AND thread_ts = ?))", (*sessions, chat_id, ts)
-                                 ).fetchone()[0],
+            "asks": approvals_db.open_count_of_thread(conn, chat_id, ts, sessions)[0],
         }
     found = await engine.store.read(counts)
     running = bool(view and (view["current_turn"] is not None or view["state"] in ("starting", "running",
@@ -250,9 +248,7 @@ async def restore(chats: Any, chat_id: str, ts: str) -> dict[str, Any]:
     chats.writable(chat)
     engine = chats.engine
     async with _lock(chat_id, ts):
-        row = await engine.store.read(lambda conn: conn.execute(
-            "SELECT session_id, deleted_at, purged_at, worktree_path, branch FROM threads WHERE chat_id = ? AND "
-            "ts = ?", (chat_id, ts)).fetchone())
+        row = await engine.store.read(lambda conn: threads_db.for_restore(conn, chat_id, ts))
         if row is None:
             raise ChatRefused("thread_not_found", f"There is no thread {ts!r} in this chat.", status=404)
         session_id, deleted_at, purged_at, path, branch = row
@@ -265,7 +261,7 @@ async def restore(chats: Any, chat_id: str, ts: str) -> dict[str, Any]:
         tree = await worktrees.current().bring_back(chat_id, ts)
 
         def record(w: Writes) -> None:
-            w.execute("UPDATE threads SET deleted_at = NULL WHERE chat_id = ? AND ts = ?", (chat_id, ts))
+            threads_db.unmark_deleted(w, chat_id, ts)
             view = rows.get_thread(w, chat_id, ts)
             w.append("thread", {**view, "can_delete": can_delete(w, chat_id, ts)}, chat_id=chat_id, thread_ts=ts,
                      session_id=session_id)
@@ -285,9 +281,7 @@ async def purge_due(chats: Any) -> int:
     """Purge every thread deleted more than ``PURGE_AFTER_S`` ago; how many."""
     engine = chats.engine
     cutoff = iso(engine.clock.time() - PURGE_AFTER_S)
-    due = await engine.store.read(lambda conn: conn.execute(
-        "SELECT chat_id, ts FROM threads WHERE deleted_at IS NOT NULL AND purged_at IS NULL AND deleted_at < ? "
-        "ORDER BY deleted_at", (cutoff,)).fetchall())
+    due = await engine.store.read(lambda conn: threads_db.due_for_purge(conn, cutoff))
     purged = 0
     for chat_id, ts in due:
         try:
@@ -303,15 +297,12 @@ async def purge(chats: Any, chat_id: str, ts: str) -> bool:
     engine = chats.engine
     async with _lock(chat_id, ts):
         def read(conn) -> tuple | None:
-            row = conn.execute("SELECT deleted_at, purged_at, worktree_path FROM threads WHERE chat_id = ? AND "
-                               "ts = ?", (chat_id, ts)).fetchone()
+            row = threads_db.for_purge(conn, chat_id, ts)
             if row is None or row[0] is None or row[1] is not None:
                 return None
             chat = rows.get_chat(conn, chat_id)
             sessions = _sessions(conn, chat_id, ts)
-            named = conn.execute(
-                "SELECT DISTINCT json_extract(j.value, '$.id') FROM messages m, json_each(m.extra, '$.attachments') "
-                "j WHERE m.chat_id = ? AND (m.thread_ts = ? OR m.id = ?)", (chat_id, ts, ts)).fetchall()
+            named = messages_db.attachment_ids_of_thread(conn, chat_id, ts)
             return row, chat, sessions, {a for (a,) in named if a}
         found = await engine.store.read(read)
         if found is None:
@@ -332,29 +323,20 @@ async def purge(chats: Any, chat_id: str, ts: str) -> bool:
 
 def _sessions(conn, chat_id: str, ts: str) -> list[str]:
     """Every session the thread had (a replaced one's successors too)."""
-    return [s for (s,) in conn.execute("SELECT id FROM sessions WHERE chat_id = ? AND thread_ts = ? ORDER BY seq",
-                                       (chat_id, ts))]
+    return [s for (s,) in chat_sessions_db.ids_of_thread(conn, chat_id, ts)]
 
 
 async def _purge_events(engine: Any, chat_id: str, ts: str, sessions: list[str]) -> None:
     """Delete the thread's and its sessions' events, except kept ones and the store's newest, in short batches."""
-    marks = ", ".join("?" * len(sessions)) or "NULL"
-    kept = ", ".join("?" * len(KEPT_EVENTS))
-    families = " ".join("AND type NOT GLOB ?" for _ in KEPT_EVENT_FAMILIES)
-
     def batch(w: Writes) -> int:
-        return w.execute(
-            "DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE ((chat_id = ? AND thread_ts = ?) OR "
-            f"session_id IN ({marks})) AND type NOT IN ({kept}) {families} "
-            "AND seq < (SELECT max(seq) FROM events) LIMIT ?)",
-            (chat_id, ts, *sessions, *KEPT_EVENTS, *(f"{p}*" for p in KEPT_EVENT_FAMILIES), BATCH_ROWS)).rowcount
+        return chat_sessions_db.delete_thread_events(w, chat_id, ts, sessions, kept=KEPT_EVENTS,
+                                                     kept_prefixes=KEPT_EVENT_FAMILIES, limit=BATCH_ROWS)
     while await engine.write(batch) == BATCH_ROWS:
         pass
 
 
 def _purge_rows(w: Writes, engine: Any, chat_id: str, ts: str, sessions: list[str]) -> None:
     """One transaction: end its records via their writers (ledgered), delete its rows, tombstone it, retire sessions."""
-    marks = ", ".join("?" * len(sessions)) or "NULL"
     task = tasks.of_thread(w, chat_id, ts)
     if task is not None and task.state not in tasks.ENDED:
         tasks.move(w, task, state="cancelled", actor=ledger.FOUNDER)     # its timers and leases go with it
@@ -362,37 +344,26 @@ def _purge_rows(w: Writes, engine: Any, chat_id: str, ts: str, sessions: list[st
     if thread is not None:                  # the workspace hears of it before its links go
         requests.for_thread(w, chat_id=chat_id, thread=thread, what="cancelled", cause=f"deleted:{ts}",
                             note="The owner deleted the thread.", state="cancelled")
-    w.execute("DELETE FROM workspace_request_threads WHERE chat_id = ? AND thread_ts = ?", (chat_id, ts))
+    chats_db.delete_request_links_of_thread(w, chat_id, ts)
     for timer in timers.addressed(w, chat_id=chat_id, role="thread", thread_ts=ts):
         timers.end(w, timer, state="cancelled", reason="its thread was deleted", actor=ledger.FOUNDER)
     for session_id in sessions:
         for lease in leases.of_session(w, session_id):
             leases.release(w, lease, why="thread_deleted", actor=ledger.FOUNDER)
-    for (item,) in w.execute(f"SELECT id FROM review_items WHERE state = 'open' AND (session_id IN ({marks}) OR "
-                             "(chat_id = ? AND thread_ts = ?))", (*sessions, chat_id, ts)).fetchall():
+    for (item,) in approvals_db.open_ids_of_thread(w, chat_id, ts, sessions):
         engine.desk.withdraw(w, item, DELETED)
     # The root's own events, on the timeline.
-    w.execute("DELETE FROM events WHERE chat_id = ? AND thread_ts IS NULL AND type IN ('message', 'message.updated', "
-              "'reaction') AND (json_extract(data, '$.id') = ? OR json_extract(data, '$.message_id') = ?)",
-              (chat_id, ts, ts))
-    w.execute("DELETE FROM messages WHERE chat_id = ? AND (thread_ts = ? OR id = ?)", (chat_id, ts, ts))
-    w.execute("DELETE FROM router_decisions WHERE chat_id = ? AND message_id = ?", (chat_id, ts))
-    for table in ("cards", "made"):
-        w.execute(f"DELETE FROM {table} WHERE chat_id = ? AND thread_ts = ?", (chat_id, ts))
-    w.execute(f"DELETE FROM hops WHERE (chat_id = ? AND thread_ts = ?) OR from_session IN ({marks}) OR to_session "
-              f"IN ({marks})", (chat_id, ts, *sessions, *sessions))
-    w.execute("DELETE FROM thread_git WHERE chat_id = ? AND thread_ts = ?", (chat_id, ts))
-    w.execute("DELETE FROM intelligence WHERE (scope = 'thread' AND scope_id = ?) OR (scope = 'session' AND "
-              f"scope_id IN ({marks}))", (thread_scope(chat_id, ts), *sessions))
-    w.execute(f"DELETE FROM loop_breaker WHERE scope = ? OR scope IN ({marks})",
-              (f"thread:{chat_id}:{ts}", *(f"session:{s}" for s in sessions)))
-    for table in ("wakes", "grants", "comms_tokens", "integrity_baselines"):      # its runs stay (what its turns did)
-        w.execute(f"DELETE FROM {table} WHERE session_id IN ({marks})", sessions)
-    w.execute("UPDATE threads SET title = NULL, label = NULL, status_md = NULL, outputs = '[]', worktrees_seen = NULL, "
-              "summary = NULL, summary_at = NULL, purged_at = ? WHERE chat_id = ? AND ts = ?", (w.now, chat_id, ts))
-    for session_id, status, epoch in w.execute(
-            f"UPDATE sessions SET retired_at = ?, updated_at = ? WHERE id IN ({marks}) AND retired_at IS NULL "
-            "RETURNING id, status, epoch", (w.now, w.now, *sessions)).fetchall():
+    chat_sessions_db.delete_root_message_events(w, chat_id, ts)
+    messages_db.delete_of_thread(w, chat_id, ts)
+    chats_db.delete_router_decisions_on(w, chat_id, ts)
+    threads_db.delete_cards_and_made(w, chat_id, ts)
+    messages_db.delete_hops_of_thread(w, chat_id, ts, sessions)
+    threads_db.delete_git_state(w, chat_id, ts)
+    chats_db.delete_intelligence_of_thread(w, thread_scope(chat_id, ts), sessions)
+    approvals_db.delete_loop_breakers(w, f"thread:{chat_id}:{ts}", [f"session:{s}" for s in sessions])
+    chat_sessions_db.delete_rows_of_sessions(w, sessions)      # its runs stay (what its turns did)
+    threads_db.clear_purged(w, chat_id, ts, w.now)
+    for session_id, status, epoch in chat_sessions_db.retire_all(w, sessions, w.now):
         w.append("session", {"status": status, "reason": "retired", "why": DELETED}, session_id=session_id,
                  chat_id=chat_id, thread_ts=ts, epoch=epoch)
 

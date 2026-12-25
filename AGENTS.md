@@ -38,10 +38,13 @@ edit here.
 - **Agent-specific code lives in exactly two trees:**
   `services/cowork_agent/adapters/<name>/` and `config/agents/<name>/`. Nowhere
   else may name an agent (`openclaw`/`hermes`/`claude_code`) in code.
-- Adapters are **auto-discovered** (`registry/adapter_registry.py`); there is no
-  registry dict. Adding an agent = drop those folders, zero core edits.
+- Agents are **auto-discovered** from `config/agents/<name>/manifest.json`
+  (`registry/agent_registry.py`), and capabilities from the modules under
+  `adapters/<name>/` (`adapters/loader.py`); there is no registry dict. Adding
+  an agent = drop those folders, zero core edits.
 - The one sanctioned core agent-literal is the `opencode` **safe-boot default**
-  in `registry/agent_registry.py` (deliberate: boots with no env configured).
+  in `registry/agent_registry.py` (deliberate: boots with no env configured, and
+  when `AGENT_NAME` names an agent that doesn't exist).
 - Full engineering guide: `DEVELOPING.md`.
 
 ## Coding standards

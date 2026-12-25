@@ -33,9 +33,7 @@ from typing import Iterator, Optional
 from services.cowork_agent.visualizer.ingest.events import (
     Event,
     MessageObserved,
-    TaskCreateObserved,
     TaskStatusChanged,
-    ToolResultObserved,
     ToolUseObserved,
     UsageObserved,
 )
@@ -77,6 +75,39 @@ class FileTouchPending(Event):
 
     abs_file_path: str
     tool: str  # "Edit" | "Write" | "NotebookEdit"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskCreateObserved(Event):
+    """A ``TaskCreate`` tool_use, BEFORE the source pairs it with its
+    tool_result to recover the assigned task id.
+
+    The source layer keeps a per-session ``{tool_use_id:
+    TaskCreateObserved}`` map; when the matching tool_result arrives,
+    it parses ``"Task #N created successfully"`` from the result text
+    and emits the final :class:`TaskCreated` event downstream.
+    """
+
+    tool_use_id: str
+    content: str
+    description: Optional[str] = None
+    active_form: Optional[str] = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolResultObserved(Event):
+    """A ``tool_result`` event keyed by the matching ``tool_use_id``.
+
+    The PII filter emits this **only** for tool_use_ids the source
+    later cares about (today: ``TaskCreate``). The ``content_text``
+    field carries the result's text payload — for Task results, the
+    source parses ``"Task #N created successfully"`` out of it. For
+    other tools, the watcher drops the result before it reaches this
+    event type (see the allowlist above).
+    """
+
+    tool_use_id: str
+    content_text: str
 
 
 # ── The redactor ─────────────────────────────────────────────────────────────
@@ -250,5 +281,3 @@ def _str_or_none(value: object) -> Optional[str]:
     if isinstance(value, str):
         return value if value else None
     return str(value)
-
-

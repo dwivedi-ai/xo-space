@@ -15,9 +15,10 @@ import mimetypes
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from routers.page_guard import refuse_pages
 from services.cowork_agent.project_layout import (
     project_dir,
     scaffold_project,
@@ -52,7 +53,7 @@ def _upload_name(raw: str | None) -> str:
 # ── Routes ───────────────────────────────────────────────────────────────────
 
 
-@router.post("/api/files/upload")
+@router.post("/api/files/upload", dependencies=[Depends(refuse_pages)])
 async def upload_file(
     file: UploadFile = File(...),
     workspace: str = Form(""),
@@ -100,7 +101,7 @@ async def upload_file(
     }
 
 
-@router.post("/api/files/list-directory")
+@router.post("/api/files/list-directory", dependencies=[Depends(refuse_pages)])
 async def list_directory(request: Request):
     """List files and directories at a given path."""
     body = await request.json()
@@ -139,7 +140,7 @@ async def list_directory(request: Request):
     }
 
 
-@router.post("/api/files/content")
+@router.post("/api/files/content", dependencies=[Depends(refuse_pages)])
 async def file_content(request: Request):
     """Read text content of a file."""
     body = await request.json()

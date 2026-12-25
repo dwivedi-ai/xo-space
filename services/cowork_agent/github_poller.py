@@ -690,7 +690,7 @@ async def poll_once() -> dict:
 
     if not gh_available():
         # §6.3's degradation, exactly as written: no gh → no poller, mirror
-        # absent, local workitems fully functional.
+        # absent.
         _warn_once(
             "no_cli",
             "github poller: `gh` is not installed; GitHub issue polling is "

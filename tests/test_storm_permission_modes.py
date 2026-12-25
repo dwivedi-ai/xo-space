@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from services.cowork_agent.adapters import contract as c
 from services.cowork_agent.adapters.claude_code.runtime import ClaudeRuntime, command
-from services.cowork_agent.storm.engine import session as host_session
+from services.cowork_agent.storm.engine import session_host as host_session
 from tests.fakes import claude
 from tests.storm_engine_kit import AGENT, SID, message
 from tests.storm_review_kit import ReviewTestCase

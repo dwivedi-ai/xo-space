@@ -1,0 +1,39 @@
+{
+  "python": "3.14.11",
+  "release": "20261215",
+  "platforms": {
+    "linux-x86_64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19"
+    },
+    "linux-arm64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "0d5e1d3b73331d78d11d2d8653f20fb6efb1ac2fac62845cd7fdd87dc2da2758"
+    },
+    "macos-x86_64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "9e108fdb39f20ebcd1e618c3ece8d34e9b98731429e5f81729c867e94604b191"
+    },
+    "macos-arm64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c"
+    }
+  },
+  "source_packages": [
+    {
+      "name": "pysher",
+      "version": "1.0.8",
+      "url": "https://files.pythonhosted.org/packages/12/a0/d0638470df605ce266991fb04f74c69ab1bed3b90ac3838e9c3c8b69b66a/Pysher-1.0.8.tar.gz",
+      "folder": "src/pysher",
+      "files_sha256": "a597a0d4431e9f686be842d26ce96a0364bee8b4591288eb1cad6301eda1bfeb"
+    },
+    {
+      "name": "xo-launchpad",
+      "version": "0.2.0",
+      "url": "https://github.com/quirq-ai/launchpad/archive/cfbb2f1043c06d332ffc94b744ce8256f6e7d69a.tar.gz",
+      "folder": "src/xo_launchpad",
+      "files_sha256": "290ddf019c55bd1ad586a48887237610cce130337f14f47baffa26d2cdf821cf",
+      "command": "xo-launchpad = xo_launchpad.cli:main"
+    }
+  ]
+}
