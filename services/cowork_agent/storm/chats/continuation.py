@@ -42,6 +42,8 @@ import secrets
 from pathlib import Path
 from typing import Any, Mapping
 
+from app.db.repositories import chat_sessions as chat_sessions_db, chats as chats_db, messages as messages_db
+from app.db.repositories import threads as threads_db
 from services.cowork_agent.storm import personas
 from services.cowork_agent.storm.chats import requests, rows, thread_scope
 from services.cowork_agent.storm.chats.envelope import escape_text
@@ -73,8 +75,7 @@ class ContinueRefused(ServiceError):
 
 def continued_to(conn, chat_id: str, ts: str) -> str | None:
     """The thread ``ts`` was continued in, if it was."""
-    row = conn.execute("SELECT json_extract(data, '$.to') FROM events WHERE type = ? AND chat_id = ? AND "
-                       "thread_ts = ? ORDER BY seq DESC LIMIT 1", (EVENT, chat_id, ts)).fetchone()
+    row = chat_sessions_db.thread_continued_to(conn, EVENT, chat_id, ts)
     return row[0] if row else None
 
 
@@ -148,8 +149,7 @@ async def _continue(chats: Any, chat: Mapping[str, Any], old: Mapping[str, Any],
 
     def also(w: Writes, session_id: str, note: str | None) -> dict[str, Any]:
         if wip is not None:
-            w.execute("UPDATE threads SET branch = ?, base_commit = ? WHERE chat_id = ? AND ts = ?",
-                      (wip["branch"], wip["base"], chat["id"], new_ts))
+            threads_db.set_branch(w, chat["id"], new_ts, branch=wip["branch"], base_commit=wip["base"])
         w.append(EVENT, {"to": new_ts, "from": old["ts"], "agent": target, "from_agent": old_agent, "reason": reason,
                          "by": by, **({"wip": wip["sha"]} if wip else {})},
                  chat_id=chat["id"], session_id=old["session_id"], thread_ts=old["ts"])
@@ -165,9 +165,8 @@ async def _continue(chats: Any, chat: Mapping[str, Any], old: Mapping[str, Any],
                                                runtime_note, w.now)))
         return {"thread_id": new_ts, "from_thread_id": old["ts"], "session_id": session_id, "agent": target,
                 "wip": wip["sha"] if wip else None, **({"note": note} if note else {})}
-    own = await engine.store.read(lambda conn: conn.execute(
-        "SELECT permissions FROM intelligence WHERE scope = 'thread' AND scope_id = ?",
-        (thread_scope(chat["id"], old["ts"]),)).fetchone())
+    own = await engine.store.read(
+        lambda conn: chats_db.thread_permissions(conn, thread_scope(chat["id"], old["ts"])))
     return await chats.start_thread(chat, new_ts, title, Intelligence(model, effort), also, agent=target,
                                     root=root, chosen_by=by, persona=persona, permissions=own[0] if own else None)
 
@@ -212,11 +211,8 @@ async def _snapshot(chats: Any, chat: Mapping[str, Any], old: Mapping[str, Any],
 
 
 def _handoff_parts(conn, chat: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
-    brief = conn.execute("SELECT note FROM hops WHERE chat_id = ? AND thread_ts = ? AND kind = 'brief' "
-                         "ORDER BY seq LIMIT 1", (chat["id"], old["ts"])).fetchone()
-    steps = conn.execute("SELECT json_extract(data, '$.title'), json_extract(data, '$.target') FROM events "
-                         "WHERE session_id = ? AND type = 'step.tool' ORDER BY seq DESC LIMIT ?",
-                         (old["session_id"], STEPS_IN_HANDOFF)).fetchall()
+    brief = messages_db.first_brief(conn, chat["id"], old["ts"])
+    steps = chat_sessions_db.latest_tool_steps(conn, old["session_id"], STEPS_IN_HANDOFF)
     return {"root": rows.get_message(conn, old["ts"]), "brief": brief[0] if brief else None,
             "messages": rows.latest_messages(conn, chat_id=chat["id"], thread_ts=old["ts"], limit=MESSAGES_IN_HANDOFF),
             "card": rows.latest_card(conn, chat["id"], old["ts"]), "status": old.get("status_md"),

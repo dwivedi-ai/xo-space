@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
+from app.db.repositories import chats as chats_db, messages as messages_db
 from services.cowork_agent.storm.chats import envelope, rows
 from services.cowork_agent.storm.engine import Wake
 from services.cowork_agent.storm.redact import redact
@@ -43,9 +44,6 @@ LIVE = ("open", "stopped")
 EXCERPT = 160
 #: How long a request that left ``open`` stays listed by ``read_state``.
 LISTED_DAYS = 7
-COLUMNS = ("id", "workspace_chat", "project_chat", "message_id", "excerpt", "state", "outcome", "created_at",
-           "updated_at")
-_SELECT = f"SELECT {', '.join(COLUMNS)} FROM workspace_requests"
 #: What a wake to the workspace coordinator says about each outcome.
 WHAT = {
     "done": "handed back a result",
@@ -63,11 +61,11 @@ TELL = ("This is about a request the owner made in your chat. Check it (fetch_th
 
 
 def view(row: Iterable[Any]) -> dict[str, Any]:
-    return dict(zip(COLUMNS, row))
+    return dict(zip(chats_db.REQUEST_COLUMNS, row))
 
 
 def get(conn: sqlite3.Connection | Writes, request_id: str) -> dict[str, Any] | None:
-    row = conn.execute(f"{_SELECT} WHERE id = ?", (request_id,)).fetchone()
+    row = chats_db.request(conn, request_id)
     return view(row) if row else None
 
 
@@ -82,9 +80,7 @@ def open_request(w: Writes, *, hop_id: str, workspace_chat: str, project_chat: s
                  message: Mapping[str, Any]) -> dict[str, Any]:
     """The request a forward of the owner's ``message`` opens (one per forward hop)."""
     excerpt = redact(" ".join(message["text"].split()))[:EXCERPT]
-    w.execute(f"INSERT INTO workspace_requests ({', '.join(COLUMNS)}) VALUES (?, ?, ?, ?, ?, 'open', NULL, ?, ?) "
-              "ON CONFLICT (id) DO NOTHING",
-              (hop_id, workspace_chat, project_chat, message["id"], excerpt, w.now, w.now))
+    chats_db.add_request(w, hop_id, workspace_chat, project_chat, message["id"], excerpt, w.now)
     w.append("request", {"id": hop_id, "action": "open", "state": "open", "project_chat": project_chat,
                          "message_id": message["id"]}, chat_id=workspace_chat)
     return get(w, hop_id)
@@ -92,8 +88,7 @@ def open_request(w: Writes, *, hop_id: str, workspace_chat: str, project_chat: s
 
 def link(w: Writes, request_id: str, chat_id: str, thread_ts: str) -> bool:
     """Link a thread to a request; whether it is new."""
-    made = w.execute("INSERT INTO workspace_request_threads (request_id, chat_id, thread_ts) VALUES (?, ?, ?) "
-                     "ON CONFLICT DO NOTHING", (request_id, chat_id, thread_ts)).rowcount == 1
+    made = chats_db.link_request_thread(w, request_id, chat_id, thread_ts) == 1
     if made:
         request = get(w, request_id)
         w.append("request", {"id": request_id, "action": "link", "chat_id": chat_id, "thread_ts": thread_ts},
@@ -110,12 +105,7 @@ def copy_links(w: Writes, chat_id: str, old_ts: str, new_ts: str) -> None:
 def of_thread(conn: sqlite3.Connection | Writes, chat_id: str, thread_ts: str, *,
               states: Iterable[str] = LIVE) -> list[dict[str, Any]]:
     """The requests in ``states`` a thread serves, oldest first."""
-    wanted = tuple(states)
-    marks = ", ".join("?" * len(wanted))
-    return [view(r) for r in conn.execute(
-        f"{_SELECT} r WHERE state IN ({marks}) AND EXISTS (SELECT 1 FROM workspace_request_threads l WHERE "
-        "l.request_id = r.id AND l.chat_id = ? AND l.thread_ts = ?) ORDER BY created_at, id",
-        (*wanted, chat_id, thread_ts))]
+    return [view(r) for r in chats_db.requests_of_thread(conn, chat_id, thread_ts, tuple(states))]
 
 
 def for_call(conn: sqlite3.Connection | Writes, session_id: str, message_ids: Iterable[str]) -> list[dict[str, Any]]:
@@ -123,12 +113,7 @@ def for_call(conn: sqlite3.Connection | Writes, session_id: str, message_ids: It
     serves: one whose copies it cites, or whose forward the turn it is
     running took."""
     ids = list(dict.fromkeys(message_ids))
-    cited = (f"OR EXISTS (SELECT 1 FROM hops h, json_each(h.message_ids) j WHERE h.id = r.id AND j.value IN "
-             f"({', '.join('?' * len(ids))}))") if ids else ""
-    return [view(row) for row in conn.execute(
-        f"{_SELECT} r WHERE state IN ('open', 'stopped') AND (EXISTS (SELECT 1 FROM wakes k JOIN turns u ON "
-        "u.id = k.turn_id WHERE k.id = 'deleg:' || r.id AND u.session_id = ? AND u.status = 'running') "
-        f"{cited}) ORDER BY created_at, id", (session_id, *ids))]
+    return [view(row) for row in chats_db.live_requests_of_call(conn, session_id, ids)]
 
 
 def taken(conn: sqlite3.Connection | Writes, hop_ids: Iterable[str]) -> list[dict[str, Any]]:
@@ -136,34 +121,27 @@ def taken(conn: sqlite3.Connection | Writes, hop_ids: Iterable[str]) -> list[dic
     ids = list(hop_ids)
     if not ids:
         return []
-    return [view(row) for row in conn.execute(
-        f"{_SELECT} WHERE state = 'open' AND id IN ({', '.join('?' * len(ids))}) ORDER BY created_at, id", ids)]
+    return [view(row) for row in chats_db.open_requests_among(conn, ids)]
 
 
 def threads(conn: sqlite3.Connection | Writes, request_id: str) -> list[tuple[str, str]]:
-    return [(c, t) for c, t in conn.execute("SELECT chat_id, thread_ts FROM workspace_request_threads WHERE "
-                                            "request_id = ? ORDER BY rowid", (request_id,))]
+    return [(c, t) for c, t in chats_db.request_threads(conn, request_id)]
 
 
 def serves(conn: sqlite3.Connection | Writes, workspace_chat: str, chat_id: str, thread_ts: str) -> bool:
     """Whether a thread serves any request, open or not, of this workspace chat."""
-    return conn.execute("SELECT 1 FROM workspace_request_threads l JOIN workspace_requests r ON r.id = l.request_id "
-                        "WHERE r.workspace_chat = ? AND l.chat_id = ? AND l.thread_ts = ? LIMIT 1",
-                        (workspace_chat, chat_id, thread_ts)).fetchone() is not None
+    return chats_db.request_of_workspace_serving(conn, workspace_chat, chat_id, thread_ts) is not None
 
 
 def of_workspace(conn: sqlite3.Connection | Writes, workspace_chat: str, *, since: str,
                  limit: int) -> list[dict[str, Any]]:
     """The requests ``read_state`` lists: the live ones first, then those that
     changed since ``since``, the latest changed first."""
-    return [view(r) for r in conn.execute(
-        f"{_SELECT} WHERE workspace_chat = ? AND (state IN ('open', 'stopped') OR updated_at >= ?) "
-        "ORDER BY state NOT IN ('open', 'stopped'), updated_at DESC, id LIMIT ?", (workspace_chat, since, limit))]
+    return [view(r) for r in chats_db.requests_of_workspace(conn, workspace_chat, since, limit)]
 
 
 def move(w: Writes, request: Mapping[str, Any], *, state: str, outcome: str | None) -> dict[str, Any]:
-    w.execute("UPDATE workspace_requests SET state = ?, outcome = coalesce(?, outcome), updated_at = ? WHERE id = ?",
-              (state, redact(outcome) if outcome else None, w.now, request["id"]))
+    chats_db.set_request_state(w, request["id"], state, redact(outcome) if outcome else None, w.now)
     w.append("request", {"id": request["id"], "action": "move", "state": state}, chat_id=request["workspace_chat"])
     return get(w, request["id"])
 
@@ -177,7 +155,7 @@ def tell_workspace(w: Writes, request: Mapping[str, Any], *, what: str, cause: s
     next turn reads them in ``read_state`` and its digest. Never raises on a
     refused wake: a thread's own call must not fail because of it."""
     wake_id = f"wsreq:{request['id']}:{what}:{cause}"
-    if w.execute("SELECT 1 FROM hops WHERE wake_id = ?", (wake_id,)).fetchone() is not None:
+    if messages_db.hop_of_wake(w, wake_id) is not None:
         return False                    # told already (a retried call, a redone input)
     short = " ".join(note.split())
     request = move(w, request, state=state or request["state"], outcome=f"{WHAT.get(what, what)}: {short}"[:2000])
@@ -190,8 +168,7 @@ def tell_workspace(w: Writes, request: Mapping[str, Any], *, what: str, cause: s
                        note=note, wake_id=wake_id)
     if coordinator is None:
         return False
-    chat = w.execute("SELECT project_name, project_pid FROM chats WHERE id = ?",
-                     (request["project_chat"],)).fetchone()
+    chat = chats_db.project_name_and_pid(w, request["project_chat"])
     project = (chat[0] or chat[1]) if chat else request["project_chat"]
     where = f" in thread “{thread['title']}” ({thread['ts']})" if thread else ""
     said = (f"Your request {request['id']} to project “{project}” (the owner asked: “{request['excerpt']}”, "

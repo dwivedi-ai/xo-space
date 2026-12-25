@@ -6,6 +6,9 @@ import json
 import time
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
+from app.db.repositories import (
+    approvals as approvals_db, chat_sessions as chat_sessions_db, messages as messages_db, threads as threads_db,
+)
 from services.cowork_agent.storm.engine.admission import Wait
 from services.cowork_agent.storm.records import intents, tasks
 from services.timestamps import parse_ts
@@ -55,25 +58,21 @@ def _derive(conn: sqlite3.Connection | Writes, thread: Mapping[str, Any],
         said = f"{held.value} by the founder ({held.scope})"
         return ("stopped", "failed", said, held.until) if held.value == "stopped" else ("paused", "paused", said,
                                                                                          held.until)
-    session = conn.execute("SELECT paused, status FROM sessions WHERE id = ?", (sid,)).fetchone()
+    session = chat_sessions_db.paused_and_status(conn, sid)
     if session and session[0]:
         return "paused", "paused", session[0], None      # why, as the session keeps it
     running = bool(
-        conn.execute("SELECT 1 FROM turns WHERE session_id = ? AND status = 'running' LIMIT 1", (sid,)).fetchone()
-        or conn.execute("SELECT 1 FROM runs WHERE session_id = ? AND state = 'running' LIMIT 1", (sid,)).fetchone()
+        chat_sessions_db.running_turn(conn, sid)
+        or chat_sessions_db.running_run(conn, sid)
         # Its input is open (the session's own status, written with each of its changes): a turn ended and
         # the CLI's own next one may follow (a worker's end, a stop's re-injected input). Read as stalled, the
         # thread would flash a request for the founder between two turns of one input.
         or (session is not None and session[1] == "running"))
-    queued = conn.execute("SELECT 1 FROM wakes WHERE session_id = ? AND state IN ('queued', 'taken') LIMIT 1",
-                          (sid,)).fetchone() is not None
+    queued = chat_sessions_db.pending_wake(conn, sid) is not None
     task = tasks.of_thread(conn, chat, ts)
     if task is not None and task.state in ("stopped", "cancelled"):
         return "stopped", "failed", f"task {task.state}", None
-    item = conn.execute(
-        f"SELECT kind, title, blocking FROM review_items WHERE chat_id = ? AND thread_ts = ? AND state = 'open' "
-        f"AND (blocking = 1 OR kind IN ({', '.join('?' * len(_ASKS))})) ORDER BY blocking DESC, seq LIMIT 1",
-        (chat, ts, *_ASKS)).fetchone()
+    item = approvals_db.first_waiting_in_thread(conn, chat, ts, _ASKS)
     asked = ("needs_reply" if item[0] == "question" else "needs_approval") if item else None
     if item and item[2]:
         return "waiting", asked, item[1], None
@@ -90,8 +89,7 @@ def _derive(conn: sqlite3.Connection | Writes, thread: Mapping[str, Any],
                 return "waiting", "working", f"starting again after: {error}", None
             return "failed", "failed", f"couldn't start: {error}", None
         return "waiting", "working", "queued input", None
-    card = conn.execute("SELECT card FROM cards WHERE chat_id = ? AND thread_ts = ? ORDER BY seq DESC LIMIT 1",
-                        (chat, ts)).fetchone()
+    card = threads_db.last_card(conn, chat, ts)
     reported = json.loads(card[0]).get("state") if card else None
     # The engine can commit idle before lifecycle commits the next card.
     if reported in _REPORTED and _card_pending(conn, sid):
@@ -102,15 +100,13 @@ def _derive(conn: sqlite3.Connection | Writes, thread: Mapping[str, Any],
         return activity, "needs_reply" if (task.state, reported) == ("done", "needs_reply") else task.state, None, None
     if item:
         return "waiting", asked, item[1], None
-    timer = conn.execute("SELECT note, due_at FROM timers WHERE chat_id = ? AND thread_ts = ? AND state = 'armed' "
-                         "ORDER BY due_at IS NULL, due_at, id LIMIT 1", (chat, ts)).fetchone()
+    timer = threads_db.next_armed_timer(conn, chat, ts)
     if timer:
         return "waiting", shown, timer[0], timer[1]
-    question = conn.execute("SELECT note FROM hops WHERE from_session = ? AND kind = 'ask' AND state <> 'answered' "
-                            "ORDER BY seq LIMIT 1", (sid,)).fetchone()
+    question = messages_db.unanswered_question(conn, sid)
     if question:
         return "waiting", shown, question[0] or "answer from coordinator", None
-    last = conn.execute("SELECT status FROM turns WHERE session_id = ? ORDER BY rowid DESC LIMIT 1", (sid,)).fetchone()
+    last = chat_sessions_db.last_turn_status(conn, sid)
     if reported == "failed" or (last and last[0] == "failed"):
         return "failed", "failed", None, None
     if task is not None:                    # open, and nothing runs or is pending for it
@@ -124,11 +120,7 @@ def _derive(conn: sqlite3.Connection | Writes, thread: Mapping[str, Any],
 
 def _card_pending(conn: sqlite3.Connection | Writes, sid: str | None) -> bool:
     """Whether the last finished turn still needs its input judged."""
-    row = conn.execute(
-        "SELECT coalesce(json_array_length(data, '$.wakes_requeued'), 0) FROM events "
-        "WHERE session_id = ? AND type = 'turn.finished' AND seq > coalesce(("
-        "SELECT json_extract(data, '$.through') FROM events WHERE session_id = ? AND type = 'input.ended' "
-        "ORDER BY seq DESC LIMIT 1), 0) ORDER BY seq DESC LIMIT 1", (sid, sid)).fetchone()
+    row = chat_sessions_db.requeued_by_unjudged_turn(conn, sid)
     return row is not None and row[0] == 0
 
 
@@ -137,22 +129,19 @@ def _gate_wait(conn: sqlite3.Connection | Writes, sid: str) -> Wait | None:
     paid gate, near a limit, the founder), as its last ``queued``
     ``session`` event says; None when it isn't ``queued`` or the event is an
     older build's memory wait."""
-    status = conn.execute("SELECT status FROM sessions WHERE id = ?", (sid,)).fetchone()
+    status = chat_sessions_db.session_status(conn, sid)
     if not status or status[0] != "queued":
         return None
-    row = conn.execute("SELECT data FROM events WHERE session_id = ? AND type = 'session' AND "
-                       "json_extract(data, '$.status') = 'queued' AND coalesce(json_extract(data, '$.reason'), '') "
-                       "<> 'retired' ORDER BY seq DESC LIMIT 1", (sid,)).fetchone()
+    row = chat_sessions_db.last_queued_event(conn, sid)
     return Wait.from_event(json.loads(row[0])) if row else None
 
 
 def _open_failed(conn: sqlite3.Connection | Writes, sid: str) -> tuple[str, bool] | None:
     """(error, retryable) when the cold session's process last failed to open, as its last ``session`` event says."""
-    status = conn.execute("SELECT status FROM sessions WHERE id = ?", (sid,)).fetchone()
+    status = chat_sessions_db.session_status(conn, sid)
     if not status or status[0] != "cold":
         return None
-    row = conn.execute("SELECT data FROM events WHERE session_id = ? AND type = 'session' ORDER BY seq DESC LIMIT 1",
-                       (sid,)).fetchone()
+    row = chat_sessions_db.last_session_event(conn, sid)
     data = json.loads(row[0]) if row else {}
     if data.get("reason") != "open_failed":
         return None
@@ -223,12 +212,11 @@ class Publisher:
 
             def publish(w: Writes) -> None:
                 if everything:
-                    places.update(w.execute("SELECT chat_id, ts FROM threads WHERE resolved_at IS NULL").fetchall())
+                    places.update(threads_db.unresolved(w))
                 for chat_id in chats:
-                    places.update(w.execute("SELECT chat_id, ts FROM threads WHERE chat_id = ? "
-                                            "AND resolved_at IS NULL", (chat_id,)).fetchall())
+                    places.update(threads_db.unresolved_in_chat(w, chat_id))
                 for sid in sessions:
-                    places.update(w.execute("SELECT chat_id, ts FROM threads WHERE session_id = ?", (sid,)).fetchall())
+                    places.update(threads_db.places_of_session(w, sid))
                 for chat_id, ts in sorted(places):
                     thread = rows.get_thread(w, chat_id, ts)
                     if thread is None or rows.deleted(w, chat_id, ts) is not None:

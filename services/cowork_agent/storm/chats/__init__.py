@@ -22,6 +22,8 @@ import re
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable, Mapping, TypeVar
 
+from app.db.repositories import (approvals as approvals_db, chat_sessions as chat_sessions_db, chats as chats_db,
+                                 messages as messages_db)
 from services import project_management
 from services.cowork_agent import project_layout
 from services.cowork_agent.adapters import contract as c
@@ -72,15 +74,13 @@ class _SettingMoved(Exception):
 
 def chat_permissions(conn, chat_id: str) -> str | None:
     """The project's saved permission mode, None when unset (Auto)."""
-    row = conn.execute("SELECT permissions FROM intelligence WHERE scope = 'chat' AND scope_id = ?",
-                       (chat_id,)).fetchone()
+    row = chats_db.chat_permission_mode(conn, chat_id)
     return row[0] if row else None
 
 
 def live_coordinator(conn, chat_id: str) -> str | None:
     """The chat's live coordinator session, if it has one (store read)."""
-    row = conn.execute("SELECT id FROM sessions WHERE chat_id = ? AND role LIKE '%-coordinator' AND retired_at IS NULL "
-                       "ORDER BY seq DESC LIMIT 1", (chat_id,)).fetchone()
+    row = chat_sessions_db.live_coordinator_session(conn, chat_id)
     return row[0] if row else None
 
 
@@ -306,8 +306,7 @@ class Chats:
         return found
 
     async def workspace(self) -> dict[str, Any]:
-        found = await self.engine.store.read(
-            lambda conn: conn.execute(f"SELECT {rows.CHAT_COLUMNS} FROM chats WHERE kind = 'workspace'").fetchone())
+        found = await self.engine.store.read(chats_db.workspace_chat)
         return rows.chat_view(found) if found else await self.engine.write(rows.workspace_chat)
 
     async def project(self, name: str) -> dict[str, Any]:
@@ -315,9 +314,8 @@ class Chats:
         if name not in await asyncio.to_thread(project_folders):
             raise ChatRefused("no_such_project", f"There is no project {name!r} in the workspace.", status=404)
         pid = (await self.pid_keys())[name]
-        known = await self.engine.store.read(lambda conn: conn.execute(
-            f"SELECT {rows.CHAT_COLUMNS} FROM chats WHERE kind = 'project' AND project_pid = ? AND project_name = ?",
-            (pid or name, name)).fetchone())
+        known = await self.engine.store.read(lambda conn: chats_db.project_chat_by_pid_and_name(
+            conn, pid or name, name))
         if known is not None:
             return rows.chat_view(known)
         chat, _created = await self.engine.write(lambda w: rows.project_chat(w, name=name, pid=pid))
@@ -326,8 +324,7 @@ class Chats:
     async def pid_keys(self) -> dict[str, str | None]:
         """Every project folder's chat key (``pid_keys``)."""
         pids = await asyncio.to_thread(lambda: {n: project_pid(n) for n in project_folders()})
-        holders = await self.engine.store.read(lambda conn: dict(conn.execute(
-            "SELECT project_pid, project_name FROM chats WHERE kind = 'project'").fetchall()))
+        holders = await self.engine.store.read(lambda conn: dict(chats_db.project_names_by_pid(conn)))
         return pid_keys(pids, holders)
 
     @staticmethod
@@ -385,9 +382,7 @@ class Chats:
         def retire(w: Writes) -> tuple[str, list[str]] | None:
             retired = rows.retire_project_chat(w, name=name, pid=pid)
             if retired is not None and self.queue is not None:
-                marks = ", ".join("?" * len(retired[1]))
-                for (item,) in w.execute(f"SELECT id FROM review_items WHERE state = 'open' AND session_id IN "
-                                         f"({marks})", retired[1]).fetchall():
+                for (item,) in approvals_db.open_items_of_sessions(w, retired[1]):
                     self.queue.withdraw(w, item, "retired")
             return retired
         retired = await self.engine.write(retire)
@@ -506,8 +501,7 @@ class Chats:
         runtime = self.engine.runtime(session["agent"])
         changed = False
         if runtime is not None:
-            stored = await self.engine.store.read(lambda conn: conn.execute(
-                "SELECT spec FROM sessions WHERE id = ?", (session_id,)).fetchone()[0])
+            stored = await self.engine.store.read(lambda conn: chat_sessions_db.session_spec(conn, session_id)[0])
             fresh = self._preset(chat, session["agent"], runtime, Intelligence())
             changed = fresh.fingerprint != presets.fingerprint(spec_from_json(stored))
         features = runtime.features() if runtime is not None else None
@@ -603,8 +597,7 @@ class Chats:
             if root is not None:
                 root(w)
             if persona is not None:
-                w.execute("UPDATE messages SET extra = json_set(extra, '$.persona', json(?)) WHERE id = ?",
-                          (json.dumps(persona_record(persona)), ts))
+                messages_db.set_message_persona(w, ts, json.dumps(persona_record(persona)))
             if rows.get_thread(w, chat["id"], ts) is not None:
                 raise ChatRefused("thread_exists", "That message already has a thread; send it a follow-up "
                                                    "instead.", status=409)
@@ -616,10 +609,8 @@ class Chats:
             pinned = bool(intelligence.model or intelligence.effort)
             if pinned or permissions:
                 # A row holding only the thread's own mode pins no agent, model or effort.
-                w.execute("INSERT INTO intelligence (scope, scope_id, agent, model, effort, permissions, set_by, "
-                          "set_at) VALUES ('thread', ?, ?, ?, ?, ?, ?, ?)",
-                          (thread_scope(chat["id"], ts), agent if pinned else None, intelligence.model,
-                           intelligence.effort, permissions, chosen_by, w.now))
+                chats_db.add_thread_intelligence(w, thread_scope(chat["id"], ts), agent if pinned else None,
+                                                 intelligence.model, intelligence.effort, permissions, chosen_by, w.now)
             out.append(also(w, session_id, note))
         await self.engine.create_session(result.spec, agent=agent, role=result.role, preset=preset,
                                          chat_id=chat["id"], thread_ts=ts, requires=result.requires, also=create)
@@ -680,9 +671,7 @@ class Chats:
             return exc
 
     async def _pin(self, scope: str, scope_id: str) -> dict[str, Any]:
-        row = await self.engine.store.read(lambda conn: conn.execute(
-            "SELECT agent, model, effort FROM intelligence WHERE scope = ? AND scope_id = ?",
-            (scope, scope_id)).fetchone())
+        row = await self.engine.store.read(lambda conn: chats_db.intelligence_pin(conn, scope, scope_id))
         return dict(zip(("agent", "model", "effort"), row)) if row else {}
 
     async def runtime_policy(self, chat: Mapping[str, Any] | None) -> runtime_policy.Policy:
