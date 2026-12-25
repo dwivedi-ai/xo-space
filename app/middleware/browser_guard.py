@@ -365,6 +365,15 @@ def coder_host_suffix(template: str | None = None) -> str | None:
     return suffix if suffix.startswith("--") or suffix.startswith(".") else None
 
 
+def _short_coder_suffix(suffix: str) -> str | None:
+    """The same hosts without the agent's name (``--ws--me.coder.example.com``),
+    which Coder also answers under. Only from the full form: anything shorter
+    would name another workspace."""
+    label, dot, domain = suffix.partition(".")
+    parts = label.split("--")                                   # "", agent, workspace, owner
+    return f"--{parts[2]}--{parts[3]}{dot}{domain}" if len(parts) == 4 and not parts[0] and all(parts[1:]) else None
+
+
 def _addressed(request: Request) -> tuple[str, int | None] | None:
     """Host and port the request was sent to, else None."""
     try:
@@ -442,7 +451,7 @@ def read_host_allowed(request: Request) -> bool:
     - a host:port that an entry of the CORS allow list (``ALLOWED_ORIGINS``)
       names, which this API already trusts with its answers;
     - this workspace's own Coder app hosts (one label, then the suffix of
-      ``VSCODE_PROXY_URI``), without a port.
+      ``VSCODE_PROXY_URI``, with or without the agent's name), without a port.
 
     Any other name is refused, whatever its port: open Space through
     another hostname by adding its origin to ``ALLOWED_ORIGINS``.
@@ -459,9 +468,12 @@ def read_host_allowed(request: Request) -> bool:
                                                           or port == parsed[2]):
             return True
     suffix = coder_host_suffix()
-    if suffix and port is None and host.endswith(suffix):
-        label = host[: -len(suffix)]
-        return bool(label) and "." not in label and all(c.isalnum() or c == "-" for c in label)
+    if suffix is None or port is not None:
+        return False
+    for ending in (suffix, _short_coder_suffix(suffix)):
+        if ending and host.endswith(ending):
+            label = host[: -len(ending)]
+            return bool(label) and "." not in label and all(c.isalnum() or c == "-" for c in label)
     return False
 
 

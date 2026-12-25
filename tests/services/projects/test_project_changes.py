@@ -431,11 +431,20 @@ class ReadHostTests(unittest.TestCase):
             self.assertFalse(self.allowed("5002--main--ws--me.coder.example.com:8443"))
             self.assertFalse(self.allowed("evil.5002--main--ws--me.coder.example.com"), "one label only")
             self.assertFalse(self.allowed("other--main--ws--you.coder.example.com"))
+            self.assertTrue(self.allowed("xo-space--ws--me.coder.example.com"), "the same app without the agent's name")
+            for other in ("xo-space--ws--you", "xo-space--other--me", "xo-space--me", "--ws--me", "ws--me",
+                          "evil.xo-space--ws--me"):
+                self.assertFalse(self.allowed(f"{other}.coder.example.com"), other)
+            self.assertFalse(self.allowed("xo-space--ws--me.coder.example.com:8443"))
+            self.assertFalse(self.allowed("xo-space--ws--me.evil.example.com"))
             self.assertFalse(self.allowed("attacker.example:5002"))
             self.assertFalse(self.allowed("attacker.example"), "a name without a port is no longer enough")
             self.assertTrue(self.allowed("box.lan:5002", trusted=("http://box.lan:5002",)))
         with mock.patch.dict(os.environ, {"VSCODE_PROXY_URI": ""}):
             self.assertFalse(self.allowed("5002--main--ws--me.coder.example.com"), "outside Coder: not listed")
+        with mock.patch.dict(os.environ, {"VSCODE_PROXY_URI": "https://{{port}}--ws--me.coder.example.com"}):
+            self.assertTrue(self.allowed("xo-space--ws--me.coder.example.com"))
+            self.assertFalse(self.allowed("xo-space--me.coder.example.com"), "a short form has no shorter one")
 
 
 if __name__ == "__main__":
