@@ -11,12 +11,12 @@ from app.workers.worker import Worker
 
 
 def _ready() -> bool:
-    from services.cowork_agent.connectors.composio import byo_key, service
+    from app.integrations.composio import byo_key, service
     return byo_key.configured() and bool(service.gateway_install_agents())
 
 
 def _run():
-    from services.cowork_agent.connectors.composio.service import gateway_reconcile_loop
+    from app.integrations.composio.service import gateway_reconcile_loop
     return gateway_reconcile_loop()
 
 

@@ -21,18 +21,18 @@ from app.lifespan import lifespan
 from app.middleware import add_middleware
 from app.routers.agents.gateway import router as gateway_router
 from app.routers.health import router as health_router
-from routers import ui
-from routers.advisory import router as advisory_router
-from routers.auth.auth import router as auth_router
-from routers.cowork_agent import all_routers as cowork_agent_routers
-from routers.schedules import router as schedules_router
-from routers.space import router as space_router
-from routers.status.channels import router as channels_router
-from routers.status.models import router as models_router
-from routers.status.providers import router as providers_router
-from routers.telemetry_sources import router as telemetry_sources_router
-from routers.xo_data import router as xo_data_router
-from utils.local_port import LocalPortsUnavailableError, resolve_server_port
+from app.routers import ui
+from app.routers.limits import router as advisory_router
+from app.routers.auth import router as auth_router
+from app.routers.mount import all_routers as cowork_agent_routers
+from app.routers.chat.schedules import router as schedules_router
+from app.routers.space import router as space_router
+from app.routers.agents.channels_status import router as channels_router
+from app.routers.agents.models_status import router as models_router
+from app.routers.agents.providers_status import router as providers_router
+from app.routers.telemetry_sources import router as telemetry_sources_router
+from app.routers.space_files import router as xo_data_router
+from app.core.local_port import LocalPortsUnavailableError, resolve_server_port
 
 
 def create_app() -> FastAPI:

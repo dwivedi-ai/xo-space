@@ -8,22 +8,22 @@ from app.workers.worker import Worker
 
 
 def _enabled() -> bool:
-    from services.connections.poller import poller_enabled
+    from app.services.connections.sync import poller_enabled
     return poller_enabled()
 
 
 def _ready() -> bool:
-    from services.connections.store import list_configured
+    from app.services.connections.store import list_configured
     return bool(list_configured())
 
 
 def _run():
-    from services.connections.poller import start_connections_poller
+    from app.services.connections.sync import start_connections_poller
     return start_connections_poller()
 
 
 def _started() -> str:
-    from services.connections.poller import tick_seconds
+    from app.services.connections.sync import tick_seconds
     return f"Connections poller: background task started ({tick_seconds():.0f}s tick)"
 
 

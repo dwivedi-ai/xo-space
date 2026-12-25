@@ -11,7 +11,7 @@ The default workspace is `~/xo-workspace`, separate from Codex's plugin cache.
 Keep the server's task/terminal running; ask Codex to open Space to start it again.
 Existing installs retain their backend and configuration. A working authenticated
 Codex CLI is required for agent chat (`CODEX_CLI_PATH` supports a bundled CLI).
-See the [Codex plugin guide](plugins/quirq/README.md) for supported environments,
+See the [Codex plugin guide](plugins/codex/README.md) for supported environments,
 branch selection, updates, removal and troubleshooting.
 
 ## From a terminal

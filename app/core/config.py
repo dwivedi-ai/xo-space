@@ -84,7 +84,7 @@ def _settings_file(configured: str, new: Path, old: Path) -> str:
     """The file to load: the configured path, else its new home. When that is
     the new home and it does not exist yet, the file from before the state
     root had folders is read instead: the move into settings/ and secrets/
-    happens at start (services/storage/layout.py), after this load."""
+    happens at start (app/core/storage/layout.py), after this load."""
     path = Path(configured).expanduser() if configured else new
     if path == new and not path.is_file() and old.is_file():
         return str(old)

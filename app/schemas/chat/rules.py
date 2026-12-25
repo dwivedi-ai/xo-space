@@ -7,7 +7,7 @@ from typing import Literal, Optional
 from pydantic import Field, model_validator
 
 from app.schemas.common import ForbidExtra
-from services.cowork_agent.storm.review.rules import Match
+from app.services.policy.rules import Match
 
 
 class McpTool(ForbidExtra):

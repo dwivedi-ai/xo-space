@@ -42,7 +42,7 @@ def _enabled() -> bool:
 
 
 def _run():
-    from services.cowork_agent.visualizer.watcher import start_watcher
+    from app.services.activity.watcher import start_watcher
     return start_watcher()
 
 

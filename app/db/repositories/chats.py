@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 if TYPE_CHECKING:
     import sqlite3
 
-    from services.cowork_agent.storm.engine.ports import Writes
+    from app.db.transaction import Writes
 
 CHAT_COLUMNS = "id, kind, project_pid, project_name, created_at, settings, retired_at"
 

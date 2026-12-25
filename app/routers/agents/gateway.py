@@ -5,19 +5,19 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from app.core.paths import agent_dir
-from utils.commands import run
+from app.core.commands import run
 
 router = APIRouter()
 
 
 @router.post("/gateway/restart")
 async def gateway_restart():
-    """Restart the active agent's gateway via its ``config/agents/<agent>/agent.sh``.
+    """Restart the active agent's gateway via its ``app/agents/<agent>/agent.sh``.
 
     Resolves the script from ``space_agent()`` rather than hardcoding a
     backend; agents without an ``agent.sh`` return 404.
     """
-    from services.cowork_agent.registry.agent_registry import space_agent
+    from app.agents.shared.registry.manifests import space_agent
     agent = space_agent()
     script = (agent_dir(agent) / "agent.sh").resolve()
     if not script.exists() or not script.is_file():

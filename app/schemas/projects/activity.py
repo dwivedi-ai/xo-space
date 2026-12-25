@@ -6,11 +6,9 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
-from services.cowork_agent.visualizer.peers_store import (
-    VALID_ROLES as _PEER_ROLES,
-)
-from services.cowork_agent.visualizer.todo_status import TodoStatus
-from services.cowork_agent.visualizer.workitem_projection import (
+from app.services.projects.metadata.peers_store import VALID_ROLES as _PEER_ROLES
+from app.services.projects.metadata.todo_status import TodoStatus
+from app.services.issues.projection import (
     ISSUE_STATE_REASONS as _ISSUE_STATE_REASONS,
     ISSUE_STATES as _ISSUE_STATES,
 )

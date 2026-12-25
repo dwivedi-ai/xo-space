@@ -48,7 +48,7 @@ Welcome, in rough order of how much they help:
 - **Docs corrections** where a page says something the code no
   longer does.
 - **Connectors** (Google Drive, OneDrive, GitHub, and Vercel live in
-  `routers/cowork_agent/connectors/` + `services/cowork_agent/connectors/`).
+  `app/routers/integrations/` + `app/integrations/`).
 
 Things we will push back on, so you don't spend time on them first:
 
@@ -141,7 +141,7 @@ gitignored. To boot a specific backend:
 AGENT_NAME=claude_code venv/bin/python server.py   # or codex, opencode, grok_build, openclaw, hermes, antigravity
 ```
 
-The server runs its boot hooks (`config/agents/<name>/setup.sh`,
+The server runs its boot hooks (`app/agents/<name>/setup.sh`,
 `scripts/install_shared_deps.sh`) on every start; set
 `QUIRQ_SKIP_BOOT_INSTALL=1` if you do not want them installing anything on a
 dev box (the installer sets it by default).
@@ -154,13 +154,13 @@ review, and some by tests.
 1. **The modularity invariant.** Core code never names a specific agent
    (`claude_code`, `codex`, `opencode`, `grok_build`, `openclaw`, `hermes`,
    `antigravity`). Agent-specific
-   code lives in exactly two trees: `services/cowork_agent/adapters/<name>/`
-   and `config/agents/<name>/`. Everything else
+   code lives in exactly two trees: `app/agents/<name>/`
+   and `app/agents/<name>/`. Everything else
    resolves the active agent from `AGENT_NAME` through one seam,
-   `services/cowork_agent/adapters/loader.py`. The only sanctioned core
+   `app/agents/shared/loader.py`. The only sanctioned core
    literal is the `opencode` safe-boot default in `registry/agent_registry.py`
    (plus the short frozen allowlist in DEVELOPING.md §6).
-2. **Thin routers, logic in services.** Endpoints in `routers/` are HTTP
+2. **Thin routers, logic in services.** Endpoints in `app/routers/` are HTTP
    handlers; behaviour lives in `services/`. Routers import services, never
    the reverse. BFF route modules do no path work at all.
 3. **The project folder is sacred.** Nothing goes into `<XO root>/<project>/`
@@ -168,7 +168,7 @@ review, and some by tests.
    Conversations stay in each runtime's own home (`~/.claude/`, `~/.codex/`,
    `~/.openclaw/`, `~/.hermes/`, …).
 4. **`.xo/` belongs to the watcher.** Only
-   `services/cowork_agent/visualizer/{sinks,workspace}/` write it; everything
+   `app/services/activity/{sinks,workspace}/` write it; everything
    else — endpoints, the UI, agents — reads. Anything else written there is
    overwritten on the next tick.
 5. **Backward compatibility.** Endpoint paths, request schemas, and response
@@ -185,13 +185,13 @@ review, and some by tests.
 ```
 server.py                      what is started; it only runs app/
 app/                           app wiring (main.py), start and stop order (lifespan.py), core/, middleware/, workers/
-routers/                       HTTP only — cowork_agent/ (/api/*), auth/, status/, space.py, xo_data.py
+app/routers/                       HTTP only — cowork_agent/ (/api/*), auth/, status/, space.py, xo_data.py
 services/cowork_agent/         the broker: engine, adapters/, registry/, connectors/, visualizer/, xo_projects_sync/
-config/agents/<name>/          per-runtime manifest, capabilities, settings, setup.sh
+app/agents/<name>/          per-runtime manifest, capabilities, settings, setup.sh
 install/ui-build.json          names the xo-coworker build Space serves at / (the UI's source is in that repo)
 install.sh · cowork-api.sh        the two ways to run it from a checkout
 tests/                         xo-space's own unittest suite
-plugin/ · plugins/quirq/       Claude Code / Codex bundles (shared discovery checked by scripts/check_plugin_sync.sh)
+plugins/claude_code/ · plugins/codex/       Claude Code / Codex bundles (shared discovery checked by scripts/check_plugin_sync.sh)
 .agents/plugins/marketplace.json  Codex repository marketplace
 ```
 
@@ -199,8 +199,8 @@ DEVELOPING.md §2 has the full, annotated map.
 
 ### Adding a runtime ("drop two folders")
 
-No core edits. `config/agents/<name>/manifest.json` + `capabilities.json`, and
-`services/cowork_agent/adapters/<name>/` with a `runtime/` package that
+No core edits. `app/agents/<name>/manifest.json` + `capabilities.json`, and
+`app/agents/<name>/` with a `runtime/` package that
 implements the runtime contract (`adapters/contract.py`) and a `lifecycle/`
 package for install and sign-in. Add only the optional capabilities you need
 (`usage`, `sessions`, `models_status`, …); the rest degrade to empty/501. Boot it with
@@ -239,7 +239,7 @@ done
 #    no network, no venv, no server.
 bash tests/install_sh_harness.sh
 
-# 5. If you touched plugin/ or .agents/: the two bundles must match.
+# 5. If you touched plugins/claude_code/ or .agents/: the two bundles must match.
 ./scripts/check_plugin_sync.sh
 ```
 

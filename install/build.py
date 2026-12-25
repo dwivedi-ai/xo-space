@@ -43,7 +43,7 @@ WHEEL_PLATFORMS = {
 
 #: Files of the repo that a running Space never reads.
 LEFT_OUT_FOLDERS = (".claude-plugin/", ".github/", ".agents/plugins/", "brand/screenshots/", "infra/",
-                    "install/tests/", "plugin/", "plugins/", "tests/")
+                    "install/tests/", "plugins/", "tests/")
 LEFT_OUT_FILES = {
     ".dockerignore", ".env.example", ".gitattributes", ".gitignore", "Dockerfile", "cowork-api.sh",
     "install.sh", "pytest.ini", "requirements-dev.txt", "requirements.txt", "uninstall.sh",

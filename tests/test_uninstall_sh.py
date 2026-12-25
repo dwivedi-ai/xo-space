@@ -9,7 +9,7 @@ daemon tmp dir is redirected, so nothing on the real machine is inspected,
 killed, or removed.
 
 Needs a POSIX host (skipped elsewhere) with bash, and git for the
-dirty-checkout case; a missing one fails the test (tests/required_tools.py).
+dirty-checkout case; a missing one fails the test (tests/kits/required_tools.py).
 The harness prints one PASS/FAIL line per case.
 """
 
@@ -20,7 +20,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from tests.required_tools import clean_env, require_tools
+from tests.kits.required_tools import clean_env, require_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = ROOT / "tests" / "uninstall_sh_harness.sh"
@@ -31,7 +31,7 @@ class UninstallShTests(unittest.TestCase):
     def test_harness_passes(self) -> None:
         bash = require_tools(self, "bash", "git")["bash"]
         # Run the harness with the installation roots scrubbed from the
-        # environment. ``services/cowork_agent/registry/settings.py`` calls
+        # environment. ``app/agents/shared/registry/settings.py`` calls
         # ``load_dotenv()`` at import time, so merely importing any module
         # that reaches it pushes this developer's ``.env`` — including
         # ``XO_PROJECTS_ROOT`` and ``QUIRQ_STATE_ROOT`` — into ``os.environ``

@@ -7,7 +7,7 @@ from typing import Optional
 from pydantic import Field
 
 from app.schemas.common import EffortId, ForbidExtra
-from services.cowork_agent.storm import runtime_policy
+from app.services.engine import agent_choice as runtime_policy
 
 
 class RuntimePolicy(ForbidExtra):

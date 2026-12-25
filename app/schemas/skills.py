@@ -5,7 +5,7 @@ from typing import Optional
 from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.common import ForbidExtra
-from services.cowork_agent import skill_sources
+from app.services.skills import sources as skill_sources
 
 
 class InstallRequest(BaseModel):

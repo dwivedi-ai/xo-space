@@ -3,7 +3,7 @@
 :data:`START` runs top to bottom before the first request is answered,
 :data:`STOP` top to bottom after the last one. Each entry is a small step below;
 the background tasks among them are in ``app/workers/``. The order is held by
-``tests/test_start_stop_order.py``: what a step needs has to come before it.
+``tests/startup/test_start_stop_order.py``: what a step needs has to come before it.
 
 A step that only costs a feature when it fails says so and lets the server
 start; one that raises stops the start.
@@ -28,9 +28,9 @@ from app.core.config import STAGE
 from app.core.paths import REPO_ROOT, quirq_state_dir, xo_projects_root
 from app.workers import hosted_installs, sign_in
 from app.workers.registry import Workers
-from routers import ui
-from routers.auth.auth import get_auth_state, get_auth_token
-from services.swarm_api import base_url as swarm_base_url
+from app.routers import ui
+from app.routers.auth import get_auth_state, get_auth_token
+from app.integrations.swarm_api import base_url as swarm_base_url
 
 #: How long a busy thread may keep the others waiting (Python's own default is
 #: 5 ms). Saving one step of an agent passes between the event loop and the
@@ -102,10 +102,10 @@ async def install_pointer(running: Running) -> None:
 
 async def state_layout(running: Running) -> None:
     """Move machine-local files from where earlier releases kept them into the
-    state root's folders (services/storage/migrations.py), before agent
+    state root's folders (app/core/storage/migrations.py), before agent
     setup, the watcher or any poller reads or writes one. Never raises."""
     try:
-        from services.storage.migrations import migrate_layout
+        from app.core.storage.migrations import migrate_layout
         moves = migrate_layout()
         if moves:
             print(f"   State layout: moved {len(moves)} file(s) or folder(s) into place")
@@ -115,10 +115,10 @@ async def state_layout(running: Running) -> None:
 
 async def ui_writer_key(running: Running) -> None:
     """The key the coworker UI's proxy adds to a file save
-    (services/project_files/writer_key.py): made before traffic, so the
+    (app/services/projects/files/writer_key.py): made before traffic, so the
     proxy finds it on its first save."""
     try:
-        from services.project_files import writer_key
+        from app.services.projects.files import writer_key
         writer_key.ensure()
     except Exception as exc:
         print(f"⚠️ UI writer key not made (a UI served by xo-coworker's own server can't save until it is): {exc}")
@@ -146,7 +146,7 @@ async def say_what_starts(running: Running) -> None:
     source = get_auth_state().get("token_source", "none")
     print(f"   Chat API auth: {'enabled (' + source + ')' if token else 'not set'}")
     print(f"   Stage: {STAGE}")
-    from services.cowork_agent.registry.agent_registry import installed_runtimes
+    from app.agents.shared.registry.manifests import installed_runtimes
     print(f"   Agents installed: {', '.join(m.name for m in installed_runtimes()) or 'none'}")
 
 
@@ -162,7 +162,7 @@ async def start_link(running: Running) -> None:
 async def rclone(running: Running) -> None:
     """The daemon of the gdrive/onedrive connectors; non-fatal if rclone isn't installed."""
     try:
-        from services.cowork_agent.connectors.gdrive import ensure_rclone_running
+        from app.integrations.gdrive import ensure_rclone_running
         await ensure_rclone_running()
         print("   rclone daemon: started for gdrive/onedrive connectors")
     except Exception as exc:
@@ -173,7 +173,7 @@ async def gnupg(running: Running) -> None:
     """Only looks (xo-projects-sync needs it), so a missing tool shows here
     and not first as a confused 500 on the first /setup attempt."""
     try:
-        from services.cowork_agent.xo_projects_sync.crypto import check_gpg_available
+        from app.services.backup.crypto import check_gpg_available
         check_gpg_available()
         print("   gnupg: available (xo-projects-sync ready)")
     except Exception as exc:
@@ -183,7 +183,7 @@ async def gnupg(running: Running) -> None:
 async def bundled_skills(running: Running) -> None:
     """Install the checkout's own skills into every agent's skill folder."""
     try:
-        from services.cowork_agent.skill_installer import install_xo_skills
+        from app.services.skills.installer import install_xo_skills
         install_xo_skills()
     except Exception as exc:
         print(f"⚠️ Skill install failed (non-fatal): {exc}")
@@ -192,7 +192,7 @@ async def bundled_skills(running: Running) -> None:
 async def xo_json(running: Running) -> None:
     """Write <projects root>/.xo/xo.json (static defaults), then seed its live status in the background."""
     try:
-        from services.xo_manifest import write_static_manifest
+        from app.agents.shared.xo_manifest import write_static_manifest
         await write_static_manifest()
     except Exception as exc:
         print(f"⚠️ xo.json: setup failed (non-fatal): {exc}")
@@ -203,7 +203,7 @@ async def xo_json(running: Running) -> None:
 async def tier_migration(running: Running) -> None:
     """One-time (docs/syncplan.md §9, T21)."""
     try:
-        from services.cowork_agent.visualizer.migrate import migrate_runtime_layout
+        from app.services.activity.migrate import migrate_runtime_layout
         migrated = migrate_runtime_layout()
         if migrated:
             print(f"   Tier migration: updated {migrated} project(s)")
@@ -213,11 +213,11 @@ async def tier_migration(running: Running) -> None:
 
 async def advisory(running: Running) -> None:
     """The space advisory: live facts on usage, paid usage, the machine and
-    each session, read with no model call (services/advisory). Before the
+    each session, read with no model call (app/services/limits). Before the
     engine, which pushes what its turns see into it. Without it its routes
     answer with every fact unknown."""
     try:
-        from services import advisory as service
+        from app.services import limits as service
         running.advisory = service.current()
         running.advisory.start()
         print("   Space advisory: sampling the machine, reading usage with no model call")
@@ -229,8 +229,8 @@ async def project_files(running: Running) -> None:
     """The events Space says as files change, and the watcher that sees every
     change (one per project with a viewer or a running session). Space-level:
     they run with or without an agent engine."""
-    from services.project_files import events
-    from services.project_files.watch import watch
+    from app.services.projects.files import events
+    from app.services.projects.files.watch import watch
     events.start(asyncio.get_running_loop())
     watch.start(asyncio.get_running_loop())
 
@@ -253,20 +253,21 @@ async def agent_engine(running: Running) -> None:
     turn starts with what its threads did since its last one. Agent jobs
     run from here on: the scheduler hands their fires to storm."""
     try:
-        from services.cowork_agent.storm import chats as storm_chats
-        from services.cowork_agent.storm import jobs as storm_jobs, runtime_policy
-        from services.cowork_agent.storm import stream as storm_stream
-        from services.cowork_agent.storm.chats.conversation import Conversation
-        from services.cowork_agent.storm.chats.digest import SinceLastTurn
-        from services.cowork_agent.storm.chats.recycle import Replacement
-        from services.cowork_agent.storm.review import queue as storm_review
-        from services.cowork_agent.storm.review.integrity_watch import IntegrityWatch
-        from services.cowork_agent.storm.chats.shared import LateShares
-        from services.cowork_agent.storm.chats.summaries import Summaries
-        from services.cowork_agent.storm.file_versions import FileVersions
-        from services.cowork_agent.storm.made import Made
-        from services.cowork_agent.storm.person_edits import PersonEdits
-        from services.cowork_agent.storm.worktrees.service import Worktrees
+        from app.services.chats import service as storm_chats
+        from app.services.schedules import jobs as storm_jobs
+        from app.services.engine import agent_choice as runtime_policy
+        from app.services import stream as storm_stream
+        from app.services.chats.conversation import Conversation
+        from app.services.chats.coordinators.digest import SinceLastTurn
+        from app.services.chats.coordinators.recycle import Replacement
+        from app.services.approvals import queue as storm_review
+        from app.services.approvals.integrity_watch import IntegrityWatch
+        from app.services.chats.messages.shared import LateShares
+        from app.services.chats.threads.summaries import Summaries
+        from app.services.worktrees.file_versions import FileVersions
+        from app.services.chats.artifacts import Made
+        from app.services.worktrees.person_edits import PersonEdits
+        from app.services.worktrees.service import Worktrees
         running.engine = parts = SimpleNamespace(
             stream=storm_stream, chats=storm_chats, jobs=storm_jobs, review=storm_review,
             trees=None, made=None, file_versions=None, summaries=None, late_shares=None, integrity=None)
@@ -306,7 +307,7 @@ async def agent_engine(running: Running) -> None:
 async def loop_watchdog(running: Running) -> None:
     """Logs the stack of whatever blocks the event loop for QUIRQ_LOOP_STALL_S
     (default 2 s; 0 turns it off): every request freezes while it does."""
-    from services import loop_watchdog as watchdog
+    from app.core import loop_watchdog as watchdog
     if watchdog.start() is not None:
         print(f"   Loop watchdog: logs stalls of {watchdog.threshold_s():g}s or more")
 
@@ -352,7 +353,7 @@ START: tuple[Step, ...] = (
 
 
 async def stop_loop_watchdog(running: Running) -> None:
-    from services import loop_watchdog as watchdog
+    from app.core import loop_watchdog as watchdog
     await watchdog.stop()
 
 
@@ -380,8 +381,8 @@ async def stop_what_writes_files(running: Running) -> None:
 
 
 async def stop_project_files(running: Running) -> None:
-    from services.project_files import events
-    from services.project_files.watch import watch
+    from app.services.projects.files import events
+    from app.services.projects.files.watch import watch
     await watch.stop()
     await events.stop()
 
@@ -408,7 +409,7 @@ async def stop_terminals(running: Running) -> None:
     hangs up the shells when this process exits anyway, but not every shell
     passes that on to its background jobs."""
     try:
-        from services.terminal.sessions import registry
+        from app.services.terminal.shells import registry
         await asyncio.wait_for(registry.close_all(grace=1.0), timeout=5)
     except Exception as e:
         print(f"⚠️ Terminals did not all close (non-fatal): {e}")
@@ -418,7 +419,7 @@ async def stop_launchpad(running: Running) -> None:
     """Stop Launchpad deploys and watches: their events go to this process, so
     they cannot outlive it. A stopped deploy is safe to run again."""
     try:
-        from services.launchpad import runs
+        from app.services.launchpad import runs
         await asyncio.wait_for(runs.shutdown(), timeout=10)
     except Exception as e:
         print(f"⚠️ Launchpad runs did not all stop (non-fatal): {e}")
@@ -428,7 +429,7 @@ async def stop_clones(running: Running) -> None:
     """Stop running clones: git is this process's child, and its staging
     folder is removed as it stops."""
     try:
-        from services import project_clones
+        from app.services.projects import clones as project_clones
         await project_clones.shutdown()
     except Exception as e:
         print(f"⚠️ Clones did not all stop (non-fatal): {e}")

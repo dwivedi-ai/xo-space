@@ -27,11 +27,11 @@ Every request goes through this one system: `/api/chat/*` and the rest of
 server.py                         what is started (`python server.py`, `server:app`); everything is in app/
 app/
   main.py                         builds the app: middleware, routers; run() serves it
-  lifespan.py                     what starts and stops, in which order (tests/test_start_stop_order.py)
+  lifespan.py                     what starts and stops, in which order (tests/startup/test_start_stop_order.py)
   core/                           config.py (loads the environment), paths.py (where the program's and the
                                     user's files are; nothing else counts folders), version.py
   middleware/                     what every request passes
-  routers/                        the endpoints that used to be in server.py
+  app/routers/                        the endpoints that used to be in server.py
   workers/                        one file per background task; registry.py is the table of them
 
 config/
@@ -43,8 +43,8 @@ config/
 app/schemas/                      the request and answer forms (Pydantic), one file per subject;
                                     route files import them
 
-routers/                          broker routes only, NO agent branching
-  auth/                           identity: auth.py (sign-in is services/runtime_lifecycle)
+app/routers/                          broker routes only, NO agent branching
+  auth/                           identity: auth.py (sign-in is app/agents/shared/lifecycle)
   status/                         broker status via dynamic dispatch: models.py, channels.py, providers.py
   cowork_agent/                   the /api/* frontend surface
     chat.py sessions.py agents.py config.py channels.py usage.py files.py …
@@ -67,7 +67,7 @@ services/                         Placement rule: only what is specific to runni
   inbox/                          the Space Inbox (a property of the Space, not of any agent): store
                                     (~/.quirq/inbox/inbox.json read/write, retention) feeders (timeline,
                                     todos, sharing, issues, connections) service (the router-facing
-                                    surface); routes in routers/cowork_agent/bff/inbox.py
+                                    surface); routes in app/routers/inbox.py
   connections/                    connections polling for the Inbox (a property of the Space): store
                                     (~/.quirq/connections/<toolkit>/ config, state, events)
                                     collectors (the read-only catalog per toolkit) mcp_client
@@ -75,7 +75,7 @@ services/                         Placement rule: only what is specific to runni
                                     httpx) poller (the background loop, on periodic.run_forever)
                                     service (the router-facing surface; the inbox registers a
                                     new-events listener here, never the other way round); routes in
-                                    routers/cowork_agent/bff/connections.py
+                                    app/routers/integrations/polling.py
   swarm_api/                      THE ONE CLIENT for xo-swarm-api: _http.py (base URL, bearer,
                                     timeouts, SwarmResult) + one module per feature: auth usage
                                     project_sharing chat. Nothing else builds a swarm URL.
@@ -93,15 +93,15 @@ services/                         Placement rule: only what is specific to runni
                                     state in ~/.quirq/sharing/, routes in bff/project_sharing.py
     helpers.py project_layout.py scopes.py skill_installer.py providers_status_lib.py
 
-utils/
+app/utils/
   commands/                       THE ONE EXECUTOR for external commands (__init__.py): run/run_spec over
                                     an argv list, CommandSpec.from_json, safe_arg; never a shell (see §7);
                                     scheduler.py runs saved jobs
   local_port.py                   deterministic local port selection
 ```
 
-The **only** two trees an agent author touches are `config/agents/<name>/` and
-`services/cowork_agent/adapters/<name>/`. Everything else is framework.
+The **only** two trees an agent author touches are `app/agents/<name>/` and
+`app/agents/<name>/`. Everything else is framework.
 
 ---
 
@@ -109,12 +109,12 @@ The **only** two trees an agent author touches are `config/agents/<name>/` and
 
 ### 3.1 Resolving the active agent
 
-`services/cowork_agent/registry/agent_registry.py` discovers every
-`config/agents/<name>/manifest.json`. A manifest with a `boot_rank` is a
+`app/agents/shared/registry/manifests.py` discovers every
+`app/agents/<name>/manifest.json`. A manifest with a `boot_rank` is a
 **runtime** (it ships a storm `runtime/`); one without is an **exception** with
 its own gateway (OpenClaw, Hermes). Two seams, the only readers of
 `AGENT_NAME`, `DEFAULT_AGENT` and the Space's preferred runtime, resolve on every
-call (no module may freeze them at import; `tests/test_agent_seams.py` checks):
+call (no module may freeze them at import; `tests/agents/shared/test_agent_seams.py` checks):
 
 - `default_runtime()`: what a thread runs on when nobody chose. The first
   runtime among the Space setting (the runtime policy's `default`), `AGENT_NAME`
@@ -137,7 +137,7 @@ lists the runtimes by `boot_rank`; `all_agents()` returns every manifest.
 Everything agent-specific is reached through **one** function:
 
 ```python
-from services.cowork_agent.adapters.loader import load_capability, try_load_capability
+from app.agents.shared.loader import load_capability, try_load_capability
 
 mod = load_capability("usage")            # imports adapters/<active>/usage.py (raises if missing)
 mod = try_load_capability("routes")       # same, but returns None if the agent lacks it
@@ -155,20 +155,20 @@ Capabilities in use today:
 | capability | what it provides | openclaw | claude_code | codex | hermes | antigravity | opencode | grok_build |
 |---|---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
 | `runtime` | storm's runtime: plain chat and every storm session (§3.5) | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
-| `lifecycle` | install, update, uninstall and sign-in (`SPEC`, for `services/runtime_lifecycle/`) | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
+| `lifecycle` | install, update, uninstall and sign-in (`SPEC`, for `app/agents/shared/lifecycle/`) | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
 | `usage` | `/api/usage` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `models_status` | `/models/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `channels_status` | `/channels/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `providers_status` | `/providers/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `sessions` | session read/convert | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `visualizer_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `activity_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `routes` | agent-owned `APIRouter` (active-only) | ✓ | no | no | ✓ | no | no | no |
 | `agents` | `/api/agents` CRUD | ✓ | no | no | ✓ | no | no | no |
 | `skill_roots` | where the runtime loads skills (`LABEL`, `roots(project)`), for `GET /api/xo-projects/{id}/skills` and project installs; without it, `<home_dir>/skills` only | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
 | `model_servers` | local OpenAI-compatible model servers a runtime can use (`saved`, `detect`, `check`, `try_model`, `save`, `remove`), for `/api/chat/runtimes/{name}/model-servers`; without it, 404 | no | no | no | no | no | ✓ | no |
 
-`POST /api/chat/prompt` (`routers/cowork_agent/chat.py`, routed by
-`services/cowork_agent/storm/plain.py`) runs an agent that has a `runtime` on
+`POST /api/chat/prompt` (`app/routers/chat/plain.py`, routed by
+`app/services/chats/plain.py`) runs an agent that has a `runtime` on
 storm: a plain session, `{session_id, turn_id}`, its events on storm's streams.
 An agent without one (OpenClaw, Hermes) is refused up front with
 `501 unsupported`, feature `chat`: Space installs, sets up and restarts it and
@@ -178,8 +178,8 @@ gateway. "Capability absent ⇒ graceful default" is the whole design.
 ### 3.3 Which agents exist
 
 There is **no** hand-maintained registry. An agent exists when
-`config/agents/<name>/manifest.json` does (`all_agents()` and `get_agent(name)`
-in `services/cowork_agent/registry/agent_registry.py`). Host-level views that
+`app/agents/<name>/manifest.json` does (`all_agents()` and `get_agent(name)`
+in `app/agents/shared/registry/manifests.py`). Host-level views that
 read several agents at once ask `list_capability_providers(capability)` in
 `adapters/loader.py`, which scans `adapters/*/` for that module or package.
 
@@ -187,7 +187,7 @@ read several agents at once ask `list_capability_providers(capability)` in
 
 Endpoints that exist only for one exception agent (e.g. hermes profile management)
 live in `adapters/<name>/routes.py` as a `router: APIRouter`. `_active_agent_routes()`
-in `routers/cowork_agent/__init__.py` mounts it **only when that agent is the Space's**.
+in `app/routers/mount.py` mounts it **only when that agent is the Space's**.
 This is why per-agent route counts differ (see §5).
 
 A runtime ships no `routes.py`: its surfaces are served on every Space by core
@@ -198,10 +198,10 @@ fails if a runtime ships one.
 
 ### 3.5 The runtime contract (storm)
 
-`services/cowork_agent/adapters/contract.py` is the one interface storm's
+`app/agents/shared/contract.py` is the one interface storm's
 engine runs a session through on any agent CLI: a `SessionSpec` in, typed
 events out, `Host` callbacks back into core. It is stdlib-only pure data
-(`tests/test_runtime_contract.py` holds it to that). An agent offers a storm
+(`tests/agents/shared/test_runtime_contract.py` holds it to that). An agent offers a storm
 runtime by adding the `runtime` capability, a package
 `adapters/<name>/runtime/` whose `runtime()` returns the `Runtime`; the loader
 needs no change.
@@ -210,17 +210,17 @@ Runtimes are tested only against fake CLIs, never a real one: `tests/fakes/`
 has a scripted engine plus one package of wire-shape builders per protocol
 (claude stream-json, codex app-server JSON-RPC, agy stream-json), and
 `tests/fakes/host.py` a `Host` whose launcher is the real executor.
-`tests/test_runtime_conformance.py` runs every runtime it finds against its
-fake. `tests/test_frozen_surfaces.py` keeps what xo-swarm reads unchanged while
+`tests/agents/shared/test_runtime_conformance.py` runs every runtime it finds against its
+fake. `tests/routers/test_frozen_surfaces.py` keeps what xo-swarm reads unchanged while
 this work goes on: the connect flows' routes under every agent (hidden aliases
 included), `/providers/status`,
 `/channels/status`, `xo.json`, claude's `cli_env()` and remote control's env,
-plus the rest of the frozen list read through the app by `tests/frozen_probe.py`:
+plus the rest of the frozen list read through the app by `tests/kits/frozen_probe.py`:
 the frozen routes, `/health`, usage and the daily report's payload, provider
 keys, secrets, remote control and observation; against
 `tests/fixtures/golden/frozen-surfaces.json`, probed in a sealed sandbox).
 
-Storm decides what a CLI asks about in `services/cowork_agent/storm/review/`:
+Storm decides what a CLI asks about in `app/services/approvals/`:
 a shell parser on `shlex` that refuses what it can't see through (refused
 means ask, never allow), tiers computed from the action, never claimed, the
 person's rules (parsed words, never text) and XO's default rules, protected
@@ -235,17 +235,17 @@ lists every flag it understands; add to the list, never around it. What runs una
 allowlist: a command reaches a default rule only with flags known to be safe
 (`tiers.py`), read the way the program reads them (`options.py`), so an
 unknown flag or spelling asks the person instead of slipping through. Every bypass form it must
-withstand is a case in `tests/fixtures/storm/policy-corpus.json`; add one
+withstand is a case in `tests/fixtures/policy/policy-corpus.json`; add one
 there when you find another.
 
 Each storm surface becomes a `SessionSpec` through a preset
-(`services/cowork_agent/storm/presets/`): pure functions over the runtime's
+(`app/services/presets/`): pure functions over the runtime's
 feature list, never its name, with core-owned role prompts in `prompts/`. A
 thread runs in `auto` only where the runtime reports `permissions.auto` as
 `native` (its CLI's own check decides); elsewhere XO's policy answers.
 
 Agents speak through `xo_comms`, an MCP server xo-space serves itself at
-`POST /mcp/space-comms` (`routers/cowork_agent/storm/comms.py`, loopback only,
+`POST /mcp/space-comms` (`app/routers/chat/tools.py`, loopback only,
 hidden from OpenAPI). Each session gets a Bearer token minted when its process
 attaches, bound to that epoch (only its sha-256 is stored, in `comms_tokens`);
 the token decides the role and the role its tools (`storm/comms/tools.py`).
@@ -253,13 +253,13 @@ Every call is one store transaction with a `comms.call` event. The
 conversation it acts on (chats, messages, threads, hops, chat memory) is
 `services/cowork_agent/storm/chats/`. Tests drive it with the fake CLI's `mcp`
 step, which calls the endpoint over HTTP as the real CLI does
-(`tests/storm_comms_kit.py`).
+(`tests/kits/chats_kit.py`).
 
 The person's side is `/api/chat/chats*` and `/api/chat/router*`
-(`routers/cowork_agent/storm/{chats,router}.py`): a message on a timeline goes
+(`app/routers/chat/{chats,router}.py`): a message on a timeline goes
 through the router (the coordinator by default; a decision model when the
 Space or the chat chooses one, with its key in `<state>/secrets/router.env`,
-`services/decision_models/`: one `Provider` interface, each provider a package
+`app/integrations/decision_models/`: one `Provider` interface, each provider a package
 beside it, `levanto/` for Sage and `jev/` for Jev, whose `client.py` alone
 names its host; both make the one HTTP call in `transport.py`), a message in
 a thread to its agent. When a session's input ends, `storm/chats/lifecycle.py`
@@ -285,7 +285,7 @@ No core file changes. To add agent `foo`:
    people chat with in Space:
    - `runtime/`, whose `runtime()` returns the `Runtime` (§3.5);
    - `lifecycle/`, whose `SPEC` is a `LifecycleSpec`
-     (`services/runtime_lifecycle/contract.py`): where the CLI is, how to check
+     (`app/agents/shared/lifecycle/contract.py`): where the CLI is, how to check
      its login and how to sign in.
 4. Add only the other capabilities you need (`usage`, `sessions`,
    `models_status`, …; the table in §3.2). Skip the rest: their endpoints
@@ -326,7 +326,7 @@ venv/bin/python scripts/check_route_parity.py     # --list to dump the sets
 
 # 2. Modularity invariant (§6): the core names no agent, in code or in a
 #    comment, and holds nothing that serves one agent only.
-venv/bin/python -m pytest -q tests/test_modularity.py tests/test_agent_only_code.py
+venv/bin/python -m pytest -q tests/repo/test_modularity.py tests/repo/test_agent_only_code.py
 
 # 3. Smoke where data exists: list_models() per agent; /api/usage,
 #    /models/status, /channels/status, /providers/status, /api/sessions non-5xx
@@ -343,14 +343,14 @@ don't carry the `/api/channels/hermes/*` and `/api/config/hermes*` routes.
 **No core file may name a specific agent (`openclaw`/`hermes`/`claude_code`), in
 code or in a comment, and nothing in the core may serve one agent only.** Core
 is everything except the two agent-owned trees:
-`services/cowork_agent/adapters/<name>/` and `config/agents/<name>/`. Agent
+`app/agents/<name>/` and `app/agents/<name>/`. Agent
 names may appear in those trees only; everywhere else, resolve by `AGENT_NAME`
 through the capability loader.
 
 Two tests check the rule, run before every commit (§5). Both discover the
 agents from the two trees, so a new agent is covered without editing them.
 
-**`tests/test_modularity.py`: the core names no agent.** It reads every core
+**`tests/repo/test_modularity.py`: the core names no agent.** It reads every core
 Python file's code and its docstrings and comments, and fails on an agent's
 name or its CLI's (the manifest's `binary`, such as `claude` and `agy`) as a
 whole word, with file and line. Core means every file git tracks or would
@@ -359,14 +359,14 @@ against its own fake by design); `scripts/` and `plugins/` are core. The file
 name `CLAUDE.md` doesn't count: like `AGENTS.md`, it is a project's file. Its
 `ALLOWED`, kept identical to this list, has two exceptions:
 
-- `plugins/quirq/` may name `codex`: the plugin exists for that one CLI.
+- `plugins/codex/` may name `codex`: the plugin exists for that one CLI.
 - `install/build.py` may name `claude`: the download leaves out the repository's
   `.claude-plugin/`, a folder name that CLI sets.
 
-**`tests/test_agent_only_code.py`: nothing in the core is there for one
+**`tests/repo/test_agent_only_code.py`: nothing in the core is there for one
 agent.** It follows every name at the top of a core file to whatever uses it,
 and fails when all of that ends in one agent's folder. It also fails when the
-core reads a setting that only one agent's `config/agents/<name>/*.json` has.
+core reads a setting that only one agent's `app/agents/<name>/*.json` has.
 Something generic that one agent happens to use today goes on its `STAYS` or
 `STAYS_SETTINGS`, with the reason: a general question the core asks every
 agent, not a way to keep one agent's code.
@@ -388,9 +388,9 @@ Only code that is specific to running an agent belongs under
 registry, session and chat plumbing, skill installation, the watcher that
 tails an agent's native store. Anything a person uses as much as the agent
 does is a property of the Space and lives as a top-level package under
-`services/`: the Inbox (`services/inbox/`), connections polling
-(`services/connections/`), the swarm client (`services/swarm_api/`), and a
-project's files as the person sees and edits them (`services/project_files/`:
+`services/`: the Inbox (`app/services/inbox/`), connections polling
+(`app/services/connections/`), the swarm client (`app/integrations/swarm_api/`), and a
+project's files as the person sees and edits them (`app/services/projects/files/`:
 the path rules, reading with a version, the guarded save, the edit log and
 undo, what a worktree changed; storm only reads its edit log, to tell agents
 what the person changed, and never writes a file for the person). A view
@@ -405,7 +405,7 @@ already read there.) The
 test is the consumer, not the dependency: connections polling talks to
 Composio, which the agent also uses, but a person configures and reads it
 from the Connectors and Inbox tabs, so it is Space code. By the same test
-the connectors themselves (`services/cowork_agent/connectors/`, Composio
+the connectors themselves (`app/integrations/`, Composio
 included) serve people as much as agents and are candidates for the same
 move; they stay where they are until someone takes that on, because moving
 them touches upstream-owned routes and tests. New code should not add to
@@ -414,25 +414,25 @@ Routes are unaffected by this rule; the `/api/*` surface stays under
 `routers/cowork_agent/`.
 
 What the Space packages share lives at the top level too, as small
-Space-level modules rather than inside either package: `services/storage/`
+Space-level modules rather than inside either package: `app/core/storage/`
 (the locked, atomic file primitives and the state root),
-`services/timestamps.py` (`parse_ts`, `now_iso`, `iso`), `services/errors.py`
+`app/utils/timestamps.py` (`parse_ts`, `now_iso`, `iso`), `app/core/errors.py`
 (`ServiceError`, the base every typed service failure subclasses) and
-`services/periodic.py` (`run_forever`, the loop under both background
-pollers) and `services/git_safe.py` (every XO git command: hooks, fsmonitor
+`app/core/periodic.py` (`run_forever`, the loop under both background
+pollers) and `app/core/git_safe.py` (every XO git command: hooks, fsmonitor
 and transports off). The HTTP side has one shared piece as well,
-`routers/cowork_agent/bff/errors.py` (`http_error`); `ForbidExtra`, the form
+`app/routers/shared/errors.py` (`http_error`); `ForbidExtra`, the form
 base that refuses unknown keys, is in `app/schemas/common.py`. Between
-the two packages the dependency points one way: `services/inbox` imports
-`services/connections` (its feeder reads the events, and `inbox.service`
+the two packages the dependency points one way: `app/services/inbox` imports
+`app/services/connections` (its feeder reads the events, and `inbox.service`
 registers a new-events listener with `connections.service` so a poll that
-collected something ingests at once); `services/connections` never imports
+collected something ingests at once); `app/services/connections` never imports
 the inbox.
 
 ### The canonical `.xo/`: one definition, every project
 
 Every xo-project carries the same `.xo/`, defined once in
-`services/xo_structure.py` (`CANONICAL_FILES`): `project.json`, `todos.json` and
+`app/services/projects/metadata/xo_structure.py` (`CANONICAL_FILES`): `project.json`, `todos.json` and
 `peers.json`. A `workitems.json` from an earlier release is left alone. `.xo/`
 is committed with the project and
 travels through git as well as backups; nothing ignores it, because git treats
@@ -452,7 +452,7 @@ the watcher tick, which covers a folder cloned by hand into the projects root
 unchanged). A `.xo/` holding `space.json` or `projects.json` belongs to a
 former projects root and is left alone. The project template therefore ships
 no `.xo/` files. The golden sample is `tests/fixtures/xo-project/`, and
-`tests/test_xo_structure.py` holds the module, the sample, the schemas and all
+`tests/services/projects/test_xo_structure.py` holds the module, the sample, the schemas and all
 four creation paths to one another: changing the structure means changing the
 module and the sample together.
 
@@ -464,8 +464,8 @@ root (`~/.quirq/`, or `QUIRQ_STATE_ROOT`) in one folder per subject:
 watcher stopped reading), `inbox/`, `connections/`, `scheduler/`, `sharing/`,
 `usage/`, `settings/`, `secrets/`, `engine/` (storm's store, `xo.db`), `run/` (the engine lock
 and live sessions' folders), plus `cache/` and `logs/` (safe to delete) and
-`.locks/` (internal). `services/storage/layout.py` names each folder once.
-`services/storage/migrations.py` is how files get there from where earlier
+`.locks/` (internal). `app/core/storage/layout.py` names each folder once.
+`app/core/storage/migrations.py` is how files get there from where earlier
 releases kept them: its `MOVES` list holds one block per layout change, and
 `migrate_layout()` runs first in the server lifespan, moves a file only when its
 new home is empty, and never raises: when both exist, the new copy wins and
@@ -476,14 +476,14 @@ always free, so that case cannot arise for them. A new store puts its files unde
 `connections/<toolkit>/`: `config.json`, `state.json`, `events.jsonl`) and, if
 files move, adds a block of `Move`s.
 Storm's store (`engine/xo.db`) changes shape only through
-`services/cowork_agent/storm/store/migrations.py`: a schema change bumps
+`app/db/migrations.py`: a schema change bumps
 `SCHEMA_VERSION`, adds its SQL as the next entry of `STEPS` (it adds tables,
 indexes, triggers and columns, a column going last in its table in
 `schema.sql` too, and may drop a column; it never rebuilds a table), and copies the new schema into the sample `xo.db.sql`. An older store is
 rehearsed in memory first, then migrated in one transaction; one that doesn't
-fit is refused untouched. `tests/fixtures/storm_store_v1.sql` stands for the
+fit is refused untouched. `tests/fixtures/orchestrator/store_v1.sql` stands for the
 stores already on disks and is never edited.
-The sample is `tests/fixtures/quirq-state/`; `tests/test_quirq_state_layout.py`
+The sample is `tests/fixtures/quirq-state/`; `tests/utils/test_state_layout.py`
 fails until the code and the sample agree. Records inside follow four rules:
 project data carries `pid`, times are ISO-8601 UTC ending in `Z`, event lines
 start with `ts` and `type`, and data files carry a `schema` number.
@@ -493,7 +493,7 @@ Uninstall removes the state root but keeps `secrets/`, so credentials
 
 ### One executor for external commands
 
-Every subprocess xo-space starts goes through the `utils/commands/` package
+Every subprocess xo-space starts goes through the `app/core/commands/` package
 (`__init__.py` passes its names on; `running.py`, `streams.py` and
 `terminal.py` start the processes; `scheduler.py`, beside them, runs registered
 commands manually or on a fixed interval; see [Process controls and commands](#process-controls-and-commands)):
@@ -518,14 +518,14 @@ request) go into **one** argv slot via `safe_arg()`, which rejects anything
 starting with `-` so it cannot become a flag (argument injection, the
 quieter cousin of command injection, CWE-78).
 
-`tests/test_command_executor.py` enforces this: no shell form may appear
+`tests/utils/test_command_executor.py` enforces this: no shell form may appear
 anywhere (`shell=True`, `create_subprocess_shell`, `os.system`/`popen`, the
 `os.exec*`/`os.spawn*`/`posix_spawn` family, `pty.spawn`), and both a direct
 `subprocess` / `create_subprocess_exec` call and an `import subprocess` are
 allowed only in the runner and in its `MIGRATION_BACKLOG` list, which may
 only shrink. Converting a file means removing it from that list. The one lasting
 exception is `INSTALLER`: the installer and the `xo-space` command run before
-Space's own code and packages are there, so they can't import `utils.commands`.
+Space's own code and packages are there, so they can't import `app.core.commands`.
 They may start no shell form either; two of them hand over to another version's
 `xo-space` with `os.execv` and an argument list.
 
@@ -574,7 +574,7 @@ output. Deleting a definition keeps its history and logs. The UI shows the lates
 20 records, each with status, return code, duration and up to 2000 output characters.
 These saved jobs and results are user data; deleting the state root loses them.
 
-A job of `kind: "agent"` (storm's jobs, `services/cowork_agent/storm/jobs/`) runs no
+A job of `kind: "agent"` (storm's jobs, `app/services/schedules/`) runs no
 command: each fire opens a thread in the project chat it names (`chat`), with its
 `prompt` marked as the owner's (whoever made the job through the route) and optionally its own `agent`, `model` and `effort`.
 Storm registers the scheduler's agent runner at its boot (`set_agent_runner`); until
@@ -588,7 +588,7 @@ only asks, through the `create_job` comms tool, and the job exists once the pers
 allows the review item (`approved_by: {review_id}`).
 
 
-- **Thin routers, logic in services.** Endpoints live in `routers/` via
+- **Thin routers, logic in services.** Endpoints live in `app/routers/` via
   `APIRouter`; business logic lives in `services/`. `app/main.py` is the only
   file that wires the routers.
 - **Backward compatibility is sacred.** Don't change any endpoint path, request
@@ -665,21 +665,21 @@ The gates (authoritative values live in `install.sh` for local and the coder
 | --- | --- | --- | --- | --- |
 | `AGENT_NAME` | active backend adapter, **orthogonal** to packaging | set per template (e.g. `codex`); unset → `opencode` | set by install (default `claude_code`) | `registry/` |
 | `AGENT_NAMES` | a JSON list of runtimes that boot installs and sets up besides `AGENT_NAME`'s; never decides which agent answers | set by the XO Cowork template (e.g. `["codex","claude_code"]`); unset elsewhere | unset | `registry/` (`listed_agents`) |
-| `STAGE` | marks a local run; drives the port fallback | unset / non-local → pass-through | `local` | `utils/local_port.py` |
-| `QUIRQ_STATE_ROOT` | persistent local-install state dir | unset → `~/.quirq` | `<launch-dir>/.quirq` | `services/storage/paths.py` |
+| `STAGE` | marks a local run; drives the port fallback | unset / non-local → pass-through | `local` | `app/core/local_port.py` |
+| `QUIRQ_STATE_ROOT` | persistent local-install state dir | unset → `~/.quirq` | `<launch-dir>/.quirq` | `app/core/storage/paths.py` |
 | `COMPOSIO_STORE_DIR` | Composio local store dir (sessions + action prefs) | unset → `~/.config/composio` | unset → `~/.config/composio` | `connectors/composio/paths.py` |
 | `QUIRQ_RUNTIME_FILE` / `QUIRQ_SECRETS_FILE` | extra env / secrets files loaded at boot | unset (secrets injected via env) | `<state>/settings/runtime.env`, `<state>/secrets/secrets.env` | `app/core/config.py` (dotenv load) |
-| `PORT` + `resolve_server_port` | bind port | binds the given port as-is | explicit `PORT`; when it is the `5002` default and busy, shifts `5002→5003` | `utils/local_port.py`, `app/main.py` |
+| `PORT` + `resolve_server_port` | bind port | binds the given port as-is | explicit `PORT`; when it is the `5002` default and busy, shifts `5002→5003` | `app/core/local_port.py`, `app/main.py` |
 | `QUIRQ_SKIP_BOOT_INSTALL` | skip boot-time dep/skill install | default (image pre-bakes deps) | `1` | `app/workers/hosted_installs.py` (`_boot_installs_disabled`) |
-| `QUIRQ_WATCHER_SOURCE_MODE` | visualizer telemetry ingest source | default `active` | `all` | `services/cowork_agent/visualizer/watcher.py` |
-| `XO_LAUNCHPAD_URL` | the Launchpad API deploys go to (section 14) | unset → deploys stop (`launchpad_url_missing`) | unset → deploys stop (`launchpad_url_missing`) | `services/launchpad/launchpad.py` (`launchpad_url`) |
-| `XO_LAUNCHPAD_WEB_URL` | that Launchpad's website, for the panel's "Open in Launchpad" | unset → no link | unset → no link | `services/launchpad/runs.py` (`check`) |
-| `XO_SPACE_ID` | this workspace's id at the swarm; the commit relay parks without it. Also the Composio `user_id` (unset → `xo-space-default`) | set by the template (pending) | unset unless the user sets it | `services/cowork_agent/project_sharing/config.py`, `services/cowork_agent/connectors/composio/byo_key.py` |
-| `PROJECT_SHARING_ENABLED` / `PROJECT_SHARING_POLL_INTERVAL_SECONDS` | commit relay brake / cadence (flat, default 60s) | defaults | defaults | `services/cowork_agent/project_sharing/config.py` |
+| `QUIRQ_WATCHER_SOURCE_MODE` | visualizer telemetry ingest source | default `active` | `all` | `app/services/activity/watcher.py` |
+| `XO_LAUNCHPAD_URL` | the Launchpad API deploys go to (section 14) | unset → deploys stop (`launchpad_url_missing`) | unset → deploys stop (`launchpad_url_missing`) | `app/services/launchpad/launchpad.py` (`launchpad_url`) |
+| `XO_LAUNCHPAD_WEB_URL` | that Launchpad's website, for the panel's "Open in Launchpad" | unset → no link | unset → no link | `app/services/launchpad/runs.py` (`check`) |
+| `XO_SPACE_ID` | this workspace's id at the swarm; the commit relay parks without it. Also the Composio `user_id` (unset → `xo-space-default`) | set by the template (pending) | unset unless the user sets it | `app/services/projects/sharing/config.py`, `app/integrations/composio/byo_key.py` |
+| `PROJECT_SHARING_ENABLED` / `PROJECT_SHARING_POLL_INTERVAL_SECONDS` | commit relay brake / cadence (flat, default 60s) | defaults | defaults | `app/services/projects/sharing/config.py` |
 | `QUIRQ_PUBLIC_URL` | externally reachable base URL | unset | `http://localhost:${PORT}` | `runtime_config.py` |
-| `QUIRQ_TERMINAL_ENABLED` | browser terminals (section 12); on unless `0`/`false`/`off`/`no` | default (on) | default (on) | `services/terminal/config.py` |
-| `QUIRQ_TERMINAL_MAX_SESSIONS` / `QUIRQ_TERMINAL_DETACHED_TTL_SECONDS` | running-terminal limit (8) / close a terminal nobody watched for this long (86400; 0 = never) | defaults | defaults | `services/terminal/config.py` |
-| `QUIRQ_TERMINAL_SHELL` / `QUIRQ_TERMINAL_ENV_DENY` | the program a terminal runs (else `$SHELL -l`) / extra variable names kept out of its environment | unset | unset | `services/terminal/` |
+| `QUIRQ_TERMINAL_ENABLED` | browser terminals (section 12); on unless `0`/`false`/`off`/`no` | default (on) | default (on) | `app/services/terminal/config.py` |
+| `QUIRQ_TERMINAL_MAX_SESSIONS` / `QUIRQ_TERMINAL_DETACHED_TTL_SECONDS` | running-terminal limit (8) / close a terminal nobody watched for this long (86400; 0 = never) | defaults | defaults | `app/services/terminal/config.py` |
+| `QUIRQ_TERMINAL_SHELL` / `QUIRQ_TERMINAL_ENV_DENY` | the program a terminal runs (else `$SHELL -l`) / extra variable names kept out of its environment | unset | unset | `app/services/terminal/` |
 
 Because both shapes register the **same** routes (verified: the local route set
 minus the cloud route set is empty), cloud vs local never changes *which
@@ -694,13 +694,13 @@ Composio gives the active agent tools in the user's own SaaS accounts (Gmail,
 Google Workspace, Notion, Figma, Slack, Telegram) via [Composio](https://composio.dev).
 OAuth toolkits and key-based ones (Telegram takes a bot token) share one connect flow.
 It is laid out like every other connector: logic under
-`services/cowork_agent/connectors/`, HTTP surface under `routers/cowork_agent/connectors/`:
+`app/integrations/`, HTTP surface under `app/routers/integrations/`:
 
 | module | what it serves |
 |---|---|
-| `routers/cowork_agent/connectors/composio.py` | `/api/connectors/composio/...`: backend/api-key, toolkits, connect/disconnect, accounts, tools, prefs, the OAuth callback |
-| `routers/cowork_agent/connectors/composio_mcp_proxy.py` | `/mcp/composio-proxy/...`: the loopback reverse proxy agents reach Composio through |
-| `services/cowork_agent/connectors/composio/` | `service.py`, `byo_key.py`, `client.py`, `identity.py`, `mcp.py`, `action_prefs.py`, `categories.py`, `paths.py` |
+| `app/routers/integrations/composio.py` | `/api/connectors/composio/...`: backend/api-key, toolkits, connect/disconnect, accounts, tools, prefs, the OAuth callback |
+| `app/routers/integrations/composio_mcp_proxy.py` | `/mcp/composio-proxy/...`: the loopback reverse proxy agents reach Composio through |
+| `app/integrations/composio/` | `service.py`, `byo_key.py`, `client.py`, `identity.py`, `mcp.py`, `action_prefs.py`, `categories.py`, `paths.py` |
 
 ### 10.1 Bring your own key
 
@@ -812,7 +812,7 @@ The `/mcp/cowork-proxy/...` aliases are the pre-rename paths; unscoped routes ex
 to 401 a stale config with a useful message.
 
 **The install is declarative.** Each agent describes its own gateway shape as an
-`"mcp"` block in `config/agents/<name>/manifest.json`, and `composio/mcp.py` is the
+`"mcp"` block in `app/agents/<name>/manifest.json`, and `composio/mcp.py` is the
 single writer that reads it; there is no per-agent Python, and adding an agent is
 adding a block. The manifest loader ignores keys it does not know and keeps the whole
 document on `AgentManifest.raw`, the same seam the `providers` and `channels` recipes
@@ -910,7 +910,7 @@ and rewrites every agent's MCP config, and an agent still holding the old URL ge
 telling it to restart. Mounting a volume at `COMPOSIO_STORE_DIR` is what avoids that
 churn. Locks live under `~/.quirq/.locks/` and are keyed on the store's absolute
 path, which is why tests must point `QUIRQ_STATE_ROOT` at a temp dir; see
-`tests/test_composio.py`, whose header lists the three isolation traps.
+`tests/integrations/test_composio.py`, whose header lists the three isolation traps.
 
 **Scope is pod-local, and therefore not durable.** A rebuilt workspace comes back with
 nothing enabled and the user re-picks. That is the safe direction (the alternative is a
@@ -964,8 +964,8 @@ with `"*"` as the target origin, so **the listener validates `event.origin`**; t
 ### 10.8 Connections polling
 
 The Inbox's `connections` feeder is fed by a background poller in
-`services/connections/` (routes in
-`routers/cowork_agent/bff/connections.py`, four paths under `/api/connections`).
+`app/services/connections/` (routes in
+`app/routers/integrations/polling.py`, four paths under `/api/connections`).
 It is core code: no agent names, no adapter imports, and the router imports
 only `service.py`.
 
@@ -1035,7 +1035,7 @@ under the same per-toolkit lock, so a tick and a manual poll never run one
 toolkit twice; the second caller reports `busy`.
 
 Tests: `tests/test_connections_{store,collectors,mcp_client,poller,bff}.py`,
-`tests/test_inbox_feeders_issues_connections.py`,
+`tests/services/test_inbox_feeders.py`,
 `tests/test_space_connections.py`. All
 hermetic: `QUIRQ_STATE_ROOT` patched to a temp dir, `httpx.MockTransport` for
 the MCP client, identity and scope patched on the poller module.
@@ -1044,7 +1044,7 @@ the MCP client, identity and scope patched on the poller module.
 
 ## 11. The Space Inbox
 
-`services/inbox/` (routes in `routers/cowork_agent/bff/inbox.py`) keeps
+`app/services/inbox/` (routes in `app/routers/inbox.py`) keeps
 `~/.quirq/inbox/inbox.json`: one machine-local file of what arrived in the workspace,
 its seen/done state and the feeder cursors. Core code and a property of the
 Space (§7). What follows is the engineering contract.
@@ -1068,7 +1068,7 @@ Every `GET /api/inbox` calls it first. The throttle (`INGEST_MIN_INTERVAL_S`,
 5 s per process) is stamped as soon as a run reaches the feeders, whether or
 not a feeder or the write then fails, so a persistently failing feeder is
 retried once per interval rather than on every read. A forced refresh ignores
-the throttle: `services.connections.service.poll_now` awaits the listener
+the throttle: `app.services.connections.service.poll_now` awaits the listener
 `inbox.service` registered with `register_new_events_listener` whenever a poll
 collected something, so a reload right after "Poll now" sees the
 new events.
@@ -1082,19 +1082,19 @@ reported `ts`, so it sorts to the top like a new item. A status a person sets
 (single or batch PATCH, `store.set_status`) always drops the flag, so a
 person's own `done` is never undone by a feeder. The flag survives a hand edit
 only as the literal `true`; the schema is
-`services/cowork_agent/visualizer/schema/inbox.schema.json`.
+`app/core/storage/schema/inbox.schema.json`.
 
 Tests: `tests/test_inbox_{store,bff}.py`,
-`tests/test_inbox_feeders_issues_connections.py`.
+`tests/services/test_inbox_feeders.py`.
 
 ## 12. Terminals
 
 A person can open a real shell from the browser: in a project's folder (or a
 folder inside it, such as a thread's worktree), or in the projects root for
-the workspace. Routes are `routers/cowork_agent/terminal.py`
-(`/api/terminal/*`), the logic is the Space package `services/terminal/` (a
+the workspace. Routes are `app/routers/terminal.py`
+(`/api/terminal/*`), the logic is the Space package `app/services/terminal/` (a
 person uses it, not just an agent), and the process primitive is
-`utils.commands.spawn_pty`.
+`app.core.commands.spawn_pty`.
 
 - **Kept alive, tracked.** A terminal lives in this server process, not in a
   tab. Browsers attach over a WebSocket and detach when the tab closes; the
@@ -1132,8 +1132,8 @@ person uses it, not just an agent), and the process primitive is
   viewer reads it at its own pace; one that falls behind gets a `resync`.
 
 The WebSocket protocol is in the router's docstring. Tests:
-`tests/test_pty_process.py` (asyncio and uvloop), `tests/test_terminal_service.py`,
-`tests/test_terminal_api.py` (a real uvicorn server).
+`tests/utils/test_pty_process.py` (asyncio and uvloop), `tests/services/test_terminal_service.py`,
+`tests/routers/test_terminal.py` (a real uvicorn server).
 
 ## 13. Releases
 
@@ -1147,15 +1147,15 @@ follow the `main` tip, not the latest tag. The runbook, the numbering rules and 
 A project deploys from GitHub to XO Launchpad: Launchpad writes a build
 workflow into the project's repo, GitHub Actions builds the root Dockerfile on
 every push to the deploy branch, and Launchpad rolls out each new image. It is
-a Space feature (the Deploy panel), so it lives in `services/launchpad/`:
+a Space feature (the Deploy panel), so it lives in `app/services/launchpad/`:
 
 - `flow.json` is the flow's one definition: the project states (linked, ready,
   detectable, needs-agent, not-deployable), the steps with their rules and
   failures, the owner's decisions, the detection settings and the Dockerfile
   templates. The script runs it, agents read it, and `GET /api/deploy/flow`
   serves it to the UI.
-- `launchpad.py` is the script, standalone (stdlib plus `utils.commands` and the
-  files beside it, which `services/launchpad/__init__.py` lists):
+- `launchpad.py` is the script, standalone (stdlib plus `app.core.commands` and the
+  files beside it, which `app/services/launchpad/__init__.py` lists):
   `check` reads files only, and `preflight`, `deploy`, `watch`, `apps`, `link`
   and `unlink` do every GitHub and Launchpad call, emitting JSON events. It
   calls the `xo-launchpad` CLI pinned in `requirements.txt`, from this
@@ -1163,7 +1163,7 @@ a Space feature (the Deploy panel), so it lives in `services/launchpad/`:
 - `runs.py` runs the script for the server (one deploy per project, its events
   replayed to every viewer as server-sent events) and `agent.py` opens a
   "Deploy to Launchpad" project thread briefed from flow.json.
-- `API.md` is the HTTP contract of `routers/cowork_agent/bff/deploy.py`
+- `API.md` is the HTTP contract of `app/routers/launchpad.py`
   (`/api/deploy/*`).
 
 Credentials go only to the script, and from it to Launchpad: the script's
@@ -1191,6 +1191,6 @@ else origin, only when the user administers it; else a new private
 `<user>/<project>` repo, created once the owner agrees and added as the
 `launchpad` remote. origin is never changed.
 
-Tests: `tests/test_launchpad_check.py`, plus `tests/test_launchpad_deploy.py` and
-`tests/test_launchpad_routes.py`. The last two run the real script and git
-against a fake GitHub and a fake xo-launchpad (`tests/launchpad_kit.py`).
+Tests: `tests/services/test_launchpad_check.py`, plus `tests/services/test_launchpad_deploy.py` and
+`tests/routers/test_launchpad.py`. The last two run the real script and git
+against a fake GitHub and a fake xo-launchpad (`tests/kits/launchpad_kit.py`).

@@ -47,7 +47,7 @@ jobs:
       - name: No committed .env files
         run: |
           # The template and the fixture state root are tracked on purpose
-          # (tests/test_checkout_hygiene.py keeps the same list).
+          # (tests/repo/test_checkout_hygiene.py keeps the same list).
           found=$(git ls-files | grep -E '(^|/)(\.env(\..*)?|[^/]*\.env)$' \
             | grep -vxF -e .env.example \
                 -e tests/fixtures/quirq-state/secrets/secrets.env \
@@ -88,5 +88,5 @@ jobs:
       - name: Plugin scripts parse
         run: |
           # One file per `bash -n`: given several, bash parses only the first.
-          bash -n plugins/quirq/scripts/space.sh
-          bash -n plugin/scripts/discover.sh
+          bash -n plugins/codex/scripts/space.sh
+          bash -n plugins/claude_code/scripts/discover.sh

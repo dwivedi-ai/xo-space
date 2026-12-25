@@ -7,7 +7,7 @@ from typing import Literal, Optional
 from pydantic import Field
 
 from app.schemas.common import ForbidExtra
-from services.cowork_agent.storm.chats import router as storm_router
+from app.services.chats.messages import routing as storm_router
 
 
 class RouterSettings(ForbidExtra):

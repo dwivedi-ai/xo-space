@@ -8,7 +8,7 @@ from typing import Optional
 from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import ForbidExtra
-from services.launchpad import launchpad
+from app.services.launchpad import launchpad
 
 APP_NAME = r"^[a-z0-9](?:[a-z0-9-]{0,23}[a-z0-9])?$"
 #: An app the owner lets a push deploy (``needs other_apps``' ``data.apps[].id``): a slug, or a workflow file name.

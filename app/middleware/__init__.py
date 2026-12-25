@@ -5,8 +5,8 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from routers.browser_guard import add_browser_write_guard, add_forwarding_middleware
-from routers.page_guard import add_page_guard
+from app.middleware.browser_guard import add_browser_write_guard, add_forwarding_middleware
+from app.middleware.page_guard import add_page_guard
 
 
 def add_middleware(app: FastAPI, cors_origins: list[str]) -> None:

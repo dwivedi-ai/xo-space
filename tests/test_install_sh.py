@@ -9,7 +9,7 @@ that had drifted into the banner function and would have killed every
 install at startup under ``set -u``.
 
 Needs a POSIX host (skipped elsewhere) with bash and git, which fail the test
-when missing (tests/required_tools.py). The harness prints one PASS/FAIL line
+when missing (tests/kits/required_tools.py). The harness prints one PASS/FAIL line
 per case, so a failure names the case directly.
 """
 
@@ -20,7 +20,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from tests.required_tools import clean_env, require_tools
+from tests.kits.required_tools import clean_env, require_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = ROOT / "tests" / "install_sh_harness.sh"

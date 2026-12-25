@@ -11,7 +11,7 @@ import os
 import sys
 
 from app.core.paths import REPO_ROOT
-from utils.commands import run_sync
+from app.core.commands import run_sync
 
 
 def _boot_installs_disabled() -> bool:
@@ -34,17 +34,17 @@ def _boot_installs_disabled() -> bool:
 
 
 def _run_agent_setup() -> None:
-    """Run config/agents/<agent>/setup.sh at boot for each of ``local_agents()``; idempotent and non-fatal."""
+    """Run app/agents/<agent>/setup.sh at boot for each of ``local_agents()``; idempotent and non-fatal."""
     if _boot_installs_disabled():
         print("🔧 QUIRQ_SKIP_BOOT_INSTALL set, skipping agent bootstrap")
         return
 
-    from services.cowork_agent.registry.agent_registry import local_agents, named_agent
+    from app.agents.shared.registry.manifests import local_agents, named_agent
 
     repo_root = str(REPO_ROOT)
     named = named_agent()
     for agent in local_agents():
-        script = os.path.join(repo_root, "config", "agents", agent, "setup.sh")
+        script = os.path.join(repo_root, "app", "agents", agent, "setup.sh")
         if os.path.isfile(script):
             _run_setup_script(agent, script, repo_root, owns_env=agent == named)
 
@@ -58,9 +58,9 @@ async def _install_template_runtime() -> None:
     (AGENT_NAMES); non-fatal."""
     if _boot_installs_disabled():
         return
-    from services.cowork_agent.registry.agent_registry import listed_agents, named_agent, space_agent
-    from services.cowork_agent.storm.records.ledger import XO
-    from services.runtime_lifecycle import jobs
+    from app.agents.shared.registry.manifests import listed_agents, named_agent, space_agent
+    from app.db.repositories.ledger import XO
+    from app.agents.shared.lifecycle import operations as jobs
 
     named = named_agent()
     try:
@@ -94,9 +94,9 @@ async def _install_template_runtime() -> None:
 
 async def _install_default_runtime() -> None:
     """With no agent named and no Space default chosen, install the default runtime when missing; non-fatal."""
-    from services.cowork_agent.registry.agent_registry import named_agent, preferred_runtime, wanted_runtime
-    from services.cowork_agent.storm.records.ledger import XO
-    from services.runtime_lifecycle import jobs
+    from app.agents.shared.registry.manifests import named_agent, preferred_runtime, wanted_runtime
+    from app.db.repositories.ledger import XO
+    from app.agents.shared.lifecycle import operations as jobs
 
     if _boot_installs_disabled() or named_agent() or preferred_runtime():
         return

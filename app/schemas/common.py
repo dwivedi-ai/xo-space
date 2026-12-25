@@ -6,7 +6,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from services.cowork_agent.adapters.contract import EFFORT_ID_MAX, EFFORT_ID_PATTERN
+from app.agents.shared.contract import EFFORT_ID_MAX, EFFORT_ID_PATTERN
 
 
 class ForbidExtra(BaseModel):

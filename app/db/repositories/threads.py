@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 if TYPE_CHECKING:
     import sqlite3
 
-    from services.cowork_agent.storm.engine.ports import Writes
+    from app.db.transaction import Writes
 
 THREAD_COLUMNS = ("chat_id, ts, title, label, resolved_at, session_id, cwd, branch, worktree_path, "
                   "base_commit, status_md, outputs, created_at, updated_at, summary, summary_at")

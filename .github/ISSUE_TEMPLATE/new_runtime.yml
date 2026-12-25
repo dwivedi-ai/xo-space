@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Adding a runtime is designed to be **two folders and zero core edits** (DEVELOPING.md §4):
-        `config/agents/<name>/` and `services/cowork_agent/adapters/<name>/`. Say what the runtime
+        `app/agents/<name>/` and `app/agents/<name>/`. Say what the runtime
         is and what you can provide; we'll help shape the two folders.
 
   - type: input

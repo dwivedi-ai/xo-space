@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, create_model
 
-from services.cowork_agent.adapters.loader import list_capability_providers, load_capability
+from app.agents.shared.loader import list_capability_providers, load_capability
 
 
 class CreateAgentBody(BaseModel):

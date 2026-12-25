@@ -67,7 +67,7 @@ Open **Plugins → Quirq → XO Space → Install**, start a new task, and say
 **“Open XO Space.”** Codex installs and starts Space in `~/xo-workspace` (or the
 workspace you name), selects the Codex backend, and opens the UI. Existing
 installations keep their settings. The server runs while its task/terminal stays
-alive. [Plugin setup, prerequisites and development-branch installs](plugins/quirq/README.md).
+alive. [Plugin setup, prerequisites and development-branch installs](plugins/codex/README.md).
 
 ### One-click setup
 
@@ -150,7 +150,7 @@ Pick the active agent with `AGENT_NAME` (or in Settings). Agents that expose ses
 | **Hermes** | `hermes` | its own gateway | ✅ | Gateway on `:8642`, one per profile. Same as OpenClaw, with its own dashboard |
 | **Antigravity** | `antigravity` | ✅ | ✅ | `agy` CLI subprocess + Google OAuth |
 | **Grok Build** | `grok_build` | ✅ | ✅ | `grok` CLI subprocess |
-| **Your own** | `<name>` | ✅ | ✅ | Drop `config/agents/<name>/` + `services/cowork_agent/adapters/<name>/` — auto-discovered, no core edits. Guide: [DEVELOPING.md §4](DEVELOPING.md) |
+| **Your own** | `<name>` | ✅ | ✅ | Drop `app/agents/<name>/` + `app/agents/<name>/` — auto-discovered, no core edits. Guide: [DEVELOPING.md §4](DEVELOPING.md) |
 
 ---
 
@@ -190,7 +190,7 @@ Send the next message with `"session_id"`; `POST /api/chat/abort {"session_id": 
 stops the turn. **An agent without a runtime** (OpenClaw, Hermes) doesn't chat through Space: a
 prompt for it answers `501` (`unsupported`). Use its own gateway.
 
-The router never knows which agent it is talking to. Each agent lives in `services/cowork_agent/adapters/<name>/` behind one interface ([the runtime contract](services/cowork_agent/adapters/contract.py)), and a background watcher tails each agent's on-disk session files to build the workspace views. Architecture in depth: [DEVELOPING.md](DEVELOPING.md). Full API reference: `/docs` on a running server.
+The router never knows which agent it is talking to. Each agent lives in `app/agents/<name>/` behind one interface ([the runtime contract](app/agents/shared/contract.py)), and a background watcher tails each agent's on-disk session files to build the workspace views. Architecture in depth: [DEVELOPING.md](DEVELOPING.md). Full API reference: `/docs` on a running server.
 
 **Projects.** Every direct sub-folder of your workspace root is a project. Its `.xo/` folder holds project configuration and todos. The watcher keeps the timeline and session metadata under `~/.quirq/projects/`; the telemetry service keeps usage in `~/.quirq/usage/telemetry.db`. Chat content stays in the agent's own store and is never copied into the project folder.
 
@@ -222,8 +222,8 @@ Everything else on the network happens because you asked for it: GitHub when Set
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Dev setup, ground rules, PR process |
 | **`/docs`** on a running server | API reference (changes with the active agent) |
 | [xo-coworker](https://github.com/sharmasuraj0123/xo-coworker) | The browser UI's source |
-| [plugins/quirq/README.md](plugins/quirq/README.md) | Codex plugin: click install and open Space |
-| [plugin/README.md](plugin/README.md) | Claude Code plugin |
+| [plugins/codex/README.md](plugins/codex/README.md) | Codex plugin: click install and open Space |
+| [plugins/claude_code/README.md](plugins/claude_code/README.md) | Claude Code plugin |
 | [AGENTS.md](AGENTS.md) | Rules for AI agents editing this repo |
 
 ---

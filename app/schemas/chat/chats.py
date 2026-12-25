@@ -7,8 +7,8 @@ from typing import Literal, Optional
 from pydantic import Field, model_validator
 
 from app.schemas.common import EffortId, ForbidExtra
-from services.cowork_agent.storm.chats import attachments
-from services.project_files.address import EDIT_MAX_BYTES
+from app.services.chats.messages import attachments
+from app.services.projects.files.address import EDIT_MAX_BYTES
 
 PermissionSetting = Literal["auto", "skip"]
 

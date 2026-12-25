@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent
 # scripts/ — the repo root has to go on the path before `utils` resolves.
 sys.path.insert(0, str(REPO))
 
-from utils.commands import run_sync  # noqa: E402
+from app.core.commands import run_sync  # noqa: E402
 
 # Emitted inside the subprocess: the app's OpenAPI paths plus whatever this
 # agent's own routes.py contributes, so the parent can check one against the
@@ -30,7 +30,7 @@ import contextlib, io, json, warnings
 warnings.simplefilter("ignore")
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     import server
-    from services.cowork_agent.adapters.loader import try_load_capability
+    from app.agents.shared.loader import try_load_capability
     mod = try_load_capability("routes")
     router = getattr(mod, "router", None) if mod else None
     own = sorted({r.path for r in getattr(router, "routes", [])}) if router is not None else []
@@ -47,7 +47,7 @@ print(json.dumps({"paths": sorted(paths), "own": own, "calls": sorted(calls)}))
 
 
 def discover_agents() -> list[str]:
-    d = REPO / "config" / "agents"
+    d = REPO / "app" / "agents"
     return sorted(
         p.name
         for p in d.iterdir()
@@ -57,7 +57,7 @@ def discover_agents() -> list[str]:
 
 def is_runtime(agent: str) -> bool:
     """A manifest with a ``boot_rank`` runs storm threads; one without is an exception."""
-    manifest = json.loads((REPO / "config" / "agents" / agent / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((REPO / "app" / "agents" / agent / "manifest.json").read_text(encoding="utf-8"))
     return manifest.get("boot_rank") is not None
 
 

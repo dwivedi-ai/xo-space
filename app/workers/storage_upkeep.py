@@ -1,4 +1,4 @@
-"""Keeps XO's own logs in shape, silently (``services/upkeep``): not registered, so never a Doctor card.
+"""Keeps XO's own logs in shape, silently (``app/services/doctor``): not registered, so never a Doctor card.
 """
 
 from __future__ import annotations
@@ -7,7 +7,7 @@ from app.workers.worker import Worker
 
 
 def _run():
-    from services.upkeep import job
+    from app.services.doctor import log_upkeep as job
     return job.run()
 
 
