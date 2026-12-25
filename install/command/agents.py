@@ -42,7 +42,7 @@ def install(url: str, name: str, show: Callable[[str], None]) -> None:
         while True:
             now = health.ask(f"{base}/jobs/{job['id']}", timeout=30)
             now = now.get("job", now)
-            lines = _lines(now.get("log"))
+            lines = now.get("log") or []
             for line in lines[shown:]:
                 show(line)
             shown = len(lines)
@@ -55,14 +55,9 @@ def install(url: str, name: str, show: Callable[[str], None]) -> None:
         raise Problem(f"Space can't install {name}: {_reason(exc)}") from exc
     except (OSError, ValueError, KeyError) as exc:
         raise Problem(f"Installing {name} was cut off ({exc}).") from exc
-    if now["status"] not in ("succeeded", "done", "ok"):
-        raise Problem(f"Installing {name} failed: {now.get('error') or now.get('message') or now['status']}")
-
-
-def _lines(log: Any) -> list[str]:
-    if isinstance(log, str):
-        return log.splitlines()
-    return [str(line.get("text", line)) if isinstance(line, dict) else str(line) for line in log or []]
+    if now["status"] != "done":
+        result = now.get("result") or {}
+        raise Problem(f"Installing {name} failed: {result.get('message') or result.get('error') or now['status']}")
 
 
 def _reason(exc: urllib.error.HTTPError) -> str:

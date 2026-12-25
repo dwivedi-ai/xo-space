@@ -26,7 +26,7 @@ from command import database, processes, releases, service, settings  # noqa: E4
 from command.places import Places, Problem  # noqa: E402
 
 SERVER = '''
-import http.server, json, os, sqlite3, sys
+import fcntl, http.server, json, os, sqlite3, sys
 from pathlib import Path
 FORMAT = {format}
 if {broken}:
@@ -34,6 +34,9 @@ if {broken}:
     raise SystemExit(1)
 state = Path(os.environ["QUIRQ_STATE_ROOT"])
 (state / "engine").mkdir(parents=True, exist_ok=True)
+(state / "run").mkdir(exist_ok=True)
+lock = open(state / "run" / "engine.lock", "a+")        # the real server holds it as long as it runs
+fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 db = sqlite3.connect(state / "engine" / "xo.db")
 found = db.execute("PRAGMA user_version").fetchone()[0]
 if found > FORMAT:

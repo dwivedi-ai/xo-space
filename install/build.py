@@ -47,7 +47,7 @@ LEFT_OUT_FOLDERS = (".claude-plugin/", ".github/", ".agents/plugins/", "brand/sc
 LEFT_OUT_FILES = {
     ".dockerignore", ".env.example", ".gitattributes", ".gitignore", "Dockerfile", "cowork-api.sh",
     "cowork-update.sh", "install.sh", "pytest.ini", "requirements-dev.txt", "requirements.txt", "uninstall.sh",
-    "install/build.py", "install/requirements.in", "install/requirements.lock",
+    "install/build.py", "install/clean-machine-test.sh", "install/requirements.in", "install/requirements.lock",
 }
 
 #: Parts of Python that Space never uses, below python/. A * stands for part of a name.
