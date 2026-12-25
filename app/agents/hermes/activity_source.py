@@ -1,4 +1,4 @@
-"""Hermes visualizer source — polls every hermes profile's SQLite
+"""Hermes activity source — polls every hermes profile's SQLite
 state.db and emits message-level events into the watcher.
 
 Polling (not JSONL tail) because hermes writes to a WAL SQLite DB,
@@ -48,7 +48,7 @@ _BATCH = 500  # messages per session per tick — safety cap on a single query
 
 
 class Source:
-    """Visualizer source for the Hermes backend.
+    """Activity source for the Hermes backend.
 
     The watcher discovers this Source through the activity_source capability.
     """

@@ -1,8 +1,8 @@
 # Sample state root: the folders of `~/.quirq/`
 
 This folder is the sample of what XO Space keeps on one machine, outside every
-project. `tests/test_quirq_state_layout.py` holds the code to it: every store
-writes inside one of these folders, `services/storage/layout.py` names exactly
+project. `tests/utils/test_state_layout.py` holds the code to it: every store
+writes inside one of these folders, `app/core/storage/layout.py` names exactly
 these folders, and an install from before the state root had folders is moved
 into them.
 
@@ -31,19 +31,19 @@ into them.
 |---|---|---|---|
 | `projects/` | `<pid>/timeline.jsonl`, `<pid>/stats.json`, `<pid>/sessions/`, `<pid>/github/issues.json`, `<pid>/workitems/claims.json` (older versions only); `timeline.jsonl` for the whole Space; `offsets.json` and `<source>-offsets.json`, where the watcher stopped reading | the watcher; the todo API | history nothing can rebuild |
 | `sessions/` | `sessionslist.d/<shard>.json`, one row per session started with no project (it belongs to no `projects/<pid>/`, so it lives one level up, where no project key can collide with it) | the chat adapters | those sessions vanish from the session list, messages and transcript |
-| `inbox/` | `inbox.json`; `activity/commands.log`, then `activity/archive/commands.<stamp>.log`, or only `activity/commands.log.1` with `QUIRQ_COMMAND_LOG_ARCHIVE=false` | `services/inbox/`, `utils/commands/` | Inbox items and what you marked done; the record of every command Quirq ran (the archive is every earlier command log) |
-| `connections/` | `accounts.json`; `<toolkit>/config.json`, `state.json`, `events.jsonl` | `services/connections/` | what each connection collected |
-| `scheduler/` | `jobs.json`, `state.json`, `runs/<id>.jsonl` | `utils/commands/scheduler.py` | saved commands and their run history |
+| `inbox/` | `inbox.json`; `activity/commands.log`, then `activity/archive/commands.<stamp>.log`, or only `activity/commands.log.1` with `QUIRQ_COMMAND_LOG_ARCHIVE=false` | `app/services/inbox/`, `app/core/commands/` | Inbox items and what you marked done; the record of every command Quirq ran (the archive is every earlier command log) |
+| `connections/` | `accounts.json`; `<toolkit>/config.json`, `state.json`, `events.jsonl` | `app/services/connections/` | what each connection collected |
+| `scheduler/` | `jobs.json`, `state.json`, `runs/<id>.jsonl` | `app/services/schedules/` | saved commands and their run history |
 | `sharing/` | `<repo>-<hash>.json`, `removed/` | project sharing | where sharing stopped reading, and removal decisions |
-| `usage/` | `<agent>.json`; `<agent>.digests`, each transcript's usage as last read | `services/usage_sync.py`; `app/agents/shared/usage/` | how far usage was reported, so it would be sent again; nothing else: the digests are read again from the transcripts |
-| `settings/` | `roots.env`, `runtime.env`, `onboarding.json` | the Setup tab, onboarding | choices you would enter again |
-| `secrets/` | `secrets.env`, `token.json` | the Setup tab, the GitHub and Vercel connectors | credentials; uninstall keeps this folder |
+| `usage/` | `<agent>.json`; `<agent>.digests`, each transcript's usage as last read | `app/services/usage/daily_report.py`; `app/agents/shared/usage/` | how far usage was reported, so it would be sent again; nothing else: the digests are read again from the transcripts |
+| `settings/` | `roots.env`, `runtime.env`, `onboarding.json` | Settings, onboarding | choices you would enter again |
+| `secrets/` | `secrets.env`, `token.json` | Settings, the GitHub and Vercel connectors | credentials; uninstall keeps this folder |
 | `engine/` | `xo.db` with its `-wal` and `-shm` (SQLite; the sample is `xo.db.sql`, its text form) | storm (`app/db/`) | every storm conversation, thread, review item and rule; agents' own transcripts stay in their homes |
 | `run/` | `engine.lock`; `cse_<id>/`, one folder (0700) per live session | storm | nothing: boot recovery clears it |
-| `cache/` | `ui/` (the pages Space serves), `sessions.json`, `stats.json`, `sessions/`, `heartbeat.json`, `activity/` | `services/ui_build/`; the watcher | nothing: downloaded or rebuilt automatically |
-| `logs/` | `quirq.log`, `scheduler/<id>.log` | `install.sh`, `utils/commands/` | diagnostics only |
+| `cache/` | `ui/` (the pages Space serves), `sessions.json`, `stats.json`, `sessions/`, `heartbeat.json`, `activity/` | `app/services/ui_build/`; the watcher | nothing: downloaded or rebuilt automatically |
+| `logs/` | `quirq.log`, `scheduler/<id>.log` | `install.sh`, `app/core/commands/` | diagnostics only |
 | `quarantine/` | `runtime-leftovers/<key>-<UTC time>/`: a `projects/<key>/` folder a person moved aside | xo-doctor, only when a person confirms | nothing the doctor could still find; move a folder back to `projects/<key>` to use it again |
-| `.locks/` | lock sentinels | `services/storage/flock.py` | nothing |
+| `.locks/` | lock sentinels | `app/core/storage/flock.py` | nothing |
 
 A cursor lives next to the data it advances, so a reset wipes both or neither:
 deleting `projects/` also deletes `offsets.json`, and the watcher starts over
@@ -60,17 +60,14 @@ instead of replaying sessions onto surviving totals.
 
 ## Adding a store
 
-1. Put its files under the Space UI section and page that shows them,
-   `<section>/<page>/` (sections: `projects`, `agents`, `inbox`, `setup`): the
-   command log, shown with the Space's activity, is `inbox/activity/`. The
-   older top-level folders keep their names until the whole layout follows
-   the UI. A new data source copies
+1. Put its files in the folder of the subject they belong to: the command
+   log is `inbox/activity/`. A new data source copies
    `connections/<toolkit>/`: `config.json` (what to collect), `state.json`
    (where it stopped), `events.jsonl` (what arrived).
-2. A new subject gets a folder: name it once in `services/storage/layout.py`
+2. A new subject gets a folder: name it once in `app/core/storage/layout.py`
    and add it to this sample. The test fails until both agree.
 3. If existing files move, add a block of `Move`s to `MOVES` in
-   `services/storage/migrations.py`. An old copy of a log or other history
+   `app/core/storage/migrations.py`. An old copy of a log or other history
    moves into the archive rather than onto the live file, so it can never
    find its new home already taken.
 
@@ -102,7 +99,7 @@ Three kinds of file have no example, on purpose:
 - rotated segments (`timeline.<stamp>.jsonl`, `events.<stamp>.jsonl`,
   `inbox/activity/archive/commands.<stamp>.log`), older copies of the files shown.
 
-`tests/test_quirq_state_layout.py` checks that the examples follow the four
+`tests/utils/test_state_layout.py` checks that the examples follow the four
 rules, match their JSON schemas, and read back through the stores that own
 them.
 

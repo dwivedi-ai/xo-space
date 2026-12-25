@@ -21,7 +21,7 @@ _RUNTIME_FILES: tuple[str, ...] = (
     "activity.json",
 )
 
-# The append-only log and every rotation ``sinks/timeline.py`` renamed
+# The append-only log and every rotation ``metadata/timeline.py`` renamed
 # (``timeline.<stamp>.jsonl``, five kept).
 _RUNTIME_GLOBS: tuple[str, ...] = ("timeline*.jsonl",)
 

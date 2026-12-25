@@ -1,6 +1,6 @@
 """
 Antigravity (agy) transcript + log parsing — shared by adapter / sessions /
-usage / visualizer.
+usage / activity source.
 
 Because agy has **no JSON output mode**, the authoritative record of a run is the
 event-sourced ``transcript_full.jsonl`` under

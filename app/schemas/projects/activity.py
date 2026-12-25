@@ -1,4 +1,4 @@
-"""Pydantic response models for the visualizer BFF endpoints."""
+"""Pydantic response models for the activity endpoints."""
 
 from __future__ import annotations
 

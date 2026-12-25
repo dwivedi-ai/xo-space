@@ -802,7 +802,6 @@ class EnvTests(unittest.TestCase):
         import re
         # a top-level services package: what a person uses as much as the agent does is Space code
         root = Path(__file__).resolve().parents[2] / "app" / "services" / "connections"
-        self.assertFalse((root.parent / "cowork_agent" / "connections").exists())
         for name in ("__init__", "store", "collectors", "mcp_client", "sync", "service"):
             src = (root / f"{name}.py").read_text(encoding="utf-8")
             with self.subTest(module=name):

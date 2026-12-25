@@ -138,7 +138,7 @@ EOF
 # openclaw.sh's install_env() and load_env() both rely on this file.
 # Hosted workspace edits are preserved. A managed local Quirq container
 # refreshes the file on every boot because ~/.quirq/secrets/secrets.env is the
-# authoritative, write-only store controlled by the Setup tab.
+# authoritative, write-only store controlled by Settings.
 # ==============================================================
 write_env_file() {
     if [ -f "$ENV_FILE" ] && [ "${QUIRQ_MANAGED_CONTAINER:-false}" != "true" ]; then

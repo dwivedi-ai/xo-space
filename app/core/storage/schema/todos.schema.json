@@ -39,7 +39,7 @@
         "id":      { "type": "string" },
         "content": { "type": "string" },
         "status":  { "type": "string", "enum": ["pending", "in_progress", "completed", "cancelled", "blocked"],
-                     "description": "Lifecycle only — never deletion. Source of truth: app/services/projects/metadata/todo_status.py::TODO_STATUSES (tests/test_todo_status.py asserts this enum matches it)." },
+                     "description": "Lifecycle only — never deletion. Source of truth: app/services/projects/metadata/todo_status.py::TODO_STATUSES." },
         "description": { "type": ["string", "null"] },
         "active_form": { "type": ["string", "null"] },
         "created_at":  { "type": ["string", "null"], "format": "date-time" },

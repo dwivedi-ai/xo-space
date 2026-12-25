@@ -50,11 +50,11 @@ class TimelineReadTests(unittest.TestCase):
         )
 
     def test_the_project_timeline_keeps_a_lines_pid(self) -> None:
-        [event] = scopes.resolve_scope("xo-projects-visualizer", PROJECT).read_timeline(limit=10)
+        [event] = scopes.resolve_scope("xo-project", PROJECT).read_timeline(limit=10)
         self.assertEqual(event["pid"], PID)
 
     def test_the_space_timeline_keeps_a_lines_pid(self) -> None:
-        [event] = scopes.resolve_scope("xo-workspace-visualizer").read_timeline(limit=10)
+        [event] = scopes.resolve_scope("xo-space").read_timeline(limit=10)
         self.assertEqual((event["pid"], event["project_id"]), (PID, PROJECT))
 
     def test_work_item_lines_from_older_versions_still_read_and_filter(self) -> None:
@@ -63,7 +63,7 @@ class TimelineReadTests(unittest.TestCase):
         path = project_layout.runtime_dir_for_project(PROJECT) / "timeline.jsonl"
         with path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(line) + "\n")
-        events = scopes.resolve_scope("xo-projects-visualizer", PROJECT).read_timeline(
+        events = scopes.resolve_scope("xo-project", PROJECT).read_timeline(
             limit=10, types=frozenset({"workitem.assigned"}))
         self.assertEqual(events, [line])
 

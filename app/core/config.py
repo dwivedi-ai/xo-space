@@ -4,7 +4,7 @@ Importing this module loads the environment, once, so it comes before every
 module that reads a variable at import (``app/main.py`` imports it first).
 Highest first: a variable the shell exports with a value, ``roots.env`` (the
 storage roots only), the checkout's ``.env``. ``runtime.env`` and the secrets
-file, which the Setup tab writes, are read last and replace what is there.
+file, which Settings writes, are read last and replace what is there.
 """
 
 from __future__ import annotations
@@ -51,10 +51,10 @@ load_dotenv()
 
 
 def _load_storage_roots() -> None:
-    """Apply ``<state root>/roots.env``: the storage roots the Setup tab writes.
+    """Apply ``<state root>/roots.env``: the storage roots Settings writes.
 
     Precedence, mirroring install.sh: shell env > roots.env >
-    the checkout's .env. Loading it here is what makes the Setup tab's XO
+    the checkout's .env. Loading it here is what makes Settings' XO
     root real for every reader (all of which resolve through
     ``paths.xo_projects_root()``) after a restart, instead of only
     when the installer is re-run.

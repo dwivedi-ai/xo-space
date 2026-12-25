@@ -53,7 +53,7 @@
           "binary_available": { "type": "boolean", "description": "Whether the manifest's binary is on PATH." },
           "capabilities": {
             "type": "array",
-            "description": "The capability modules present under adapters/<name>/.",
+            "description": "The capability modules present under app/agents/<name>/.",
             "items": { "type": "string", "minLength": 1 }
           },
           "first_seen_at": {

@@ -19,7 +19,7 @@ from app.schemas.projects.activity import (
     TodosResponse,
     UpdateTodoRequest,
 )
-from app.routers.projects.visualizer_errors import _require_project, _store_error
+from app.routers.projects.project_errors import _require_project, _store_error
 from app.services.projects.metadata.todo_status import VALID_TODO_STATUSES
 
 logger = logging.getLogger(__name__)

@@ -1,8 +1,7 @@
 """
 Hermes usage — SQLite reader, dashboard aggregator, and sync aggregator.
 
-Loaded by ``app.agents.shared.usage_loader.load_usage_module()`` when
-``AGENT_NAME=hermes``. Same five-function contract as openclaw/claude_code.
+Loaded as the ``usage`` capability when ``AGENT_NAME=hermes``. Same five-function contract as openclaw/claude_code.
 
 Source: per-profile SQLite databases:
   ~/.hermes/state.db                       (default profile)

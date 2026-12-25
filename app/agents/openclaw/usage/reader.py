@@ -1,8 +1,7 @@
 """
 OpenClaw usage — discovery + parser + dashboard aggregator.
 
-Loaded by ``app.agents.shared.usage_loader.load_usage_module()`` when
-``AGENT_NAME=openclaw``. Public contract (also satisfied by claude_code/hermes):
+Loaded as the ``usage`` capability when ``AGENT_NAME=openclaw``. Public contract (also satisfied by claude_code/hermes):
 
     get_session_files(*, agent_id=None) -> list[str]
     parse_file(path, *, start_ms, end_ms) -> tuple[meta, entries]

@@ -16,7 +16,7 @@ from app.schemas.projects.activity import (
     GithubIssuesResponse,
     GithubMirrorError,
 )
-from app.routers.projects.visualizer_errors import _require_project
+from app.routers.projects.project_errors import _require_project
 from app.services.issues import sync as github_poller
 from app.services.issues.projection import (
     ISSUE_STATE_REASONS as _ISSUE_STATE_REASONS,

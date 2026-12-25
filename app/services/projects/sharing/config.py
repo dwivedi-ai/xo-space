@@ -1,7 +1,7 @@
 """The relay's only reader of environment and auth.
 
-Every other relay module asks here, so the Setup runtime allowlist
-(runtime_config.RUNTIME_CONFIG_KEYS) has one file to point at if these
+Every other relay module asks here, so Settings' allowlist
+(``RUNTIME_CONFIG_KEYS`` in app/services/settings/service.py) has one file to point at if these
 controls ever become UI-editable. Values are read on each call (cheap) so a
 sign-in un-parks the loop without a restart; an .env edit still needs one.
 """

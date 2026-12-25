@@ -56,9 +56,9 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _project(project_id: str) -> tuple[scopes.VisualizerScope, str]:
+def _project(project_id: str) -> tuple[scopes.ProjectScope, str]:
     """The project's handle and its ``owner/name``, or a refusal."""
-    scope = scopes.resolve_scope("xo-projects-visualizer", project_id)
+    scope = scopes.resolve_scope("xo-project", project_id)
     if not scope.project_exists():
         raise GithubRefused("project_not_found", "Project not found.", status=404)
     repo = scope.github_repo()

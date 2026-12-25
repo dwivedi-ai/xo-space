@@ -162,7 +162,7 @@ SPECS: tuple[Spec, ...] = (
     _s("quarantine/**", OPAQUE),
     Spec(WORKSPACE, "space.json", SELF_OVERWRITING, "space.schema.json",
          schema_newer=REPLACED, schema_older=REPLACED),
-    # Written through ChangeGate (workspace/projects_json.py): a change cache.
+    # Written through ChangeGate (app/services/projects/metadata/projects_json.py): a change cache.
     Spec(WORKSPACE, "projects.json", CHANGE_CACHE, "projects.schema.json",
          schema_newer=REPLACED, schema_older=REPLACED),
     Spec(WORKSPACE, "xo.json", REBUILT_VIEW),  # app/agents/shared/xo_manifest.py writes no stamp

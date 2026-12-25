@@ -26,7 +26,7 @@ redirect then auto-completes login).
 
 /callback ordering invariant: when MagicPath's web flow does redirect, it goes
 to ``http://localhost:<port>/callback?code=<JWT>`` — the same path as the Vercel
-OAuth callback (connectors/vercel.py). This router must be mounted BEFORE
+OAuth callback (app/integrations/vercel/). This router must be mounted BEFORE
 ``vercel_router`` (see app/routers/mount.py): the dispatcher below
 claims code-only JWT requests (MagicPath — its codes never carry ``state``) and
 delegates everything else to ``vercel_oauth_callback`` unchanged, so Vercel's

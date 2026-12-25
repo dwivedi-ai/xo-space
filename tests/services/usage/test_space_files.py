@@ -201,7 +201,7 @@ class AbandonedWorkspaceStateTests(unittest.TestCase):
             json.dumps({"schema": 1, "open_sessions": []}), encoding="utf-8"
         )
         (xo / "timeline.jsonl").write_text("{}\n", encoding="utf-8")
-        # sinks/timeline.py rotates to timeline.<stamp>.jsonl and keeps 5
+        # metadata/timeline.py rotates to timeline.<stamp>.jsonl and keeps 5
         (xo / "timeline.20260825T120000Z.jsonl").write_text("{}\n", encoding="utf-8")
         (xo / "sessions").mkdir(exist_ok=True)
         (xo / "sessions" / "sessionslist.json").write_text("{}", encoding="utf-8")

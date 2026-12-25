@@ -1,13 +1,12 @@
 """Environment-derived runtime facts that are needed below the services layer.
 
-Two things both ``services/`` and ``app/utils/`` have to agree on, defined once:
+What both ``app/services/`` and ``app/core/`` have to agree on, defined once:
 
 - ``quirq_state_dir()`` — the machine-local Quirq state root, defined in
   ``app/core/paths/__init__.py``. Re-exported by
   ``app.core.storage.paths`` (the documented entry point for
-  service code); ``app/services/schedules/commands.py`` imports it from here because
-  ``app/utils/`` must not import ``services/``.
-- ``watcher_tick_interval_seconds()`` — how often the visualizer watcher
+  service code); ``app/services/schedules/`` imports it from here.
+- ``watcher_tick_interval_seconds()`` — how often the activity watcher
   ticks. The watcher uses it to sleep; the command scheduler uses it as the
   only lower bound on a job's interval (it is called once per tick, so a
   shorter interval could not be honoured).
@@ -35,7 +34,7 @@ def logs_dir() -> Path:
 
 def inbox_activity_dir() -> Path:
     """``<state root>/inbox/activity/``: the command log and its archive, stored
-    under the Space UI page they belong to (Inbox → Activity). Defined here for
+    with the Inbox. Defined here for
     the same reason as :func:`logs_dir`."""
     return quirq_state_dir() / "inbox" / "activity"
 

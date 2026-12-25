@@ -70,7 +70,7 @@ _ABANDONED_FILES = (
 )
 
 #: Append-only history: moved into the runtime tier, never unlinked. The live
-#: file and the segments ``sinks/timeline.py`` rotated to
+#: file and the segments ``metadata/timeline.py`` rotated to
 #: ``timeline.<stamp>.jsonl``.
 _RELOCATED_GLOBS = ("timeline.jsonl", "timeline.*.jsonl")
 

@@ -131,7 +131,7 @@ def timeline(doc: dict) -> FeedResult:
     last 24 h when there is none). The cursor advances to the newest event
     fetched, kept or not."""
     types = frozenset(_str_list(store.source_config(doc, "timeline").get("types")))
-    events = resolve_scope("xo-workspace-visualizer").read_timeline(limit=TIMELINE_FETCH_LIMIT, types=types)
+    events = resolve_scope("xo-space").read_timeline(limit=TIMELINE_FETCH_LIMIT, types=types)
     if len(events) >= TIMELINE_FETCH_LIMIT:
         logger.info("inbox timeline: fetch cap of %d reached; older events may be skipped", TIMELINE_FETCH_LIMIT)
     cursor = store.parse_ts(doc["cursors"].get("timeline"))

@@ -17,11 +17,11 @@ router = APIRouter()
 
 
 def _require_mutation(request: Request) -> None:
-    """JSON and the same origin, as project removal requires (bff/project_management.py)."""
+    """JSON and the same origin, as project removal requires (app/routers/projects/management.py)."""
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(status_code=415, detail={"code": "json_required", "message": "Send an application/json request."})
     if not origin_allowed(request):
-        raise HTTPException(status_code=403, detail={"code": "same_origin_required", "message": "Manage runtime data from this Space's Setup page."})
+        raise HTTPException(status_code=403, detail={"code": "same_origin_required", "message": "Manage runtime data from this Space's own pages."})
 
 
 #: The run in progress, and the event loop it belongs to. Requests that arrive

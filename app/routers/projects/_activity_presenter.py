@@ -1,4 +1,4 @@
-"""Shared presentation helpers for the visualizer BFF routers (project and workspace
+"""Shared presentation helpers for the activity routers (project and workspace
 scope): query errors. Usage figures come from the usage service.
 """
 

@@ -1,5 +1,5 @@
 """
-Environment, paths, and constants for the cowork_agent subsystem.
+Environment, paths, and constants shared by every agent.
 
 This module holds only **agent-agnostic** config. Each backend's own
 path/API constants live in its adapter (``app/agents/<name>/paths.py``),

@@ -159,7 +159,7 @@ def _empty_record(workspace_id: str, workspace_name, project_id, note: str,
 
 
 def _record_key_probe(state: dict, outcome: str, status: int | None) -> None:
-    """Persist the last key-probe outcome so the Setup tab can show the
+    """Persist the last key-probe outcome so Settings can show the
     reporting status (off / on / blocked) without grepping the log.
     ``outcome``: "accepted", "rejected", or "unverified" (probe inconclusive).
     Best-effort: a failure to persist must never block the sync itself."""
@@ -182,7 +182,7 @@ async def _key_accepted(state: dict) -> bool:
     through, and stores nothing on success. Anything but 200 fails closed:
     a token the swarm has not accepted sends no usage data, so "reported
     only when the key is valid" is literally true, not just "stored only
-    when the key is valid". The outcome is persisted for the Setup tab.
+    when the key is valid". The outcome is persisted for Settings.
     """
     probe = await swarm_usage.probe_key()
     if probe.offline or probe.unauthenticated:
@@ -243,7 +243,7 @@ async def _post_records(records: list, daily: dict | None, state: dict, *, incom
 
 
 def usage_reporting_status() -> dict:
-    """One fact for the Setup tab: is anything being reported?
+    """One fact for Settings: is anything being reported?
 
     ``status`` is one of:
       - "off"      no key set; nothing is sent, not even a placeholder

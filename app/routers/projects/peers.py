@@ -14,7 +14,7 @@ from app.schemas.projects.activity import (
     PeersResponse,
     UpdatePeerRequest,
 )
-from app.routers.projects.visualizer_errors import _require_project, _store_error
+from app.routers.projects.project_errors import _require_project, _store_error
 from app.services.projects.metadata.peers_store import VALID_ROLES as _PEER_ROLES
 
 logger = logging.getLogger(__name__)

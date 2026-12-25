@@ -5,7 +5,7 @@ second); ``DELETE`` cancels it and removes its staging folder. The shape is
 in ``app/services/projects/clones.py``.
 
 This router is mounted after every other ``/api/xo-projects/{project_id}/...``
-router (see ``bff/__init__.py``), so a project that happens to be named
+router (see ``app/routers/mount.py``), so a project that happens to be named
 ``clones`` keeps its own routes.
 """
 from fastapi import APIRouter, HTTPException, Request
@@ -31,7 +31,7 @@ async def cancel_clone(clone_id: str, request: Request) -> dict:
     # No body to require JSON for; the origin rule still applies to browsers.
     if not origin_allowed(request):
         raise HTTPException(status_code=403, detail={"code": "same_origin_required",
-                                                     "message": "Manage projects from this Space's Setup page."})
+                                                     "message": "Manage projects from this Space's own pages."})
     try:
         return await project_clones.cancel_clone(clone_id)
     except ServiceError as exc:

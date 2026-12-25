@@ -1,4 +1,4 @@
-"""OpenClaw visualizer source — tails
+"""OpenClaw activity source — tails
 ``~/.openclaw/agents/<agent>/sessions/<sid>.jsonl``.
 
 The watcher discovers this Source through the activity_source capability.
@@ -52,7 +52,7 @@ _OPENCLAW_AGENTS_DIR = Path.home() / ".openclaw" / "agents"
 
 
 class Source:
-    """Visualizer source for the OpenClaw backend.
+    """Activity source for the OpenClaw backend.
 
     The watcher discovers this Source through the activity_source capability.
     """

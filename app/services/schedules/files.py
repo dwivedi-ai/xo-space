@@ -99,9 +99,8 @@ def _chmod_private(path: Path) -> None:
 
 
 def _write_doc(path: Path, doc: dict) -> None:
-    """Atomic replace. Deliberately not the visualizer's ``write_json_atomic``:
-    the scheduler must not depend on the watcher's package — the dependency
-    points the other way (the watcher calls us)."""
+    """Atomic replace. Not ``write_json_atomic``: the files
+    of ``scheduler/`` are private (mode 0600)."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")

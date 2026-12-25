@@ -54,7 +54,7 @@ def indexed(monkeypatch):
     return rows
 
 
-def test_visualizer_sees_a_new_part(home, indexed):
+def test_activity_source_sees_a_new_part(home, indexed):
     db = fake.create(home)
     fake.add_session(db, fake.ROOT, title="t")
     fake.add_session(db, "ses_stranger", title="not in XO")

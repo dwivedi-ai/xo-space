@@ -1,8 +1,7 @@
 """Watcher main loop — drains the runtime source(s), fans events to
 sinks, refreshes the workspace tier, and persists offsets.
 
-Started from FastAPI lifespan in ``server.py`` (next to the existing
-``usage_sync`` task). Non-fatal: failure to start, or any exception
+Started from ``app/workers/activity.py``. Non-fatal: failure to start, or any exception
 inside a tick, logs and continues — the BFF endpoints keep serving
 whatever data is on disk.
 

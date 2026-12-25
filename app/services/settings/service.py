@@ -337,7 +337,7 @@ def _write_private_text(path: Path, text: str) -> None:
 
 
 async def save_settings(payload: dict[str, Any]) -> dict[str, Any]:
-    """Save the Setup tab: a newly chosen runtime becomes the Space setting; the rest goes to ``runtime.env``."""
+    """Save Settings: a newly chosen runtime becomes the Space setting; the rest goes to ``runtime.env``."""
     clean = validate_settings(payload)
     agent = clean["agent_name"]
     # AGENT_NAME is written, as before, unless the Space setting took a new
@@ -442,7 +442,7 @@ def save_root_settings(payload: dict[str, Any]) -> dict[str, str]:
 def _same_root(left: str, right: str) -> bool:
     """Whether two root strings name the same directory.
 
-    ``xo_projects_root()`` resolves symlinks; the Setup tab saves the path
+    ``xo_projects_root()`` resolves symlinks; Settings saves the path
     the user typed. Comparing the strings alone would leave an install whose
     home is a symlink permanently stuck on "restart required".
     """
@@ -458,12 +458,12 @@ def applied_roots() -> dict[str, str]:
     """The roots this process is actually using.
 
     Resolved through the same helpers every tab reads from
-    (``xo_projects_root`` / ``quirq_state_dir``) so Setup can never report a
+    (``xo_projects_root`` / ``quirq_state_dir``) so Settings can never report a
     root the rest of the app is not using.
 
     QUIRQ_HOST_* are the Docker installer's container→host translations and
     win when set. Native runs never set them, so fall back to the real roots
-    — otherwise Setup shows empty fields and "not reported" for an install
+    — otherwise Settings shows empty fields and "not reported" for an install
     that is running fine.
     """
     return {
@@ -479,7 +479,7 @@ def applied_roots() -> dict[str, str]:
 
 
 def _root_apply_command() -> str:
-    """The command Setup shows to make saved roots take effect.
+    """The command Settings shows to make saved roots take effect.
 
     Two audiences, two commands:
 
@@ -665,7 +665,7 @@ def _runtime_status() -> dict[str, Any]:
     applied = effective_settings()
     reasons = restart_reasons()
     mode = restart_mode()
-    # Additive and best-effort: the Setup card renders it when present, and
+    # Additive and best-effort: Settings renders it when present, and
     # a failure here must not take down the whole runtime-config endpoint.
     try:
         from app.services.usage.daily_report import usage_reporting_status

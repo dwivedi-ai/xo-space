@@ -24,8 +24,8 @@ here, so every project on every machine carries the same ``.xo/``:
 Older versions also made ``workitems.json``. Existing ones are left alone and
 nothing reads them.
 
-``agent.json`` is the one optional member: an adapter writes it when a folder
-is attached to an agent backend, and its presence is the signal.
+``agent.json`` is the one optional member: older versions wrote it for a folder
+attached to an agent. An existing one is left alone; nothing writes it now.
 
 ``worktrees/`` and ``.gitignore`` are XO's own too, but this module never
 creates them and never looks inside ``worktrees/``: storm's worktrees

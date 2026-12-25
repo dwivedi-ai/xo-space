@@ -283,11 +283,11 @@ class PollAndMirrorTests(_Env):
 class RouteTests(_Env):
     def setUp(self) -> None:
         super().setUp()
-        from app.routers.projects.activity import router as visualizer_router
+        from app.routers.projects.activity import router as project_activity_router
         from app.routers.mount import all_routers as coworker_routers
 
         app = FastAPI()
-        app.include_router(visualizer_router)
+        app.include_router(project_activity_router)
         for router in coworker_routers:
             app.include_router(router)
         self.client = TestClient(app, base_url="http://localhost")

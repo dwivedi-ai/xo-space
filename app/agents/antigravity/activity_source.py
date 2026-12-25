@@ -1,4 +1,4 @@
-"""Antigravity (agy) visualizer source — tails the agy transcripts of
+"""Antigravity (agy) activity source — tails the agy transcripts of
 xo-project sessions and emits normalised activity events.
 
 The watcher discovers this Source through the activity_source capability.
@@ -54,7 +54,7 @@ _TARGET_ARGS = ("TargetFile", "AbsolutePath", "target_file", "file_path")
 
 
 class Source:
-    """Visualizer source for the antigravity backend."""
+    """Activity source for the antigravity backend."""
 
     name = _BACKEND
 

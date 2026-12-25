@@ -63,7 +63,7 @@ class About:
 _NO_REBUILD = "Nothing: its store never rewrites a file it can't read."
 _RESTORE_PROJECT = "Restore it from the last project sync (it always keeps .xo/), or from git if the project commits .xo/"
 #: Change caches are written through ChangeGate, which never re-reads the disk
-#: once it holds a copy (storage/atomic_write.py), so a damaged one is replaced
+#: once it holds a copy (app/core/storage/atomic_write.py), so a damaged one is replaced
 #: only when its content changes, at the next server start, or when deleted.
 _CHANGE_CACHE_REPAIR = "the next server start, or if the file is deleted"
 

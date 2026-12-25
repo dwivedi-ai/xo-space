@@ -130,7 +130,7 @@ Capabilities in use today:
 | `channels_status` | `/channels/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `providers_status` | `/providers/status` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | no |
 | `sessions` | session read/convert | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `activity_source` | visualizer feed | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `activity_source` | activity feed | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `routes` | agent-owned `APIRouter` (active-only) | ✓ | no | no | ✓ | no | no | no |
 | `agents` | `/api/agents` CRUD | ✓ | no | no | ✓ | no | no | no |
 | `skill_roots` | where the runtime loads skills (`LABEL`, `roots(project)`), for `GET /api/xo-projects/{id}/skills` and project installs; without it, `<home_dir>/skills` only | no | ✓ | ✓ | no | ✓ | ✓ | ✓ |
@@ -427,8 +427,8 @@ releases kept them: its `MOVES` list holds one block per layout change, and
 new home is empty, and never raises: when both exist, the new copy wins and
 the old one stays with a warning. Old copies of history (the command log) are
 not moved onto the live file but each into its own archive name, which is
-always free, so that case cannot arise for them. A new store puts its files under the Space UI section and page that shows them
-(`<section>/<page>/`, e.g. `inbox/activity/`; a new data source copies
+always free, so that case cannot arise for them. A new store puts its files in the folder of the subject they belong to
+(e.g. `inbox/activity/`; a new data source copies
 `connections/<toolkit>/`: `config.json`, `state.json`, `events.jsonl`) and, if
 files move, adds a block of `Move`s.
 Storm's store (`engine/xo.db`) changes shape only through
@@ -630,7 +630,7 @@ The gates (authoritative values live in `install.sh` for local and the coder
 | `QUIRQ_RUNTIME_FILE` / `QUIRQ_SECRETS_FILE` | extra env / secrets files loaded at boot | unset (secrets injected via env) | `<state>/settings/runtime.env`, `<state>/secrets/secrets.env` | `app/core/config.py` (dotenv load) |
 | `PORT` + `resolve_server_port` | bind port | binds the given port as-is | explicit `PORT`; when it is the `5002` default and busy, shifts `5002→5003` | `app/core/local_port.py`, `app/main.py` |
 | `QUIRQ_SKIP_BOOT_INSTALL` | skip boot-time dep/skill install | default (image pre-bakes deps) | `1` | `app/workers/hosted_installs.py` (`_boot_installs_disabled`) |
-| `QUIRQ_WATCHER_SOURCE_MODE` | visualizer telemetry ingest source | default `active` | `all` | `app/services/activity/watcher.py` |
+| `QUIRQ_WATCHER_SOURCE_MODE` | which agents' sessions the activity watcher reads | default `active` | `all` | `app/services/activity/watcher.py` |
 | `XO_LAUNCHPAD_URL` | the Launchpad API deploys go to (section 14) | unset → deploys stop (`launchpad_url_missing`) | unset → deploys stop (`launchpad_url_missing`) | `app/services/launchpad/launchpad.py` (`launchpad_url`) |
 | `XO_LAUNCHPAD_WEB_URL` | that Launchpad's website, for the panel's "Open in Launchpad" | unset → no link | unset → no link | `app/services/launchpad/runs.py` (`check`) |
 | `XO_SPACE_ID` | this workspace's id at the swarm; the commit relay parks without it. Also the Composio `user_id` (unset → `xo-space-default`) | set by the template (pending) | unset unless the user sets it | `app/services/projects/sharing/config.py`, `app/integrations/composio/byo_key.py` |

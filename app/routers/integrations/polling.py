@@ -9,10 +9,9 @@ the Connectors tab's Polling drawer).
   POST   /api/connections/{toolkit}/account     resolve the connected account's label now and cache it:
                                                 {toolkit, account_label, account_checked_at, error, cached};
                                                 a provider or session failure is 200 with error set
-  GET    /api/connections/{toolkit}/events      {toolkit, events: [...]} newest-first, limit 1..500
 
 Thin over app.services.connections.service (typed errors become
-HTTP through ``bff/errors.py``). The toolkit path value is checked against the id shape before
+HTTP through ``app/routers/shared/errors.py``). The toolkit path value is checked against the id shape before
 any service call so an unknown id is a 404 with {code, message} and never
 reaches the filesystem. Bodies are strict: a string where an int or a bool
 belongs is a 422, the same as an unknown key. No os/pathlib in this module

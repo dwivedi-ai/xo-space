@@ -1,18 +1,8 @@
-"""Visualizer subsystem.
+"""What the agents did: the watcher, and the views it writes.
 
-Two halves with a strict boundary:
-
-* ``reader.py`` is pure: it loads ``.xo/`` JSON files and produces
-  Python dicts. The BFF scope handles (``app/services/projects/scopes.py``
-  ``VisualizerScope`` / ``WorkspaceVisualizerScope``) call into the
-  reader. Nothing here imports ``os``/``pathlib`` for filesystem reads
-  outside of ``reader.py``.
-
-* The writer (the watcher) lives under ``sources/``, ``ingest/``,
-  ``sinks/``, ``workspace/``. It owns every ``.xo/`` file the BFF
-  reads, with one exception: ``.xo/sessions/sessionslist.json`` is
-  adapter-owned.
-
-BFF routes import only the scope handles, not anything in this
-package. The scope handles import from ``reader.py`` only.
+``watcher.py`` runs once per tick (``app/workers/activity.py``): it reads the
+agents' own sessions through each agent's ``activity_source`` and writes the
+project records (``app/services/projects/metadata/``) and the Space's views
+(``views.py``). The files are read with ``app/core/storage/reader.py``; the routes
+ask for them through the scope handles in ``app/services/projects/scopes.py``.
 """

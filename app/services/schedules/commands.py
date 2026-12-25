@@ -3,7 +3,7 @@
 Design: docs/superpowers/specs/2026-09-11-command-scheduler-design.md.
 
 An agent registers a command plus an interval and goes away. Something
-long-lived (the visualizer watcher, once per tick) calls :func:`tick`, which
+long-lived (the activity watcher, once per tick) calls :func:`tick`, which
 launches whatever is due through ``app.core.commands`` and harvests whatever
 finished. The tick is synchronous, thread-safe and idempotent: state is
 written to disk *before* a job is launched, so calling ``tick`` twice with
@@ -21,8 +21,8 @@ and, under ``<quirq state>/logs/scheduler/`` with the other logs:
                      only happens to the shared commands.log)
 
 Two files, two owners: a re-registration cannot clobber a ``next_run`` and a
-tick cannot clobber a definition. The scheduler never imports the watcher
-and never imports the visualizer package; it only takes a timestamp.
+tick cannot clobber a definition. The scheduler never imports the
+activity watcher; it only takes a timestamp.
 
 Two kinds of job (``kind``, absent meaning ``command``, so a command job's
 definition and view are exactly what they were before agent jobs). A
@@ -38,12 +38,10 @@ run an earlier version had begun: storm finishes it when it copies the job.
 ``validate_definition`` and ``first_slot`` still give an agent job's shape
 and grid.
 
-This is the scheduling half of the command utility (the executor is the rest
-of the package). Its times, its files and the check of a definition are in the
-``scheduler_*.py`` files beside it. ``app/utils/`` sits below ``services/`` and must not import
-it; the two environment facts it shares with the services layer — the Quirq
-state root and the watcher's tick interval — come from ``app/core/environment.py``,
-which is also what ``app/core/storage/paths.py`` and the watcher use. One definition each.
+The executor is ``app/core/commands/``. The times, the files and the check of a
+definition are in ``clock.py``, ``files.py`` and ``definitions.py`` beside this
+file. The state root and the watcher's tick interval come from
+``app/core/environment.py``, which the watcher uses too. One definition each.
 """
 
 from __future__ import annotations

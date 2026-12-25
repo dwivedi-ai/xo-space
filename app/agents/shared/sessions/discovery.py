@@ -1,4 +1,4 @@
-"""Shared session-row discovery for adapter visualizer sources."""
+"""Shared session-row discovery for the agents' activity sources."""
 
 from __future__ import annotations
 

@@ -281,7 +281,7 @@ def _archive_dir_for(log_path: Path) -> Path:
 def archive_path_for(log_path: Path, at: datetime) -> Path:
     """``archive/commands.<stamp>.log``: the first free name at or after ``at``.
 
-    The stamp is UTC to the second, like the visualizer's rotated timeline
+    The stamp is UTC to the second, like the rotated timeline
     segments, so plain name order is chronological order. A stamp already taken
     steps forward a second instead of gaining a suffix, which would sort before
     the name it was meant to follow.

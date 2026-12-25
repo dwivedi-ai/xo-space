@@ -24,7 +24,7 @@ from app.routers.health import router as health_router
 from app.routers import ui
 from app.routers.limits import router as advisory_router
 from app.routers.auth import router as auth_router
-from app.routers.mount import all_routers as cowork_agent_routers
+from app.routers.mount import all_routers
 from app.routers.chat.schedules import router as schedules_router
 from app.routers.space import router as space_router
 from app.routers.agents.channels_status import router as channels_router
@@ -50,7 +50,7 @@ def create_app() -> FastAPI:
     app.include_router(channels_router)
     app.include_router(providers_router)
     # What serves the xo-cowork frontend, with the active agent's own routes.
-    for router in cowork_agent_routers:
+    for router in all_routers:
         app.include_router(router)
     # The command scheduler's API (jobs run by the watcher tick).
     app.include_router(schedules_router)

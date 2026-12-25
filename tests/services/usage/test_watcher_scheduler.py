@@ -6,7 +6,7 @@ patched so a "tick at 10:01" is literally that, and jobs are
 ``sys.executable -c ...`` one-liners that finish in milliseconds or block on
 a flag file the test creates to release them. No sleeps.
 
-The watcher imports the visualizer package (``fcntl``), so this module
+The watcher imports the activity package (``fcntl``), so this module
 skips itself on Windows; run it on Linux/WSL with AGENT_NAME=claude_code.
 """
 

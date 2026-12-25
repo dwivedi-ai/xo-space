@@ -110,7 +110,7 @@
         },
         "_task_states": {
           "type": "object",
-          "description": "Watcher-private: task_id -> last-seen status. Persisted deliberately (sinks/sessions_augment.py:240-246) because taskCount cannot be decremented correctly across a restart without it, and forget_task uses membership here to keep a replay or double-delete from underflowing. Never serialised to the wire — merge_session_record treats it as watcher-only and the BFF models pick named fields.",
+          "description": "Watcher-private: task_id -> last-seen status. Persisted deliberately (app/services/projects/metadata/session_counters.py) because taskCount cannot be decremented correctly across a restart without it, and forget_task uses membership here to keep a replay or double-delete from underflowing. Never serialised to the wire — merge_session_record treats it as watcher-only and the BFF models pick named fields.",
           "additionalProperties": {
             "type": "string"
           }
@@ -119,7 +119,7 @@
     },
     "task_count": {
       "type": "object",
-      "description": "`total` plus exactly one counter per todo status. Source of truth for the status keys: app/services/projects/metadata/todo_status.py::TODO_STATUSES (tests/test_todo_status.py asserts these properties match it).",
+      "description": "`total` plus exactly one counter per todo status. Source of truth for the status keys: app/services/projects/metadata/todo_status.py::TODO_STATUSES.",
       "additionalProperties": false,
       "properties": {
         "total": {

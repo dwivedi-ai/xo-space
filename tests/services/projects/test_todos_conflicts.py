@@ -18,7 +18,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.routers.projects import activity as visualizer_routes
+from app.routers.projects import activity as activity_routes
 from app.services.projects.metadata import todos_store
 
 PROJECT = "demo"
@@ -104,7 +104,7 @@ class StoreTests(_Sandbox):
 class RouteTests(_Sandbox):
     def client(self) -> TestClient:
         app = FastAPI()
-        app.include_router(visualizer_routes.router)
+        app.include_router(activity_routes.router)
         return TestClient(app)
 
     def test_writes_answer_409_and_leave_the_file_alone(self) -> None:

@@ -136,7 +136,7 @@ EOF
 # xo-space's load_dotenv() reads this on import; the Claude CLI is
 # then invoked with the resulting process env. Hosted workspace edits are
 # preserved. Managed local Quirq refreshes the file on every boot so values
-# saved by the Setup tab in ~/.quirq/secrets/secrets.env take effect.
+# saved by Settings in ~/.quirq/secrets/secrets.env take effect.
 # ==============================================================
 write_env_file() {
     # Boot runs every installed runtime's setup; core lets only AGENT_NAME's write .env.

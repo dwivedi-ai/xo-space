@@ -31,7 +31,7 @@ def _collect(project_ids, merged=None) -> dict[str, dict]:
         rows = session_index.read_session_index(pid)
         if merged is not None:
             merged.update(rows)
-        counts = scopes.resolve_scope("xo-projects-visualizer", pid).saved_session_counts() if rows else None
+        counts = scopes.resolve_scope("xo-project", pid).saved_session_counts() if rows else None
         links[pid] = {key: {**row, "_project_id": pid} for key, row in merge_sessionslist(rows, counts).items()}
     return links
 

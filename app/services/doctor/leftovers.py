@@ -114,13 +114,13 @@ def survey(ctx: Context) -> Survey:
         return Survey(Finding(
             "runtime.too_many_leftovers", WARN, "runtime data", ctx.display(ctx.state_root / "projects"),
             f"Runtime data folders no project uses: {len(found)}. Projects: {len(live)}.",
-            "Either projects were deleted, or the projects folder itself changed (Setup, projects folder). If you "
+            "Either projects were deleted, or the projects folder itself changed (Settings, projects folder). If you "
             "changed it, switch back or move the projects over first. Nothing can be moved aside while more folders "
             "look abandoned than there are projects, in case they belong to projects that are only in another folder.",
             title="More folders look abandoned than there are projects",
             consequence="Nothing can be moved aside while this is true.",
             self_repair="Nothing.",
-            next_step="If you changed the projects folder (Setup), switch back or move the projects over. If you "
+            next_step="If you changed the projects folder (Settings), switch back or move the projects over. If you "
                       "deleted those projects, their folders are the ones listed below.",
         ), found)
     return Survey(None, found)
