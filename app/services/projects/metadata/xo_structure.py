@@ -101,9 +101,6 @@ WORKTREE_MARKER = "XO_THREAD"
 #: their own ``.gitignore``. Data: nothing loads or runs them.
 ATTACHMENTS_DIRNAME = "attachments"
 
-#: May appear in a project's ``.xo/``; never created here.
-OPTIONAL_FILES: tuple[str, ...] = ("agent.json",)
-
 # Records that belong to a projects root's own .xo/, never to a project's. A
 # folder whose .xo/ holds one is a former projects root (the root was moved
 # to its parent), not a project to fill in.

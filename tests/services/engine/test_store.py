@@ -72,6 +72,11 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+async def events_after(store: Store, seq: int, *, limit: int = 500) -> list[db.StoredEvent]:
+    return await store.read(lambda conn: [db.event_from_row(row) for row in conn.execute(
+        f"SELECT {db.EVENT_COLUMNS} FROM events WHERE seq > ? ORDER BY seq LIMIT ?", (seq, limit))])
+
+
 class _Temp(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -316,10 +321,10 @@ class TransactionTests(_Temp):
         await store.write(lambda tx: (tx.append("a"), tx.append("b", {"k": 1}, session_id="cse_1")))
         await store.write(lambda tx: tx.append("c"))
         self.assertEqual(heard, [[(1, "a"), (2, "b")], [(3, "c")]])
-        after = await store.events_after(1)
+        after = await events_after(store, 1)
         self.assertEqual([(e.seq, e.type, e.data, e.session_id) for e in after],
                          [(2, "b", {"k": 1}, "cse_1"), (3, "c", {}, None)])
-        self.assertEqual([e.seq for e in await store.events_after(0, limit=2)], [1, 2])
+        self.assertEqual([e.seq for e in await events_after(store, 0, limit=2)], [1, 2])
 
     async def test_a_failed_change_keeps_nothing_and_publishes_nothing(self) -> None:
         store = await self.open()
@@ -332,7 +337,7 @@ class TransactionTests(_Temp):
 
         with self.assertRaises(ValueError):
             await store.write(half_done)
-        self.assertEqual((heard, await store.events_after(0)), ([], []))
+        self.assertEqual((heard, await events_after(store, 0)), ([], []))
         self.assertEqual(await store.write(lambda tx: tx.append("b")), 1)
 
     async def test_a_seq_is_never_reused(self) -> None:
@@ -350,7 +355,7 @@ class TransactionTests(_Temp):
         # Each change is heard whole, and listeners hear the changes in seq order.
         self.assertEqual(sorted(len({n for _, n in batch}) for batch in heard), [1] * 50)
         self.assertEqual([seq for batch in heard for seq, _ in batch], list(range(1, 151)))
-        seqs = [e.seq for e in await store.events_after(0, limit=500)]
+        seqs = [e.seq for e in await events_after(store, 0, limit=500)]
         self.assertEqual(seqs, list(range(1, 151)))
 
     async def test_a_cancelled_write_is_still_committed_and_announced(self) -> None:
@@ -409,7 +414,7 @@ class TransactionTests(_Temp):
         store.on_commit(lambda events: 1 / 0)
         with self.assertLogs("app.db.connection", level="ERROR"):
             await store.write(lambda tx: tx.append("a"))
-        self.assertEqual(len(await store.events_after(0)), 1)
+        self.assertEqual(len(await events_after(store, 0)), 1)
 
     async def test_sqlite_failures_become_an_actionable_error(self) -> None:
         store = await self.open()

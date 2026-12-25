@@ -784,17 +784,6 @@ class Error(Event):
     fatal: bool = False
 
 
-#: Every event type by name: the ``type`` an event carries once serialised.
-EVENT_TYPES: Mapping[str, type[Event]] = {cls.__name__: cls for cls in (
-    SessionStarted, TurnStarted, TurnFinished, SessionIdle, SessionClosed,
-    TextDelta, TextDone, ThinkingDelta, ThinkingDone,
-    ToolStarted, ToolInputDelta, ToolOutputDelta, ToolFinished, PlanUpdated,
-    PermissionRequested, PermissionResolved, QuestionAsked, QuestionAnswered,
-    RunStarted, RunProgress, RunFinished, RunSnapshot,
-    Usage, RateLimit, Notice, Error,
-)}
-
-
 # ── Oneshot (ch 01 §4.7): capability ``app/agents/<name>/oneshot_prompt.py`` ──
 
 

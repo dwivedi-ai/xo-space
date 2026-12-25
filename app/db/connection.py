@@ -182,13 +182,6 @@ class Store:
         starts when it replays nothing."""
         return await self.read(lambda conn: conn.execute("SELECT coalesce(max(seq), 0) FROM events").fetchone()[0])
 
-    async def events_after(self, seq: int, *, limit: int = 500) -> list[StoredEvent]:
-        def query(conn: sqlite3.Connection) -> list[StoredEvent]:
-            rows = conn.execute(f"SELECT {EVENT_COLUMNS} FROM events WHERE seq > ? ORDER BY seq LIMIT ?",
-                                (seq, limit)).fetchall()
-            return [event_from_row(r) for r in rows]
-        return await self.read(query)
-
     async def empty_wal(self) -> None:
         """Copy the write-ahead log into the store and empty its file (the
         daily prune, after deleting rows)."""

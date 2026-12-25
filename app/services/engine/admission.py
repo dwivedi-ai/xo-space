@@ -53,8 +53,6 @@ PAID_THRESHOLD = 1.0
 #: How long the founder's Continue lasts under ``ask`` for an account with
 #: no usage window (an API key: every token is billed): one question a day.
 ALLOWANCE_S = 24 * 3600.0
-#: The paid modes (``records.intents`` holds the founder's).
-MODES = ("never", "ask", "always")
 AGING_S = 600.0
 SPAWN_INTERVAL_S = 0.5
 MAX_STARTING = 4

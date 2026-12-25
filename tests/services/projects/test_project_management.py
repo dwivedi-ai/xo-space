@@ -23,6 +23,7 @@ from app.integrations.swarm_api import project_sharing as swarm_sharing
 from app.integrations.swarm_api._http import SwarmResult
 from app.integrations.github.git_clone import GitCloneResult
 from app.core.commands import CommandResult, run as execute
+from tests.kits.project_removal import removal_status
 
 
 def command(code=0, out="", **kwargs):
@@ -66,7 +67,7 @@ class ProjectManagementTests(unittest.IsolatedAsyncioTestCase):
         (self.project / ".xo" / "peers.json").write_text(json.dumps({"schema": 1, "peers": rows}))
 
     async def assert_blocked(self, code):
-        status = await service.removal_status("demo")
+        status = await removal_status("demo")
         self.assertFalse(status["can_remove"])
         self.assertIn(code, [row["code"] for row in status["blockers"]])
         with self.assertRaises(ServiceError):
@@ -87,7 +88,7 @@ class ProjectManagementTests(unittest.IsolatedAsyncioTestCase):
         # Spaces: deleting this local copy affects no one, so sharing is not
         # consulted. The removal marker keeps the relay from cloning it back.
         self.git()
-        status = await service.removal_status("demo")
+        status = await removal_status("demo")
         self.assertTrue(status["can_remove"])
         self.assertEqual(status["members"], [])
         self.assertEqual(status["repo"], "example.com/org/repo")
@@ -102,27 +103,27 @@ class ProjectManagementTests(unittest.IsolatedAsyncioTestCase):
             self.run.return_value = result
             await self.assert_blocked("sharing_unavailable")
         self.run.return_value = command(1)
-        self.assertTrue((await service.removal_status("demo"))["can_remove"])
+        self.assertTrue((await removal_status("demo"))["can_remove"])
 
     async def test_real_local_git_configuration_and_broken_config(self):
         # Real git, entirely inside this test's temporary directory; no remote
         # operation or credential lookup.
         with patch.object(service, "run", execute):
             self.assertTrue((await execute(["git", "init", "--", str(self.project)], timeout=10)).ok)
-            self.assertTrue((await service.removal_status("demo"))["can_remove"])
+            self.assertTrue((await removal_status("demo"))["can_remove"])
             self.assertTrue((await execute(["git", "-C", str(self.project), "remote", "add", "origin", "https://example.com/org/repo.git"], timeout=10)).ok)
-            self.assertEqual((await service.removal_status("demo"))["repo"], "example.com/org/repo")
+            self.assertEqual((await removal_status("demo"))["repo"], "example.com/org/repo")
             (self.project / ".git" / "config").write_text("[broken")
             await self.assert_blocked("sharing_unavailable")
 
     async def test_people_on_the_roster_are_named_and_block_nothing(self):
         self.git()
         self.peers([{"user_id": "user-own", "role": "owner"}, {"user_id": "other-user", "role": "collaborator"}])
-        status = await service.removal_status("demo")
+        status = await removal_status("demo")
         self.assertEqual((status["can_remove"], status["blockers"]), (True, []))
         self.assertEqual([peer["user_id"] for peer in status["peers"]], ["other-user"])
         self.user.return_value = SwarmResult(ok=False, status=503)      # without XO: one's own entry is listed too
-        status = await service.removal_status("demo")
+        status = await removal_status("demo")
         self.assertTrue(status["can_remove"])
         self.assertEqual([peer["user_id"] for peer in status["peers"]], ["user-own", "other-user"])
         await service.remove_project("demo", "demo")
@@ -294,7 +295,7 @@ class ProjectManagementTests(unittest.IsolatedAsyncioTestCase):
                     (self.project / "build").rmdir()
                 yield directory, dirs, files
         with patch.object(service.os, "walk", raced):
-            self.assertTrue((await service.removal_status("demo"))["can_remove"])
+            self.assertTrue((await removal_status("demo"))["can_remove"])
 
     async def test_confirmation_is_required(self):
         with self.assertRaisesRegex(ServiceError, "confirm"):

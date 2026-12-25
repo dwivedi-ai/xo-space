@@ -30,7 +30,7 @@ class ConcurrencyLimitError(SchedulerError):
 
 
 class AgentJobsUnavailable(SchedulerError):
-    """No agent runner is registered: storm isn't running in this server."""
+    """An agent job runs on storm, which isn't running in this server."""
 
 
 # ── Paths ────────────────────────────────────────────────────────────────────

@@ -38,6 +38,8 @@ from tests.kits.approvals_kit import ReviewTestCase
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "limits"
 #: The fake claude names no account: its pool, and its account as the advisory files it.
 POOL, ACCOUNT = pool_id(AGENT, None), (AGENT, None)
+#: The founder's paid modes (``records.intents``).
+MODES = ("never", "ask", "always")
 HOUR = 3600.0
 
 
@@ -160,7 +162,7 @@ class GateTests(unittest.TestCase):
         }
         for row, (windows, facts) in rows.items():
             with self.subTest(row):
-                got = tuple(self.standing(windows, facts, mode=mode).state for mode in admission.MODES)
+                got = tuple(self.standing(windows, facts, mode=mode).state for mode in MODES)
                 self.assertEqual(got, expected[row])
                 asked = self.standing(windows, facts, mode="ask")
                 if asked.state == "paid":

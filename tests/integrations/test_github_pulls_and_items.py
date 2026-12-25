@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -151,16 +152,34 @@ class _Env(unittest.TestCase):
         return doc
 
 
+#: A field selection carrying a pagination argument, i.e. a *connection*, the
+#: only construct that adds to a query's point cost.
+_CONNECTION_RE = re.compile(
+    r"\b(?P<field>[A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?P<args>[^()]*)\)", re.DOTALL
+)
+_PAGE_ARG_RE = re.compile(r"(?<![$\w])(?:first|last)\s*:\s*(?P<value>\$?[A-Za-z0-9_]+)")
+
+
+def query_connections(query: str) -> tuple[tuple[str, str], ...]:
+    """Every paginated connection in ``query``, as ``(field, page size)``."""
+    out: list[tuple[str, str]] = []
+    for match in _CONNECTION_RE.finditer(query):
+        page = _PAGE_ARG_RE.search(match.group("args"))
+        if page:
+            out.append((match.group("field"), page.group("value")))
+    return tuple(sorted(out))
+
+
 class QueryTests(unittest.TestCase):
     def test_pull_requests_ride_the_first_page_only_and_the_shape_stays_one_point(self) -> None:
         """Pinned to what was measured with rateLimit(dryRun: true): 50 issues
         with assignees and labels, 40 open pull requests with their head
         commit and 20 recent ones cost 1 point; 100 issues or 48 open cost 2."""
         self.assertEqual(issues.DEFAULT_PAGE_SIZE, 50)
-        self.assertEqual(issues.query_connections(issues.ISSUES_AND_PULLS_QUERY), (
+        self.assertEqual(query_connections(issues.ISSUES_AND_PULLS_QUERY), (
             ("assignees", "5"), ("commits", "1"), ("issues", "$first"), ("labels", "10"),
             ("pullRequests", "20"), ("pullRequests", "40")))
-        self.assertEqual(issues.query_connections(issues.ISSUES_QUERY_WITH_CLOSED), (
+        self.assertEqual(query_connections(issues.ISSUES_QUERY_WITH_CLOSED), (
             ("assignees", "5"), ("issues", "$first"), ("labels", "10")))
         self.assertIn("states: [OPEN]", issues.ISSUES_QUERY)
         self.assertNotIn("CLOSED", issues.ISSUES_QUERY)

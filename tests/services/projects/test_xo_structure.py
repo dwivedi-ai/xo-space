@@ -108,7 +108,7 @@ class CanonicalSampleTests(unittest.TestCase):
 
     def test_the_sample_readme_names_every_file(self) -> None:
         readme = (FIXTURE / "README.md").read_text(encoding="utf-8")
-        for name in (*xo_structure.CANONICAL_FILES, *xo_structure.OPTIONAL_FILES):
+        for name in (*xo_structure.CANONICAL_FILES, "agent.json"):
             self.assertIn(f"`{name}`", readme)
 
 

@@ -267,28 +267,6 @@ def _coerce_ref(value: str) -> RepoRef | None:
 
 
 # ---------------------------------------------------------------------------
-# The cost contract, made checkable
-# ---------------------------------------------------------------------------
-
-#: A field selection carrying a pagination argument — i.e. a *connection*, the
-#: only construct that adds to a query's point cost.
-_CONNECTION_RE = re.compile(
-    r"\b(?P<field>[A-Za-z_][A-Za-z0-9_]*)\s*\(\s*(?P<args>[^()]*)\)", re.DOTALL
-)
-_PAGE_ARG_RE = re.compile(r"(?<![$\w])(?:first|last)\s*:\s*(?P<value>\$?[A-Za-z0-9_]+)")
-
-
-def query_connections(query: str = ISSUES_QUERY) -> tuple[tuple[str, str], ...]:
-    """Every paginated connection in ``query``, as ``(field, page size)``."""
-    out: list[tuple[str, str]] = []
-    for match in _CONNECTION_RE.finditer(query):
-        page = _PAGE_ARG_RE.search(match.group("args"))
-        if page:
-            out.append((match.group("field"), page.group("value")))
-    return tuple(sorted(out))
-
-
-# ---------------------------------------------------------------------------
 # Results
 # ---------------------------------------------------------------------------
 

@@ -292,7 +292,7 @@ class ServiceDegradationTests(_ComposioBase):
     def test_list_connections_degrades_to_empty_on_a_transient_failure(self) -> None:
         with patch.object(
             swarm_client, "list_connections",
-            side_effect=swarm_client.SwarmComposioError("composio is down"),
+            side_effect=swarm_client.ComposioError("composio is down"),
         ):
             self.assertEqual(service.list_connections(ACCOUNT), [])
 
@@ -301,15 +301,15 @@ class ServiceDegradationTests(_ComposioBase):
         # the real answer is "Composio is not configured" or "credential rejected".
         with patch.object(
             swarm_client, "list_connections",
-            side_effect=swarm_client.SwarmComposioError("no key", authoritative=True),
+            side_effect=swarm_client.ComposioError("no key", authoritative=True),
         ):
-            with self.assertRaises(swarm_client.SwarmComposioError):
+            with self.assertRaises(swarm_client.ComposioError):
                 service.list_connections(ACCOUNT)
 
     def test_disconnect_reports_false_instead_of_raising(self) -> None:
         with patch.object(
             swarm_client, "disconnect",
-            side_effect=swarm_client.SwarmComposioError("composio is down"),
+            side_effect=swarm_client.ComposioError("composio is down"),
         ):
             self.assertFalse(service.disconnect("ca_1"))
 
@@ -319,7 +319,7 @@ class ServiceDegradationTests(_ComposioBase):
         # into a plain False the way a generic failure is.
         with patch.object(
             swarm_client, "disconnect",
-            side_effect=swarm_client.SwarmComposioNotFound("no such account"),
+            side_effect=swarm_client.ComposioNotFound("no such account"),
         ):
             with self.assertRaises(ValueError):
                 service.disconnect("ca_1")
@@ -327,7 +327,7 @@ class ServiceDegradationTests(_ComposioBase):
     def test_list_tools_degrades_to_empty(self) -> None:
         with patch.object(
             swarm_client, "list_tools",
-            side_effect=swarm_client.SwarmComposioError("composio is down"),
+            side_effect=swarm_client.ComposioError("composio is down"),
         ):
             self.assertEqual(service.list_tools(ACCOUNT, "gmail"), [])
 
@@ -741,7 +741,7 @@ class MultiAccountTests(_ComposioBase):
         with patch.object(swarm_client, "list_connections", return_value=[]), \
                 patch.object(
                     swarm_client, "update_session",
-                    side_effect=swarm_client.SwarmComposioError("unsupported field"),
+                    side_effect=swarm_client.ComposioError("unsupported field"),
                 ), \
                 patch.object(swarm_client, "delete_session"):
             service.sync_session(ACCOUNT)
@@ -757,7 +757,7 @@ class MultiAccountTests(_ComposioBase):
         with patch.object(swarm_client, "list_connections", return_value=[]), \
                 patch.object(
                     swarm_client, "update_session",
-                    side_effect=swarm_client.SwarmComposioError("timed out"),
+                    side_effect=swarm_client.ComposioError("timed out"),
                 ), \
                 patch.object(
                     swarm_client, "create_session",
@@ -1048,7 +1048,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase, _ComposioBase):
         body = router_mod.ConnectBody()
         with patch.object(
             swarm_client, "connect",
-            side_effect=swarm_client.SwarmComposioError(
+            side_effect=swarm_client.ComposioError(
                 "Composio auth config for NOTION/OAUTH2 is not configured. Set "
                 "COMPOSIO_AUTH_CONFIG_NOTION in xo-swarm-api's environment."
             ),
@@ -1079,7 +1079,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase, _ComposioBase):
         body = router_mod.ConnectBody()
         with patch.object(
             swarm_client, "connect",
-            side_effect=swarm_client.SwarmComposioError(
+            side_effect=swarm_client.ComposioError(
                 "COMPOSIO_API_KEY could not be reached at .../connect: refused."
             ),
         ):
@@ -1093,7 +1093,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase, _ComposioBase):
         body = router_mod.DisconnectBody(connected_account_id="ca_someone_else")
         with patch.object(
             swarm_client, "disconnect",
-            side_effect=swarm_client.SwarmComposioNotFound("no such account"),
+            side_effect=swarm_client.ComposioNotFound("no such account"),
         ):
             with self.assertRaises(HTTPException) as raised:
                 await router_mod.disconnect("gmail", body, user_id=ACCOUNT)

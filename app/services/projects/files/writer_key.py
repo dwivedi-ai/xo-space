@@ -35,7 +35,6 @@ from app.core.storage.layout import secrets_dir
 
 log = logging.getLogger(__name__)
 
-HEADER = "X-XO-UI-Writer"
 NAME = "ui-writer.key"
 _FORMAT = re.compile(r"[0-9a-f]{64}")
 _guard = threading.Lock()

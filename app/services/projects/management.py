@@ -215,13 +215,6 @@ async def _inspect(project_id: str, path: Path, project_fd: int, audit: dict | N
     return result
 
 
-async def removal_status(project_id: str) -> dict:
-    with _opened(project_id) as (root, path, root_fd, project_fd):
-        result = await _inspect(project_id, path, project_fd)
-        _unchanged(root, path, root_fd, project_fd)
-        return result
-
-
 def _erase_contents(fd: int, device: int) -> None:
     """Delete through pinned directory descriptors; never traverse symlinks.
     What is already gone is no failure. ``.git`` goes last: it says which

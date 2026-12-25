@@ -51,7 +51,7 @@ class RoutesTestCase(unittest.TestCase):
         writer_key.ensure()
         # As the coworker UI's proxy forwards: Host is Space's own address, and writes carry the key.
         self.client = TestClient(app, base_url="http://127.0.0.1:5002",
-                                 headers={writer_key.HEADER: writer_key.current()})
+                                 headers={"X-XO-UI-Writer": writer_key.current()})
         self.client.__enter__()
 
     def tearDown(self) -> None:
@@ -285,9 +285,9 @@ class GuardTests(RoutesTestCase):
             for method, path, body in self.WRITES:
                 for key in (None, "0" * 64):
                     with self.subTest(method=method, path=path, key=key):
-                        self.client.headers.pop(writer_key.HEADER, None)
+                        self.client.headers.pop("X-XO-UI-Writer", None)
                         response = self.client.request(method, f"/api/deploy/{path}", json=body,
-                                                       headers={writer_key.HEADER: key} if key else {})
+                                                       headers={"X-XO-UI-Writer": key} if key else {})
                         self.assertEqual((response.status_code, response.json()["detail"]["code"]), (403, "ui_only"))
         self.assertEqual((ran.mock_calls, asked.mock_calls), ([], []))
 
@@ -304,7 +304,7 @@ class GuardTests(RoutesTestCase):
                     self.assertEqual(response.status_code, 200, response.text)
 
     def test_reads_need_no_key_on_spaces_own_address(self) -> None:
-        del self.client.headers[writer_key.HEADER]
+        del self.client.headers["X-XO-UI-Writer"]
         for host in ("127.0.0.1:5002", "localhost:5002"):
             for path in self.READS:
                 with self.subTest(host=host, path=path):
