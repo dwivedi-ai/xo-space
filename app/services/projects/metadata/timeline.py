@@ -145,16 +145,3 @@ def _append_to_space_timeline(lines: list[dict], project_id: str) -> None:
         space_timeline.apply(lines, project_id=project_id)
     except Exception:  # noqa: BLE001 - never fail the write the line describes
         logger.warning("Space timeline append failed for %s", project_id, exc_info=True)
-
-
-def apply_quiet(
-    root: Optional[Path], events: Iterable[Event], *, project_id: Optional[str] = None,
-) -> list[dict]:
-    """:func:`apply`, for a caller whose write has already succeeded."""
-    if root is None:
-        return []
-    try:
-        return apply(root, events, project_id=project_id)
-    except Exception:  # noqa: BLE001 - see the docstring; never fail the write
-        logger.warning("timeline append failed for %s", root, exc_info=True)
-        return []

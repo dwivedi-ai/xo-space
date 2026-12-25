@@ -8,14 +8,10 @@ supervisor not to start it again.
 
 from __future__ import annotations
 
-import asyncio
 import os
-import signal
 from pathlib import Path
 
 from app.core.storage.paths import quirq_state_dir
-
-_ending: set[asyncio.Task] = set()
 
 
 def on() -> bool:
@@ -31,14 +27,3 @@ def request_stop() -> None:
     path = stop_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(str(os.getpid()), encoding="utf-8")
-
-
-def end_soon() -> None:
-    """End this process once the current answer has had time to go out."""
-    async def end() -> None:
-        await asyncio.sleep(0.4)
-        os.kill(os.getpid(), signal.SIGTERM)
-
-    task = asyncio.get_running_loop().create_task(end())
-    _ending.add(task)
-    task.add_done_callback(_ending.discard)

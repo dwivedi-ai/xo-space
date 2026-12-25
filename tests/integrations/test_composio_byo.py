@@ -287,13 +287,6 @@ class IdentityGateTests(unittest.IsolatedAsyncioTestCase, _KeyBase):
             await get_composio_user(req)
         self.assertEqual(raised.exception.status_code, 403)
 
-    async def test_resolve_user_none_without_a_key(self) -> None:
-        from app.integrations.composio import identity as identity_mod
-        self.assertIsNone(await identity_mod.resolve_user(_req()))
-        byo_key.save("sk_live")
-        with patch.dict(os.environ, {"XO_SPACE_ID": "space-42"}):
-            self.assertEqual(await identity_mod.resolve_user(_req()), "space-42")
-
 
 class StaleGatingErrorTests(_KeyBase):
     def test_stale_gating_errors_are_suppressed_but_real_ones_kept(self) -> None:

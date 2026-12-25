@@ -154,11 +154,6 @@ async def start_link(running: Running) -> None:
     running.sign_in = await sign_in.sign_in_from_start_link()
 
 
-# Composio identity is strictly per-request: the UI carries a session id,
-# and each agent config carries that user's opaque MCP proxy token. There is
-# no process-wide "instance user" to prime. See app/integrations/composio/identity.py.
-
-
 async def rclone(running: Running) -> None:
     """The daemon of the gdrive/onedrive connectors; non-fatal if rclone isn't installed."""
     try:

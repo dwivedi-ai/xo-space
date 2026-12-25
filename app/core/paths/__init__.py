@@ -31,9 +31,8 @@ SCHEMA_DIR = REPO_ROOT / "app" / "core" / "storage" / "schema"
 #: What a new project starts with.
 PROJECT_TEMPLATE_DIR = REPO_ROOT / "app" / "services" / "projects" / "template"
 
-#: Scripts people and supervisors start by these paths.
+#: The checkout's installer, which people start by this path.
 INSTALL_SCRIPT = REPO_ROOT / "install.sh"
-PROCESS_SCRIPT = REPO_ROOT / "cowork-api.sh"
 
 #: Where earlier releases kept user data inside the checkout; only ever read to
 #: move what is still there. These name the old places, so they never follow a
