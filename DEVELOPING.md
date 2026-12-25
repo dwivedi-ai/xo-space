@@ -43,8 +43,9 @@ routers/                          broker routes only, NO agent branching
     connectors/                   gdrive github onedrive vercel composio composio_mcp_proxy route modules
     bff/                          backend-for-frontend (visualizer, secrets, xo_projects,
                                     project_sharing, inbox.py, connections.py); errors.py is the
-                                    shared ServiceError -> HTTPException mapping (http_error) and
-                                    the strict request-body base (ForbidExtra)
+                                    shared ServiceError -> HTTPException mapping (http_error);
+                                    visualizer.py joins the project_{todos,github_issues,peers,
+                                    activity,usage,timeline}.py routes, in that order
 
 services/                         Placement rule: only what is specific to running an agent lives
                                     under cowork_agent/; anything a person uses as much as the agent
