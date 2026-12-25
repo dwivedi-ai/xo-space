@@ -426,7 +426,7 @@ class StoreFailureTests(Case):
         await kit.recorder.seen("turn.started", session_id=sid)
         with unittest.mock.patch("services.cowork_agent.storm.engine.records.finish_turn",
                                  side_effect=StoreFailed("database or disk is full")):
-            with self.assertLogs("services.cowork_agent.storm.engine.session", "ERROR"):
+            with self.assertLogs("services.cowork_agent.storm.engine.session_pump", "ERROR"):
                 await kit.until(lambda: not kit.rows("SELECT pid FROM procs"))
         self.assertEqual(kit.rows("SELECT state FROM wakes"), [("taken",)])
         self.assertEqual(kit.rows("SELECT status FROM turns"), [("running",)])   # boot recovery's to settle
@@ -1457,7 +1457,7 @@ class GoNoGoTests(Case):
         await kit.recorder.seen("turn.started", session_id=sid)
         with unittest.mock.patch("services.cowork_agent.storm.engine.records.finish_turn",
                                  side_effect=StoreFailed("database or disk is full")):
-            with self.assertLogs("services.cowork_agent.storm.engine.session", "ERROR"):
+            with self.assertLogs("services.cowork_agent.storm.engine.session_pump", "ERROR"):
                 await kit.until(lambda: not kit.rows("SELECT pid FROM procs"))
         await engine.deliver(sid, message(2, "second"))
         kit.clock.advance(1)
