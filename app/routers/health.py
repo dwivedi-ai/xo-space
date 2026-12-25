@@ -8,7 +8,7 @@ from fastapi import APIRouter
 
 from app.core.config import IS_LOCAL_STAGE, STAGE
 from app.core.version import VERSION
-from app.routers.auth import get_auth_state
+from app.core.identity.sign_in import get_auth_state
 from app.agents.shared.registry.manifests import health_clis
 from app.integrations.swarm_api import base_url as swarm_base_url
 

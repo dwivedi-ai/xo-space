@@ -227,7 +227,7 @@ class SyncTests(unittest.TestCase):
             mock.patch.object(usage_sync.swarm_usage, "report", side_effect=report),
             mock.patch.object(usage_sync.swarm_usage, "probe_key", side_effect=probe_key, create=True),
             mock.patch.dict(combine._broken, clear=True),
-            mock.patch("app.routers.auth.get_auth_token", return_value="key"),
+            mock.patch("app.core.identity.sign_in.get_auth_token", return_value="key"),
             mock.patch("builtins.print"),
         ):
             patcher.start()

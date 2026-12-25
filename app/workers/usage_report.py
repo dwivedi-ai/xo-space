@@ -7,7 +7,7 @@ from app.workers.worker import Worker
 
 
 def _ready() -> bool:
-    from app.routers.auth import get_auth_token
+    from app.core.identity.sign_in import get_auth_token
     return bool(get_auth_token())
 
 

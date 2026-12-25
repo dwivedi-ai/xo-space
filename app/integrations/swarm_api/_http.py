@@ -34,7 +34,7 @@ def auth_token() -> str | None:
     browser sign-in's. Lazy import: app.routers owns the token state and pulls in
     the FastAPI app, which unit tests must not load."""
     try:
-        from app.routers.auth import get_auth_token
+        from app.core.identity.sign_in import get_auth_token
         return get_auth_token() or None
     except Exception:  # noqa: BLE001 — no auth module == not signed in
         return None

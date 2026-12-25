@@ -29,7 +29,7 @@ from app.core.paths import REPO_ROOT, quirq_state_dir, xo_projects_root
 from app.workers import hosted_installs, sign_in
 from app.workers.registry import Workers
 from app.routers import ui
-from app.routers.auth import get_auth_state, get_auth_token
+from app.core.identity.sign_in import get_auth_state, get_auth_token
 from app.integrations.swarm_api import base_url as swarm_base_url
 
 #: How long a busy thread may keep the others waiting (Python's own default is

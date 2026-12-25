@@ -1,4 +1,4 @@
-"""The browser sign-in to XO outlives a restart (app/routers/auth.py)."""
+"""The browser sign-in to XO outlives a restart (app/core/identity/sign_in.py)."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from app.routers import auth
+from app.core.identity import sign_in as auth
 
 TOKEN = "xo-made-up-token-1234567890"
-LOG = "app.routers.auth"
+LOG = "app.core.identity.sign_in"
 
 
 class SavedSignInTests(unittest.TestCase):

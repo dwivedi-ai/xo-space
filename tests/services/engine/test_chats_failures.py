@@ -599,7 +599,7 @@ class DecisionRoutingTests(FlowTestCase):
     async def test_a_failing_model_hands_the_message_over(self) -> None:
         async def ask(provider, content, questions, *, model, timeout=dm.TIMEOUT_S):
             raise RuntimeError("boom")
-        with mock.patch.object(dm, "ask", ask), self.assertLogs("app.services.chats.service", "ERROR"):
+        with mock.patch.object(dm, "ask", ask), self.assertLogs("app.services.chats", "ERROR"):
             said = await self.post(self.ids["demo"], "Add a CSV export")
             await self.settle(lambda: self.rows("SELECT count(*) FROM wakes WHERE id = ?",
                                                 (f"msg:{said['id']}",))[0][0] == 1)
@@ -618,7 +618,7 @@ class DecisionRoutingTests(FlowTestCase):
         await self.kit.engine.write(lambda w: w.execute("UPDATE sessions SET retired_at = ? WHERE role = "
                                                         "'project-coordinator'", (w.now,)))
         with mock.patch.object(dm, "ask", ask), mock.patch.object(self.chats, "runtime_for", logged_out), \
-                self.assertLogs("app.services.chats.service", "ERROR"):
+                self.assertLogs("app.services.chats", "ERROR"):
             said = await self.post(self.ids["demo"], "What's next?")
             await self.settle(lambda: not self.decisions(said["id"])[0][1].get("pending"))
         _by, route = self.decisions(said["id"])[0]

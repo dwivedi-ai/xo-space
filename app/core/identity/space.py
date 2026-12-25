@@ -56,7 +56,7 @@ def space_id() -> Optional[str]:
 def resolve_user_id() -> str:
     """The owning user, in precedence order."""
     try:
-        from app.routers.auth import get_auth_state
+        from app.core.identity.sign_in import get_auth_state
 
         authed = get_auth_state().get("user_id")
         if authed:

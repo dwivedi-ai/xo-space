@@ -202,7 +202,7 @@ async def _key_accepted(state: dict) -> bool:
 
 async def _post_records(records: list, daily: dict | None, state: dict, *, incomplete: bool = False,
                         recovered_empty: bool = False) -> None:
-    from app.routers.auth import get_auth_token
+    from app.core.identity.sign_in import get_auth_token
 
     if not get_auth_token():
         print(f"{_timestamp_prefix()} usage_sync: not authenticated; skipping report (nothing sent)")
@@ -254,7 +254,7 @@ def usage_reporting_status() -> dict:
     The probe outcome comes from the state file `_key_accepted` writes; the
     same file carries the watermark, so ``last_synced_date`` rides along.
     """
-    from app.routers.auth import get_auth_token  # sanctioned lazy import (see CONTRIBUTING)
+    from app.core.identity.sign_in import get_auth_token
 
     state = _load_sync_state()
     probe = state.get("key_probe") or {}

@@ -316,7 +316,7 @@ class ProjectCreationTests(CommsTestCase):
                                    why_new="No project serves it", context_message_ids=[said["id"]])
         refused = ChatRefused("auth_required", "claude_code can't run: it isn't logged in.", status=409)
         with mock.patch.object(type(self.chats), "runtime_for", side_effect=refused), \
-                self.assertLogs("app.services.chats.service", "ERROR"):
+                self.assertLogs("app.services.chats", "ERROR"):
             await self.queue.decide(proposed["review_id"], _request("allow"))
         self.assertTrue((self.kit.projects / "status-page").is_dir())
         self.assertIn(("system", "Project status-page created, but its coordinator couldn't start (claude_code can't "

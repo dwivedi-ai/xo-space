@@ -64,7 +64,7 @@ def swap_bound(attr, value, *modules):
 with contextlib.redirect_stdout(io.StringIO()):
     import server
 
-    STORM = "app.services"
+    SERVICES = "app.services"
     sys.setswitchinterval = note("thread switch time")
     swap_bound("_write_install_pointer", note("install pointer"), "app.lifespan", "server")
     swap("app.core.storage.migrations", "migrate_layout", note("state layout migration"))
@@ -101,9 +101,9 @@ with contextlib.redirect_stdout(io.StringIO()):
 
     # The chat engine: what it is given counts too, so that is noted with it.
     engine = object()
-    for module, name in (("worktrees.service", "Worktrees"), ("made", "Made"), ("file_versions", "FileVersions"),
-                         ("chats.summaries", "Summaries"), ("chats.shared", "LateShares"),
-                         ("review.integrity_watch", "IntegrityWatch")):
+    for module, name in (("worktrees.service", "Worktrees"), ("chats.artifacts", "Made"), ("worktrees.file_versions", "FileVersions"),
+                         ("chats.threads.summaries", "Summaries"), ("chats.messages.shared", "LateShares"),
+                         ("approvals.integrity_watch", "IntegrityWatch")):
         def start(self, engine, name=name):
             LOG.append("start " + name)
             if name == "FileVersions":
@@ -112,8 +112,8 @@ with contextlib.redirect_stdout(io.StringIO()):
                 PARTS["trees"] = self
             if name == "Made":
                 PARTS["made"] = self
-        swap(f"{STORM}.{module}", f"{name}.start", start)
-        swap(f"{STORM}.{module}", f"{name}.stop", anote("stop " + name))
+        swap(f"{SERVICES}.{module}", f"{name}.start", start)
+        swap(f"{SERVICES}.{module}", f"{name}.stop", anote("stop " + name))
     PARTS = {}
 
     async def boot(**given):
@@ -122,18 +122,18 @@ with contextlib.redirect_stdout(io.StringIO()):
             several = value if isinstance(value, list) else [value]
             LOG.append(f"  {key}: " + ", ".join(type(v).__name__ for v in several))
         return engine
-    swap(f"{STORM}.review.queue", "boot", boot)
-    swap(f"{STORM}.review.queue", "current", lambda: None)
-    swap(f"{STORM}.review.queue", "shutdown", anote("stop engine"))
-    swap(f"{STORM}.runtime_policy", "load", anote("runtime policy"))
+    swap(f"{SERVICES}.approvals.queue", "boot", boot)
+    swap(f"{SERVICES}.approvals.queue", "current", lambda: None)
+    swap(f"{SERVICES}.approvals.queue", "shutdown", anote("stop engine"))
+    swap(f"{SERVICES}.engine.agent_choice", "load", anote("runtime policy"))
     swap_bound("_install_default_runtime", anote("default runtime install"), "app.workers.hosted_installs", "server")
-    swap(f"{STORM}.chats", "boot", note("start chats"))
-    swap(f"{STORM}.chats", "shutdown", anote("stop chats"))
-    swap(f"{STORM}.jobs", "boot", note("start agent jobs"))
-    swap(f"{STORM}.jobs", "shutdown", anote("stop agent jobs"))
-    swap(f"{STORM}.stream", "attach", anote("start stream"))
-    swap(f"{STORM}.stream", "detach", note("stop stream"))
-    swap(f"{STORM}.stream", "end_streams_on_exit_signal", note("exit signals taken", note("exit signals given back")))
+    swap(f"{SERVICES}.chats.service", "boot", note("start chats"))
+    swap(f"{SERVICES}.chats.service", "shutdown", anote("stop chats"))
+    swap(f"{SERVICES}.schedules.jobs", "boot", note("start agent jobs"))
+    swap(f"{SERVICES}.schedules.jobs", "shutdown", anote("stop agent jobs"))
+    swap(f"{SERVICES}.stream", "attach", anote("start stream"))
+    swap(f"{SERVICES}.stream", "detach", note("stop stream"))
+    swap(f"{SERVICES}.stream", "end_streams_on_exit_signal", note("exit signals taken", note("exit signals given back")))
     swap("app.services.terminal.shells", "registry", types.SimpleNamespace(close_all=anote("stop terminals")))
     swap("app.services.launchpad.runs", "shutdown", anote("stop launchpad runs"))
     swap("app.services.projects.clones", "shutdown", anote("stop clones"))

@@ -13,7 +13,7 @@ class UsageReportingStatusTests(unittest.TestCase):
     """usage_reporting_status() composes 'is anything reported' for Setup.
 
     Hermetic: the sync state file is pointed at a temp path, and the auth
-    token comes from a patched app.routers.auth.get_auth_token — no real
+    token comes from a patched app.core.identity.sign_in.get_auth_token — no real
     ~/.quirq, .env, or network.
     """
 
@@ -26,7 +26,7 @@ class UsageReportingStatusTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def _status(self, token: str | None) -> dict:
-        with mock.patch("app.routers.auth.get_auth_token", return_value=token):
+        with mock.patch("app.core.identity.sign_in.get_auth_token", return_value=token):
             return usage_sync.usage_reporting_status()
 
     def test_partial_reports_stay_bounded_and_replay_after_recovery(self) -> None:
@@ -51,7 +51,7 @@ class UsageReportingStatusTests(unittest.TestCase):
                 mock.patch.object(service, "refresh"), mock.patch.object(telemetry, "runtimes", return_value=[]), \
                 mock.patch.object(telemetry.Usage, "sync_payload", side_effect=aggregate), \
                 mock.patch.object(usage_sync.datetime, "datetime", Clock), \
-                mock.patch("app.routers.auth.get_auth_token", return_value="test"), \
+                mock.patch("app.core.identity.sign_in.get_auth_token", return_value="test"), \
                 mock.patch.object(usage_sync, "_key_accepted", return_value=True), \
                 mock.patch.object(usage_sync.swarm_usage, "report", return_value=mock.Mock(ok=True)) as post:
             asyncio.run(usage_sync._run_sync(is_backfill=True))

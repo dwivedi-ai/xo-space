@@ -216,7 +216,7 @@ def _usage_report() -> list[Any]:
         return SwarmResult(ok=True, status=200, data={"upserted": 0})
     with mock.patch.object(usage_sync.swarm_usage, "report", side_effect=report), \
             mock.patch.object(usage_sync.swarm_usage, "probe_key", side_effect=probe_key, create=True), \
-            mock.patch("app.routers.auth.get_auth_token", return_value="not-a-token"):
+            mock.patch("app.core.identity.sign_in.get_auth_token", return_value="not-a-token"):
         asyncio.run(usage_sync._run_sync(is_backfill=True))
     return sent
 

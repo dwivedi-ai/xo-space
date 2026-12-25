@@ -191,7 +191,7 @@ class TaggedMessageTests(FlowTestCase):
         await self.start()
         refused = ChatRefused("auth_required", "The CLI isn't logged in.", status=409)
         with mock.patch.object(delivery, "to_coordinator", side_effect=refused), \
-                self.assertLogs("app.services.chats.service", "ERROR"):
+                self.assertLogs("app.services.chats", "ERROR"):
             await self.post(self.ws, "@demo hi")
             await self.settle(lambda: len(self.texts(self.ws)) == 2)
         self.assertEqual(self.texts(self.ws)[1], ("system", "This message reached demo, but the Workspace coordinator "

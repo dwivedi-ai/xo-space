@@ -652,7 +652,7 @@ def _not_running(ctx: Context, jobs, state) -> list[Finding]:
 
 def _usage_token_present() -> bool:
     try:
-        from app.routers.auth import get_auth_token
+        from app.core.identity.sign_in import get_auth_token
 
         return bool(get_auth_token())
     except Exception:  # noqa: BLE001

@@ -166,7 +166,7 @@ class ReadyTest(unittest.TestCase):
 
     def test_usage_reporting(self):
         for token in (None, "token"):
-            with mock.patch("app.routers.auth.get_auth_token", return_value=token):
+            with mock.patch("app.core.identity.sign_in.get_auth_token", return_value=token):
                 self.assertEqual(self.ready("usage sync"), token is not None)
 
     def test_the_connector_gateway(self):

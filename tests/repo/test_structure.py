@@ -33,20 +33,15 @@ TOP = {"main", "lifespan", "__init__"}
 KNOWN = {
     ("app/agents/shared/lifecycle/operations.py", "app.services.engine"),
     ("app/agents/shared/usage/project_events.py", "app.services.usage"),
-    ("app/core/identity/space.py", "app.routers.auth"),
     ("app/core/paths/project_layout.py", "app.services.projects.metadata.xo_structure"),
     ("app/core/secrets_file.py", "app.agents.shared.registry.manifests"),
     ("app/db/repositories/intents.py", "app.services.engine.session"),
     ("app/integrations/composio/mcp.py", "app.agents.shared.registry.manifests"),
     ("app/integrations/github/common.py", "app.services.issues.sync"),
     ("app/integrations/github/git_auth.py", "app.services.backup.config"),
-    ("app/integrations/swarm_api/_http.py", "app.routers.auth"),
-    ("app/services/doctor/liveness.py", "app.routers.auth"),
-    ("app/services/usage/daily_report.py", "app.routers.auth"),
     ("app/services/usage/native.py", "app.routers.projects._activity_presenter"),
     ("app/services/usage/native.py", "app.schemas.projects.activity"),
     ("app/workers/sign_in.py", "app.routers.auth"),
-    ("app/workers/usage_report.py", "app.routers.auth"),
 }
 
 

@@ -12,7 +12,8 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from app.routers.auth import XO_API_KEY, XOUnreachable, consume_auth_flow
+from app.core.identity.sign_in import XO_API_KEY
+from app.routers.auth import XOUnreachable, consume_auth_flow
 
 #: How long the start waits: a Space that is signed in from the first request is worth this much.
 START_WAITS_S = 5.0
