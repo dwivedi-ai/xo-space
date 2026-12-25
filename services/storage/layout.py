@@ -36,6 +36,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from app.core.paths import secrets_dir, settings_dir  # noqa: F401  (both re-exported)
 from services.storage.paths import quirq_state_dir
 from utils.runtime_env import inbox_activity_dir, logs_dir, scheduler_dir  # noqa: F401  (defined below the services layer)
 
@@ -84,14 +85,6 @@ def sharing_dir() -> Path:
 
 def usage_dir() -> Path:
     return quirq_state_dir() / "usage"
-
-
-def settings_dir() -> Path:
-    return quirq_state_dir() / "settings"
-
-
-def secrets_dir() -> Path:
-    return quirq_state_dir() / "secrets"
 
 
 def engine_dir() -> Path:

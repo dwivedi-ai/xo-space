@@ -42,6 +42,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from app.core.paths import agent_dir
 from services.cowork_agent.registry.agent_registry import get_agent
 from services.cowork_agent.adapters.hermes import gateway_pool
 from services.cowork_agent.helpers import _mask_sensitive
@@ -1667,7 +1668,7 @@ async def add_hermes_channel(request: Request):
 # that ships in this repo. The script handles PID tracking, log rotation,
 # orphan cleanup, and the auto-restart loop.
 
-_HERMES_SH = Path(__file__).resolve().parents[4] / "config" / "agents" / "hermes" / "agent.sh"
+_HERMES_SH = agent_dir("hermes") / "agent.sh"
 _HERMES_GATEWAY_STATE_FILE = _HERMES.home_dir / "gateway_state.json"
 
 

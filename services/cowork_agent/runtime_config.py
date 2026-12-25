@@ -24,6 +24,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from app.core.paths import INSTALL_SCRIPT, REPO_ROOT
 from services.cowork_agent.local_state import quirq_state_dir
 from services.storage.layout import secrets_dir, settings_dir
 from services.cowork_agent.project_layout import xo_projects_root
@@ -53,7 +54,6 @@ INSTALL_COMMAND = "curl -fsSL https://quirq.ai/install | sh"
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _SESSION_SCAN_CAP = 10_000
 _AGENT_HEALTH_TIMEOUT_SECONDS = 5.0
-REPO_ROOT = Path(__file__).resolve().parents[2]
 NATIVE_PID_FILE = Path("/tmp/xo-space.pid")  # cowork-api.sh's process manager
 
 
@@ -492,7 +492,7 @@ def _root_apply_command() -> str:
     """
     if _as_bool(os.getenv("QUIRQ_MANAGED_CONTAINER"), default=False):
         return INSTALL_COMMAND
-    script = Path(__file__).resolve().parents[2] / "install.sh"
+    script = INSTALL_SCRIPT
     if not script.is_file():
         return INSTALL_COMMAND
     return f'cd "{script.parent}" && ./install.sh'

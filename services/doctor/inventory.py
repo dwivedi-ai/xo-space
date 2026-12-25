@@ -18,6 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from app.core.paths import SCHEMA_DIR
 from services.doctor.reading import MAX_WALK_ENTRIES
 
 STATE, WORKSPACE, PROJECT = "state", "workspace", "project"
@@ -61,8 +62,6 @@ _FAIL_WHEN_UNUSABLE = frozenset({IRREPLACEABLE, OVERWRITTEN_NEXT, LIVE_STATE, RE
 REFUSED = "refused"    # it refuses the file
 IGNORED = "ignored"    # it reads the file anyway
 REPLACED = "replaced"  # it replaces the file with a fresh one
-
-SCHEMA_DIR = Path(__file__).resolve().parents[1] / "cowork_agent" / "visualizer" / "schema"
 
 V1 = frozenset({1})
 

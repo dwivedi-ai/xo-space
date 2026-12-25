@@ -24,6 +24,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from app.core.paths import LEGACY_SERVICES_DIR
 from services.storage.layout import ensure_parent_dir, secrets_dir
 
 log = logging.getLogger(__name__)
@@ -31,14 +32,12 @@ log = logging.getLogger(__name__)
 _DEFAULT_TOKEN_FILE = secrets_dir() / "token.json"
 TOKEN_FILE = Path(os.getenv("MCP_TOKENS_FILE") or _DEFAULT_TOKEN_FILE).expanduser()
 
-# Where the store used to live, newest name first. Three dirnames up from this
-# file lands on `services/` — the original in-checkout location.
+# Where the store used to live, newest name first. The last is the
+# original in-checkout location.
 _LEGACY_TOKEN_FILES = (
     Path.home() / ".config" / "token.json",
     Path.home() / ".config" / "mcp-tokens.json",
-    Path(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    ) / "mcp-tokens.json",
+    LEGACY_SERVICES_DIR / "mcp-tokens.json",
 )
 
 # Owner-only: the file holds OAuth access and refresh tokens.

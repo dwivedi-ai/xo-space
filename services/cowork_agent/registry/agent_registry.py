@@ -39,8 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]  # registry/ → cowork_agent/ → services/ → repo root
-_MANIFEST_DIR = _REPO_ROOT / "config" / "agents"
+from app.core.paths import AGENTS_DIR
 
 
 def _expand(value: str | None) -> Path | None:
@@ -170,16 +169,16 @@ def _globs(value: Any, path: Path, key: str) -> tuple[str, ...]:
 
 
 def _discover_manifests() -> dict[str, AgentManifest]:
-    if not _MANIFEST_DIR.exists():
+    if not AGENTS_DIR.exists():
         raise FileNotFoundError(
-            f"agent manifest directory not found: {_MANIFEST_DIR}. "
+            f"agent manifest directory not found: {AGENTS_DIR}. "
             "Add a `config/agents/<name>/manifest.json` describing the default agent tool."
         )
     manifests: dict[str, AgentManifest] = {}
     # One subdir per agent, each containing a `manifest.json` file (legacy name
     # `commands.json` still read as a one-cycle fallback).
     # Files that lack the `binary` field are adapter configs, not agent manifests — skip them.
-    for subdir in sorted(p for p in _MANIFEST_DIR.iterdir() if p.is_dir()):
+    for subdir in sorted(p for p in AGENTS_DIR.iterdir() if p.is_dir()):
         manifest_path = subdir / "manifest.json"
         if not manifest_path.exists():
             manifest_path = subdir / "commands.json"
@@ -193,11 +192,11 @@ def _discover_manifests() -> dict[str, AgentManifest]:
             continue
         manifest = _build_manifest(manifest_path)
         if manifest.name in manifests:
-            raise ValueError(f"duplicate manifest name '{manifest.name}' in {_MANIFEST_DIR}")
+            raise ValueError(f"duplicate manifest name '{manifest.name}' in {AGENTS_DIR}")
         manifests[manifest.name] = manifest
     if not manifests:
         raise FileNotFoundError(
-            f"no agent manifests found in {_MANIFEST_DIR} "
+            f"no agent manifests found in {AGENTS_DIR} "
             "(expected `<agent>/manifest.json` subdirectories)."
         )
     return manifests

@@ -12,6 +12,8 @@ import re
 
 from dotenv import load_dotenv
 
+from app.core.paths import agent_dir
+
 # Load .env so consumers (and each adapter's paths module) see configured
 # values at import time.
 load_dotenv()
@@ -75,7 +77,7 @@ def load_agent_config(agent_name: str) -> dict:
     Example: "cli_path_env": "CLAUDE_CLI_PATH" → also sets "cli_path": <env value>.
     Raises FileNotFoundError if the settings file is absent.
     """
-    settings_path = _Path(__file__).resolve().parents[3] / "config" / "agents" / agent_name / "settings.json"
+    settings_path = agent_dir(agent_name) / "settings.json"
     if not settings_path.exists():
         raise FileNotFoundError(
             f"No settings file for agent '{agent_name}': expected {settings_path}. "

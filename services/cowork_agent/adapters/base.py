@@ -1,17 +1,9 @@
 from __future__ import annotations
 import json
-import pathlib
 from abc import ABC, abstractmethod
 from typing import Any, AsyncIterator
 
-
-# Repo root, resolved from this file so manifest lookups are independent of the
-# process CWD. The workspace-boot launcher starts ``server.py`` from ``$HOME``
-# (not the project dir), so a CWD-relative ``config/agents`` path silently
-# resolved to nothing and every adapter loaded an empty manifest — dropping
-# skills, flags, and the agent ``env_file`` used for auth. Anchoring to
-# ``__file__`` (adapters → cowork_agent → services → repo root) fixes it.
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+from app.core.paths import agent_dir
 
 
 class BaseAgentAdapter(ABC):
@@ -71,7 +63,7 @@ class BaseAgentAdapter(ABC):
     def load_commands(self) -> dict[str, Any]:
         """Read config/agents/{adapter_name}/manifest.json (legacy name
         commands.json read as a one-cycle fallback). Returns {} if absent."""
-        base = _REPO_ROOT / "config" / "agents" / self.adapter_name
+        base = agent_dir(self.adapter_name)
         for fname in ("manifest.json", "commands.json"):
             p = base / fname
             if p.exists():

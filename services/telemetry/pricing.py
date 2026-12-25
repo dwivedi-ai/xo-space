@@ -2,7 +2,8 @@
 import hashlib
 import json
 import math
-from pathlib import Path
+
+from app.core.paths import agent_dir
 
 from .records import Call
 
@@ -12,7 +13,7 @@ error = None
 
 def table(runtime):
     if runtime not in _tables:
-        path = Path(__file__).resolve().parents[2] / "config" / "agents" / runtime / "model_pricing.json"
+        path = agent_dir(runtime) / "model_pricing.json"
         _tables[runtime] = PriceTable(path)
     return _tables[runtime]
 

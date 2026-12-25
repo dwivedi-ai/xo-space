@@ -39,6 +39,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Literal, Optional
 
 import httpx
 
+from app.core.paths import LEGACY_SERVICES_DIR
 from utils.commands import run
 
 from .oauth_lock import (
@@ -58,12 +59,9 @@ log = logging.getLogger(__name__)
 # survive a redeploy and a checkout carries no secrets. The path is rclone's
 # own default (`rclone config file`), so a remote this API configures is also
 # visible to `rclone` typed in a terminal, with no --config to remember.
-# Pre-move location: `services/rclone.conf`, four dirnames up from this file.
+# Pre-move location: `services/rclone.conf` in the checkout.
 # Any file left there is moved here at import (_migrate_legacy_config).
-_LEGACY_CONFIG_DIR = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-)
-_LEGACY_RCLONE_CONFIG = os.path.join(_LEGACY_CONFIG_DIR, "rclone.conf")
+_LEGACY_RCLONE_CONFIG = str(LEGACY_SERVICES_DIR / "rclone.conf")
 
 RCLONE_CONFIG_PATH = os.path.expanduser(
     os.getenv("RCLONE_CONFIG") or str(Path.home() / ".config" / "rclone" / "rclone.conf")
