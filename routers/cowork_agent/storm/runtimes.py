@@ -25,13 +25,10 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import Field
 
-from routers.cowork_agent.bff.errors import ForbidExtra
-from routers.cowork_agent.bff.fields import EffortId
+from app.schemas.chat.runtimes import ContinueThread, RuntimePolicy
 from routers.cowork_agent.storm.errors import storm_error
 from routers.runtime_scope import known_runtime, unsupported
 
@@ -109,13 +106,6 @@ async def runtime_models(name: str) -> dict:
     return {"name": name, "models": runtime_rows(catalog), "default_is_last_used": last_used(runtime)}
 
 
-class RuntimePolicy(ForbidExtra):
-    allowed: Optional[list[str]] = Field(None, max_length=32)
-    default: Optional[str] = Field(None, max_length=64)
-    preferences: Optional[str] = Field(None, max_length=runtime_policy.PREFERENCES_MAX)
-    fallback: Optional[bool] = None
-
-
 @router.get("/api/chat/runtime-policy")
 async def get_space_policy() -> dict:
     try:
@@ -146,13 +136,6 @@ async def put_project_policy(chat_id: str, body: RuntimePolicy) -> dict:
         return await runtime_policy.write(storm_engine.current(), body.model_dump(), runtime_providers(), chat_id)
     except ServiceError as exc:
         raise storm_error(exc)
-
-
-class ContinueThread(ForbidExtra):
-    agent: Optional[str] = Field(None, max_length=64)
-    model: Optional[str] = Field(None, max_length=200)
-    effort: Optional[EffortId] = None
-    reason: str = Field("the owner moved it", min_length=1, max_length=200)
 
 
 @router.post("/api/chat/chats/{chat_id}/threads/{ts}/continue")

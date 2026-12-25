@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
 
+from app.schemas.settings import RootConfigRequest, RuntimeConfigRequest
 from services.cowork_agent.runtime_config import (
     runtime_status,
     save_root_settings,
@@ -14,18 +14,6 @@ from services.cowork_agent.runtime_config import (
 )
 
 router = APIRouter()
-
-
-class RuntimeConfigRequest(BaseModel):
-    agent_name: str
-    watcher_enabled: bool
-    watcher_interval_seconds: float
-    watcher_source_mode: str
-
-
-class RootConfigRequest(BaseModel):
-    xo_projects_root: str
-    quirq_state_root: str
 
 
 @router.get("/api/runtime-config")

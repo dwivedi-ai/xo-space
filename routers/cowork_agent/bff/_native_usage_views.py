@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ._visualizer_presenter import zero_filled_dates
-from ._visualizer_models import (
+from app.schemas.projects.activity import (
     DailyBreakdownEntry,
     MessageCounts,
     ModelUsageWithTotals,

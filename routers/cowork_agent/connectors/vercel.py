@@ -20,8 +20,8 @@ from urllib.parse import parse_qs, urlparse
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import BaseModel, Field
 
+from app.schemas.integrations.vercel import ExchangeBody, TokenBody
 from services.cowork_agent.connectors.vercel import (
     Connection,
     complete_authorization,
@@ -35,19 +35,6 @@ from utils.page_script import script_json
 
 log = logging.getLogger(__name__)
 router = APIRouter()
-
-
-class TokenBody(BaseModel):
-    token: str = Field(max_length=4096)
-
-
-class ExchangeBody(BaseModel):
-    """The finish step. `callback_url` is the whole URL from the address bar;
-    `code` accepts one too, since that is the field people paste into."""
-
-    code: str | None = Field(default=None, max_length=8192)
-    state: str | None = Field(default=None, max_length=4096)
-    callback_url: str | None = Field(default=None, max_length=8192)
 
 
 def _respond(connection: Connection) -> JSONResponse:

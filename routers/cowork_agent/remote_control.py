@@ -7,21 +7,11 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
 
+from app.schemas.agents.remote_control import PairingStatusBody, StartBody
 from routers.runtime_scope import PREFIX, installed_runtime, unsupported
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.cowork_agent.registry.agent_registry import space_agent
-
-
-class StartBody(BaseModel):
-    name: str | None = None
-
-
-class PairingStatusBody(BaseModel):
-    """One of the codes a ``pair`` call returned (sent in the body, never the URL)."""
-    pairing_code: str | None = None
-    manual_pairing_code: str | None = None
 
 
 def _endpoint(attr: str) -> Callable[[Request], Callable[..., Any]]:

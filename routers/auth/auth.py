@@ -10,8 +10,8 @@ import threading
 from typing import Optional, Dict, Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
 
+from app.schemas.auth import XOAuthConsumeRequest, XOAuthStartRequest
 from services.storage.atomic_write import write_text_durable
 from services.storage.layout import ensure_parent_dir, secrets_dir
 from services.swarm_api import auth as swarm_auth
@@ -151,20 +151,6 @@ def get_auth_state() -> Dict[str, Any]:
             "auth_session_id": auth_state.get("auth_session_id"),
             "token_source": source,
         }
-
-
-class XOAuthStartRequest(BaseModel):
-    """Start browser auth flow via xo-swarm-api."""
-
-    scopes: Optional[str] = None
-    client_reference: Optional[str] = None
-
-
-class XOAuthConsumeRequest(BaseModel):
-    """Consume completed browser auth flow."""
-
-    auth_session_id: Optional[str] = None
-    poll_token: Optional[str] = None
 
 
 router = APIRouter(prefix="/xo-auth", tags=["auth"])

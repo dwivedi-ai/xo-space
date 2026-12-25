@@ -14,38 +14,19 @@ through its own gateway. Errors are ``{"detail": {"code", "message"}}``; a
 body is ``ForbidExtra``.
 """
 
-from typing import Any, Literal, Optional
+from typing import Any
 
 from fastapi import APIRouter, Request
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
-from routers.cowork_agent.bff.errors import ForbidExtra
-from routers.cowork_agent.bff.fields import EffortId
+from app.schemas.chat.plain import AbortSession, PlainPrompt
 from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm import engine as storm_engine
 from services.cowork_agent.storm import plain
 from services.errors import ServiceError
 
 router = APIRouter()
-
-
-class PlainPrompt(ForbidExtra):
-    text: str = Field(min_length=1, max_length=100_000)
-    client_id: str = Field(min_length=1, max_length=200)
-    session_id: Optional[str] = Field(None, min_length=1, max_length=200)
-    agent: Optional[str] = Field(None, min_length=1, max_length=64)
-    model: Optional[str] = Field(None, max_length=200)
-    effort: Optional[EffortId] = None
-    permission_mode: Optional[Literal["ask", "accept_edits", "plan", "deny_unasked", "auto", "bypass"]] = None
-    comms: Optional[bool] = None
-    cwd: Optional[str] = Field(None, min_length=1, max_length=4096)
-    delivery: Optional[Literal["add", "now"]] = None
-    confirm_stop_runs: Optional[int] = Field(None, ge=0)
-
-
-class AbortSession(ForbidExtra):
-    session_id: str = Field(min_length=1, max_length=200)
 
 
 class _OneTarget(ServiceError):

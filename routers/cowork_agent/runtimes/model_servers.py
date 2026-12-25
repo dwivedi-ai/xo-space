@@ -8,12 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
+from app.schemas.agents.model_servers import Address, Save, Try
 from routers.browser_guard import origin_allowed
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 from routers.cowork_agent.runtimes.lifecycle import lookup
 from services.cowork_agent.adapters.loader import try_load_capability
 from services.errors import ServiceError
-
 
 
 class _NoEcho(APIRoute):
@@ -32,19 +32,6 @@ class _NoEcho(APIRoute):
 
 router = APIRouter(tags=["runtime-model-servers"], route_class=_NoEcho)
 BASE = "/api/chat/runtimes/{name}/model-servers"
-
-
-class Address(ForbidExtra):
-    base_url: str
-    key: str | None = None
-
-
-class Try(Address):
-    model: str
-
-
-class Save(Address):
-    models: list[str] | None = None
 
 
 def _guard(request: Request) -> None:

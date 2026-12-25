@@ -15,18 +15,14 @@ talks to swarm and never sees the token.
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
 
+from app.schemas.projects.sharing import ShareBody
 from routers.cowork_agent.bff.filters import is_valid_workspace_id
 from services.cowork_agent.project_sharing import service
 
 router = APIRouter()
 
 MAX_COMMITS = 50
-
-
-class ShareBody(BaseModel):
-    workspace_id: str = ""
 
 
 def _http(exc: service.RelayError) -> HTTPException:

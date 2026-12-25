@@ -13,30 +13,16 @@ here, not in ``/api/secrets/env``, not in ``/providers/status``.
 
 from __future__ import annotations
 
-from typing import Literal, Optional
 
 from fastapi import APIRouter
-from pydantic import Field
 
-from routers.cowork_agent.bff.errors import ForbidExtra
+from app.schemas.chat.message_routing import DecisionModel, RouterSettings
 from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm import engine
 from services.cowork_agent.storm.chats import router as storm_router
 from services.errors import ServiceError
 
 router = APIRouter()
-
-
-class RouterSettings(ForbidExtra):
-    mode: Literal["off", "agent", "decision"]
-    decision_model: Optional[str] = Field(None, max_length=64)
-    abstain_below: float = Field(storm_router.DEFAULT_ABSTAIN_BELOW, ge=0.0, le=1.0)
-
-
-class DecisionModel(ForbidExtra):
-    provider: str = Field(min_length=1, max_length=64)
-    model: Optional[str] = Field(None, max_length=200)
-    api_key: str = Field(min_length=1, max_length=storm_router.API_KEY_MAX)
 
 
 @router.get("/api/chat/router")

@@ -12,7 +12,7 @@ import logging
 
 from fastapi import APIRouter
 
-from routers.cowork_agent.bff._visualizer_models import (
+from app.schemas.projects.activity import (
     ActivityResponse,
     OpenSession,
 )

@@ -20,8 +20,14 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
 
+from app.schemas.projects.browse import (
+    FilePreviewResponse,
+    ListProjectsResponse,
+    Project,
+    ProjectTreeResponse,
+    TreeEntry,
+)
 from routers.cowork_agent.bff.filters import (
     PROJECT_SYSTEM_LEAVES,
     is_hidden_name,
@@ -54,19 +60,6 @@ from services.cowork_agent.project_layout import (
 )
 
 router = APIRouter()
-
-
-class Project(BaseModel):
-    id: str
-    display_name: str
-    description: Optional[str] = None
-    created_at: Optional[str] = None
-    unscaffolded: bool
-
-
-class ListProjectsResponse(BaseModel):
-    items: list[Project]
-    total: int
 
 
 def _to_iso_utc(ts: Optional[float]) -> Optional[str]:
@@ -210,30 +203,6 @@ def list_xo_projects() -> ListProjectsResponse:
 # ── /api/xo-projects/{id}/tree ────────────────────────────────────────────────
 
 
-class TreeEntry(BaseModel):
-    """One row of a project's file explorer.
-
-    ``size_bytes`` is set for files, ``entries`` for directories, and both are
-    optional: a broken symlink or a file deleted mid-listing still gets a row
-    with a name, just without detail.
-    """
-
-    name: str
-    relative_path: str
-    is_dir: bool = False
-    size_bytes: Optional[int] = None
-    modified_at: Optional[str] = None
-    entries: Optional[int] = None
-
-
-class ProjectTreeResponse(BaseModel):
-    project_id: str
-    relative_path: str
-    parent_relative_path: Optional[str] = None
-    dirs: list[TreeEntry]
-    files: list[TreeEntry]
-
-
 def _filter_tree_entries(
     entries: list[dict],
     at_root: bool,
@@ -327,32 +296,6 @@ def project_tree(project_id: str, relative_path: str = "", hidden: bool = False)
 
 def _preview_kind(name: str) -> str:
     return kind_of(name)
-
-
-class FilePreviewResponse(BaseModel):
-    """One file's text. ``version`` (the SHA-256 of the file's bytes, whole)
-    is what a save names as its ``base_version``; ``editable`` and
-    ``not_editable_reason`` (``read_only_place`` | ``too_large`` |
-    ``not_text`` | ``not_utf8`` | ``truncated`` | ``historical``) say whether
-    the editor may open it; ``place`` (``ordinary`` | ``runs_code`` |
-    ``read_only``) whether a save needs the person's confirmation. ``bom``:
-    the file starts with a UTF-8 BOM, left out of ``content`` and kept by a
-    save. ``line_endings``: ``lf`` | ``crlf`` | ``mixed`` | ``none``."""
-
-    project_id: str
-    relative_path: str
-    name: str
-    kind: str
-    size_bytes: int
-    modified_at: Optional[str] = None
-    truncated: bool
-    content: str
-    version: Optional[str] = None
-    editable: bool = False
-    not_editable_reason: Optional[str] = None
-    place: Optional[str] = None
-    bom: bool = False
-    line_endings: Optional[str] = None
 
 
 def _version_response(

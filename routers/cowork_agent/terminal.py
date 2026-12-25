@@ -36,10 +36,10 @@ import json
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
-from pydantic import Field
 
+from app.schemas.terminal import CreateTerminal, RenameTerminal
 from routers.browser_guard import is_local_mutation, is_loopback_peer, websocket_allowed
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 from services.errors import ServiceError
 from services.terminal import config
 from services.terminal.sessions import TerminalError, Viewer, registry
@@ -73,18 +73,6 @@ async def _acall(coro):
         return await coro
     except ServiceError as exc:
         raise http_error(exc) from exc
-
-
-class CreateTerminal(ForbidExtra):
-    project: Optional[str] = Field(default=None, max_length=255)
-    path: Optional[str] = Field(default=None, max_length=1024)
-    name: Optional[str] = Field(default=None, max_length=200)
-    rows: Optional[int] = None
-    cols: Optional[int] = None
-
-
-class RenameTerminal(ForbidExtra):
-    name: str = Field(max_length=200)
 
 
 @router.get("/api/terminal/status")

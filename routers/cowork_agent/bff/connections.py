@@ -21,24 +21,17 @@ belongs is a 422, the same as an unknown key. No os/pathlib in this module
 from __future__ import annotations
 
 import re
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException
-from pydantic import StrictBool, StrictInt, StrictStr
 
+from app.schemas.integrations.polling import ConfigureBody
 from services.connections import service
 
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 
 router = APIRouter()
 
 TOOLKIT_RE = re.compile(r"[a-z0-9_]{1,40}")
-
-
-class ConfigureBody(ForbidExtra):
-    enabled: Optional[StrictBool] = None
-    interval_s: Optional[StrictInt] = None
-    collectors: Optional[list[StrictStr]] = None
 
 
 def _toolkit_or_404(toolkit: str) -> str:

@@ -15,11 +15,17 @@ See docs/bff-endpoints-design.md §9.2 for the full contract.
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
 
+from app.schemas.secrets import (
+    DeleteSecretResponse,
+    ListSecretsResponse,
+    PatchSecretRequest,
+    PutSecretsRequest,
+    RevealResponse,
+    SecretSummary,
+)
 from routers.cowork_agent.bff.filters import (
     HIDDEN_KEYS,
     is_valid_key,
@@ -35,41 +41,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-# ── Pydantic models ───────────────────────────────────────────────────────────
-
-
-class SecretSummary(BaseModel):
-    key: str
-    is_set: bool
-    preview: Optional[str] = None
-
-
-class ListSecretsResponse(BaseModel):
-    items: list[SecretSummary]
-    total: int
-
-
-class RevealResponse(BaseModel):
-    key: str
-    value: str
-
-
-class SecretItem(BaseModel):
-    key: str
-    value: str
-
-
-class PutSecretsRequest(BaseModel):
-    items: list[SecretItem]
-
-
-class PatchSecretRequest(BaseModel):
-    value: str
-
-
-class DeleteSecretResponse(BaseModel):
-    key: str
-    deleted: bool
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

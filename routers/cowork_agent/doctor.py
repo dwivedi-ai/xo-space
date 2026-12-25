@@ -7,8 +7,9 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 
+from app.schemas.doctor import MoveAside
 from routers.browser_guard import origin_allowed
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from routers.cowork_agent.bff.errors import http_error
 from services.doctor import leftovers, run
 from services.errors import ServiceError
 
@@ -21,10 +22,6 @@ def _require_mutation(request: Request) -> None:
         raise HTTPException(status_code=415, detail={"code": "json_required", "message": "Send an application/json request."})
     if not origin_allowed(request):
         raise HTTPException(status_code=403, detail={"code": "same_origin_required", "message": "Manage runtime data from this Space's Setup page."})
-
-
-class MoveAside(ForbidExtra):
-    """No fields: the body exists so the JSON requirement applies."""
 
 
 #: The run in progress, and the event loop it belongs to. Requests that arrive

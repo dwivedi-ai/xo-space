@@ -6,10 +6,9 @@ for local agent sessions to any OTLP-compliant collector (Datadog, Jaeger,
 Langfuse, Arize Phoenix, Grafana Tempo).
 """
 
-from typing import Dict, Optional
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException
 
+from app.schemas.opentelemetry import OTLPExportRequest
 from services.cowork_agent.engine.sessions_io import (
     find_session_backend,
     load_all_sessions,
@@ -22,11 +21,6 @@ from services.cowork_agent.opentelemetry_exporter import (
 )
 
 router = APIRouter()
-
-
-class OTLPExportRequest(BaseModel):
-    endpoint: Optional[str] = None
-    headers: Optional[Dict[str, str]] = None
 
 
 @router.get("/api/sessions/{session_id}/otel")

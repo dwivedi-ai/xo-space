@@ -22,9 +22,8 @@ import asyncio
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import Field
 
-from routers.cowork_agent.bff.errors import ForbidExtra
+from app.schemas.chat.personas import ImportBody
 from routers.cowork_agent.bff.read_host import require_read_host
 from routers.cowork_agent.bff.ui_writer import require_ui_writer
 from routers.cowork_agent.storm.errors import storm_error
@@ -89,13 +88,6 @@ async def importable(project: Optional[str] = Query(None, max_length=200)) -> di
         return {"importable": await asyncio.to_thread(_candidates, project)}
     except ServiceError as exc:
         raise storm_error(exc)
-
-
-class ImportBody(ForbidExtra):
-    adapter: str = Field(min_length=1, max_length=64)
-    id: str = Field(min_length=1, max_length=300)
-    project: Optional[str] = Field(None, max_length=200)
-    without_dropped: bool = False
 
 
 def _import(body: ImportBody) -> dict[str, Any]:

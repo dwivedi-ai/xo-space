@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from pydantic import Field
 
-from routers.cowork_agent.bff.errors import ForbidExtra, refused_response
+from app.schemas.projects.files import DeleteRequest, MkdirRequest, RenameRequest, SaveRequest
+from routers.cowork_agent.bff.errors import refused_response
 from routers.cowork_agent.bff.read_host import require_read_host
 from routers.cowork_agent.bff.ui_writer import check_ui_writer
 from services.errors import ServiceError
@@ -41,15 +41,6 @@ def _saved(result: Saved) -> dict[str, Any]:
 
 
 # ── save ──────────────────────────────────────────────────────────────────────
-
-
-class SaveRequest(ForbidExtra):
-    relative_path: str = Field(min_length=1, max_length=4096)
-    content: str
-    #: The version the edit started from (``/file``'s ``version``); null to
-    #: create a file that must not exist yet.
-    base_version: Optional[str] = Field(default=..., max_length=80)
-    confirm: Optional[Literal["runs_code"]] = None
 
 
 @router.put("/api/xo-projects/{project_id}/file")
@@ -120,23 +111,6 @@ async def project_versions(project_id: str, relative_path: Optional[str] = Query
 
 
 # ── file operations ───────────────────────────────────────────────────────────
-
-
-class RenameRequest(ForbidExtra):
-    relative_path: str = Field(min_length=1, max_length=4096)
-    new_relative_path: str = Field(min_length=1, max_length=4096)
-    confirm: Optional[Literal["runs_code"]] = None
-
-
-class DeleteRequest(ForbidExtra):
-    relative_path: str = Field(min_length=1, max_length=4096)
-    base_version: Optional[str] = Field(default=None, max_length=80)
-    confirm: Optional[Literal["runs_code"]] = None
-
-
-class MkdirRequest(ForbidExtra):
-    relative_path: str = Field(min_length=1, max_length=4096)
-    confirm: Optional[Literal["runs_code"]] = None
 
 
 @router.post("/api/xo-projects/{project_id}/files/rename")

@@ -22,12 +22,11 @@ write. 503 ``engine_elsewhere`` when another server runs the engine.
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional, Union
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Query
-from pydantic import Field
 
-from routers.cowork_agent.bff.errors import ForbidExtra
+from app.schemas.chat.approvals import DecisionBody
 from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm.review import queue
 from services.cowork_agent.storm.review.decisions import Request
@@ -37,17 +36,6 @@ router = APIRouter()
 
 Kind = Literal["permission", "question", "approval", "action", "create_project", "create_job", "usage", "integrity",
                "suggestion"]
-
-
-class DecisionBody(ForbidExtra):
-    decision: Literal["allow", "deny", "answer", "approve", "send_back", "done", "cant", "continue", "wait", "move"]
-    scope: Optional[Literal["once", "thread", "rule"]] = None
-    option: Optional[str] = Field(None, max_length=200)
-    answer: Optional[Union[str, dict[str, Union[str, list[str]]]]] = None
-    note: Optional[str] = Field(None, max_length=4000)
-    edited_input: Optional[dict[str, Any]] = None
-    rule_sentence: Optional[str] = Field(None, max_length=2000)
-    idempotency_key: str = Field(min_length=1, max_length=200)
 
 
 @router.get("/api/chat/review")

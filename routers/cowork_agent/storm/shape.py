@@ -12,23 +12,16 @@ shape_too_large`` (over 64 KB); 503 when the engine runs elsewhere.
 
 from __future__ import annotations
 
-from typing import Any, Optional
 
 from fastapi import APIRouter
-from pydantic import Field
 
-from routers.cowork_agent.bff.errors import ForbidExtra
+from app.schemas.chat.shape import ShapeUpdate
 from routers.cowork_agent.storm.errors import storm_error
 from services.cowork_agent.storm import engine
 from services.cowork_agent.storm.chats import shape
 from services.errors import ServiceError
 
 router = APIRouter()
-
-
-class ShapeUpdate(ForbidExtra):
-    shape: Optional[dict[str, Any]]
-    if_version: Optional[str] = Field(None, min_length=1, max_length=32)
 
 
 @router.get("/api/chat/shape")

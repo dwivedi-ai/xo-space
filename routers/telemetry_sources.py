@@ -12,23 +12,18 @@ and writes. The service owns the rules; this router only shapes the wire.
 from __future__ import annotations
 
 import asyncio
-from typing import Optional
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from routers.cowork_agent.bff.errors import ForbidExtra, http_error
+from app.schemas.telemetry_sources import SourceUpdate
+from routers.cowork_agent.bff.errors import http_error
 from services import telemetry_sources
 from services.errors import ServiceError
 
 router = APIRouter(prefix="/api/telemetry", tags=["telemetry"])
 
 _NO_STORE = {"Cache-Control": "no-store"}
-
-
-class SourceUpdate(ForbidExtra):
-    path: Optional[str] = None
-    enabled: Optional[bool] = None
 
 
 def _rebuild_sessions_view() -> None:

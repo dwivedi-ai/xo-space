@@ -15,8 +15,8 @@ import re
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
 
+from app.schemas.integrations.onedrive import CreateRemoteBody, SubmitCodeBody
 from services.cowork_agent.connectors.onedrive import (
     cancel_session,
     create_remote_session,
@@ -49,11 +49,6 @@ async def get_onedrive_remotes() -> JSONResponse:
 # ---------------------------------------------------------------------------
 # POST /api/connectors/onedrive/remotes
 # ---------------------------------------------------------------------------
-
-class CreateRemoteBody(BaseModel):
-    name: str
-    force: bool = False
-
 
 @router.post("/api/connectors/onedrive/remotes")
 async def create_onedrive_remote(body: CreateRemoteBody) -> JSONResponse:
@@ -126,10 +121,6 @@ async def cancel_onedrive_session(session_id: str) -> JSONResponse:
 # POST /api/connectors/onedrive/sessions/{session_id}/submit
 # Body: {"code": "<paste from URL bar>"}
 # ---------------------------------------------------------------------------
-
-class SubmitCodeBody(BaseModel):
-    code: str
-
 
 @router.post("/api/connectors/onedrive/sessions/{session_id}/submit")
 async def submit_onedrive_code(session_id: str, body: SubmitCodeBody) -> JSONResponse:

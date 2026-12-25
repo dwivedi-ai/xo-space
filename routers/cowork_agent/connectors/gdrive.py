@@ -13,8 +13,8 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
 
+from app.schemas.integrations.gdrive import CreateRemoteBody, MkdirBody, RmdirBody, SubmitCodeBody
 from services.cowork_agent.connectors.gdrive import (
     cancel_session,
     create_remote_session,
@@ -55,11 +55,6 @@ async def get_gdrive_remotes() -> JSONResponse:
 # ---------------------------------------------------------------------------
 # POST /api/connectors/gdrive/remotes
 # ---------------------------------------------------------------------------
-
-class CreateRemoteBody(BaseModel):
-    name: str
-    force: bool = False
-
 
 @router.post("/api/connectors/gdrive/remotes")
 async def create_gdrive_remote(body: CreateRemoteBody) -> JSONResponse:
@@ -135,10 +130,6 @@ async def cancel_gdrive_session(session_id: str) -> JSONResponse:
 # Body: {"code": "<paste from URL bar>"}
 # ---------------------------------------------------------------------------
 
-class SubmitCodeBody(BaseModel):
-    code: str
-
-
 @router.post("/api/connectors/gdrive/sessions/{session_id}/submit")
 async def submit_gdrive_code(session_id: str, body: SubmitCodeBody) -> JSONResponse:
     """Receive the redirect URL / verification code the user pasted from the browser."""
@@ -163,10 +154,6 @@ async def submit_gdrive_code(session_id: str, body: SubmitCodeBody) -> JSONRespo
 # POST /api/connectors/gdrive/remotes/{name}/mkdir
 # Body: {"path": "<folder path on remote>"}
 # ---------------------------------------------------------------------------
-
-class MkdirBody(BaseModel):
-    path: str
-
 
 @router.post("/api/connectors/gdrive/remotes/{name}/mkdir")
 async def mkdir_gdrive_remote(name: str, body: MkdirBody) -> JSONResponse:
@@ -213,10 +200,6 @@ async def list_gdrive_remote_folders(name: str) -> JSONResponse:
 # POST /api/connectors/gdrive/remotes/{name}/rmdir
 # Body: {"path": "<folder path>"} — purges folder + rclone-visible contents.
 # ---------------------------------------------------------------------------
-
-class RmdirBody(BaseModel):
-    path: str
-
 
 @router.post("/api/connectors/gdrive/remotes/{name}/rmdir")
 async def rmdir_gdrive_remote(name: str, body: RmdirBody) -> JSONResponse:
