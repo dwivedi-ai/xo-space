@@ -464,7 +464,8 @@ class RecycleTests(FlowTestCase):
             claude.mcp_call("post_message", {"text": "The build is green."}),
             claude.result("pc", "done"),
             claude.idle("pc"),
-            next_input(), claude.mcp_call("post_message", {"text": "Deploy is next."}), *done("pc", 2)]})
+            # The second input stays open: once it ends, a due coordinator is rightly replaced.
+            next_input(), claude.mcp_call("post_message", {"text": "Deploy is next."}), {"sleep": 20}]})
         ids = await self.chat_ids()
         await self.post(ids["demo"], "Is the build green?")
         old = _coordinator_id(self)
