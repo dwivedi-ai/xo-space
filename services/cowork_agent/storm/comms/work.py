@@ -544,7 +544,8 @@ async def read_state(t: ToolCall) -> dict[str, Any]:
                "open_questions": _open_questions(w, caller.session_id), **timers.mine(w, caller)}
         if caller.role.endswith("coordinator"):
             out["open_items"] = [dict(zip(("review_id", "thread_id", "kind", "risk", "blocking", "title",
-                                           "created_at"), r)) for r in agent_tools_db.open_items_with_blocking(w, caller.chat_id)]
+                                           "created_at"), r))
+                                 for r in agent_tools_db.open_items_with_blocking(w, caller.chat_id)]
         if caller.role == "workspace-coordinator" and caller.chat_id:
             out["requests"] = _requests_view(w, caller.chat_id)
         return out
