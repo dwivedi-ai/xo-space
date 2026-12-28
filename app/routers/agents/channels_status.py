@@ -1,0 +1,77 @@
+"""
+Channels status API router.
+
+Dispatches on `space_agent()` and returns the active agent's live channel
+status in one shared envelope `{channels: [{id, enabled, configured,
+running}]}`. Agents without a status source return HTTP 501.
+
+After every successful fetch the result is mirrored into
+`<projects root>/.xo/xo.json` under `channels.status` (fire-and-forget) so the
+frontend can read a single file for the latest known state.
+"""
+
+import asyncio
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+
+from app.routers.agents.runtime_scope import known_runtime
+from app.agents.shared.cli_status import CliStatusError
+from app.agents.shared.loader import load_capability
+from app.agents.shared.xo_manifest import patch_status
+from app.agents.shared.registry.manifests import space_agent
+
+router = APIRouter(prefix="/channels", tags=["channels"])
+
+# Map adapter error `code` strings → HTTP status. The codes are the union of
+# what the agents' status adapters raise.
+_ERROR_STATUS = {
+    "binary_not_found": 503,
+    "timeout": 504,
+    "execution_failed": 502,
+    "invalid_output": 502,
+}
+
+
+@router.get("/status")
+async def channels_status(agent: Optional[str] = None):
+    """Return per-agent channel status. Dispatches on space_agent(), or the runtime ``?agent=`` names."""
+    space = space_agent()
+    agent = known_runtime(agent) if agent and agent != space else space
+
+    # Resolve the active agent's channels-status module by space_agent() — no
+    # if/elif over agent names. Missing module → 501.
+    try:
+        mod = load_capability("channels_status", agent=agent)
+    except ModuleNotFoundError:
+        raise HTTPException(
+            status_code=501,
+            detail={
+                "ok": False,
+                "error": f"no live channels-status source for agent '{agent}'",
+                "agent": agent,
+            },
+        )
+
+    try:
+        result = await mod.get_channels_status()
+        # Mirror the Space agent's into xo.json without delaying the response.
+        if agent == space:
+            asyncio.create_task(patch_status("channels", result))
+        return result
+    except CliStatusError as e:
+        raise HTTPException(
+            status_code=_ERROR_STATUS.get(e.code, 502),
+            detail={
+                "ok": False,
+                "error": str(e),
+                "code": e.code,
+                "detail": e.detail,
+                "agent": agent,
+            },
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail={"ok": False, "error": f"unexpected error: {e}", "agent": agent},
+        )

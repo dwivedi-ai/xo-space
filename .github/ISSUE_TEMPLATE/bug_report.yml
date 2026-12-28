@@ -26,7 +26,7 @@ body:
         - Installer / update / restart
         - Connector (gdrive / onedrive / github / vercel)
         - xo-projects sync / backup
-        - Docs / Wiki
+        - Docs
     validations:
       required: true
 
@@ -50,7 +50,7 @@ body:
       description: >
         OS and version (Windows means WSL), Python version
         (`./venv/bin/python --version`), and the checkout commit
-        (`git rev-parse --short HEAD`, or the *Installed* line on the Setup tab).
+        (`git rev-parse --short HEAD`).
       placeholder: "macOS 14 · Python 3.12.4 · commit 105eeb0"
     validations:
       required: true
@@ -100,6 +100,6 @@ body:
     id: ui
     attributes:
       label: UI-only details
-      description: If this is a Space UI bug — browser and version, a screenshot, and the Wiki tab page for that view if it contradicts what you saw.
+      description: If this is a Space UI bug, give the browser and version, a screenshot, and the `version` in `install/ui-build.json` (or say that you set `XO_UI_DIR`).
     validations:
       required: false

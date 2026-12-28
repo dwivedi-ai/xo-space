@@ -13,7 +13,7 @@ creates the repo and the app, pushes and follows the build.
 
 **Your part is to prepare the project and nothing more.**
 
-The flow's one definition is `services/launchpad/flow.json` in the XO Space
+The flow's one definition is `app/services/launchpad/flow.json` in the XO Space
 install. A thread started from the Deploy panel names its path, the project's
 check result and the check command in XO's note. Read them first.
 
@@ -63,7 +63,7 @@ check result and the check command in XO's note. Read them first.
    available and allowed, build and run the image once and hit the port and
    health path.
 4. Run the check until it says `ready` (or `linked`). It only reads files:
-   `python3 <xo-space>/services/launchpad/launchpad.py check --project .`
+   `python3 <xo-space>/app/services/launchpad/launchpad.py check --project .`
 5. Commit the files on your branch.
 6. Tell the owner:
    - what you added, the port and the health path;

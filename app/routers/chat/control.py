@@ -1,0 +1,89 @@
+"""The founder's Stop, pause and resume, and paid usage (w2-w3 design §4):
+
+  GET  /api/chat/intent              {intents: [...], pools: [...]}: every intent that holds now, and each
+                                     pool's effective paid mode ({pool, agent, mode, source: pool|space|
+                                     default, state, reason, resets_at, asking})
+  POST /api/chat/intent/stop         {scope, scope_id, cites?}: stop the scope's work until resumed
+  POST /api/chat/intent/pause        {scope, scope_id, cites?}: hold it, keeping what is queued
+  POST /api/chat/intent/resume       {scope, scope_id}: lift the stop or pause; {resumed}
+  POST /api/chat/intent/paid         {scope, scope_id, value, until?, cites?}: paid usage never, ask or
+                                     always, for the Space (scope_id '') or one pool, until a time or for
+                                     good; value null lifts it (a pool then follows the Space's);
+                                     {intent, halted}
+
+``scope`` is ``space`` (``scope_id`` ''), ``chat`` or ``coordinator`` (a
+chat id), ``thread`` (``<chat_id>/<ts>``) or ``session`` (a plain chat's
+session). Stop and pause answer once every live session in the scope is
+halted, with what was dropped, withdrawn and halted, and the times; paid
+answers once each pool it governs is recomputed, with the sessions halted
+where ``never`` meets an account past its threshold. ``400
+intent_invalid`` for a scope or time the store wouldn't hold. Until the
+founder has a credential of their own (W8), the changes come only from this
+machine (``403 not_local``), like Space's other control routes; the browser
+write guard covers them as every write. 503 when the engine runs elsewhere.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from app.schemas.chat.control import Held, Lifted, PaidMode
+from app.middleware.browser_guard import is_local_mutation
+from app.routers.chat.errors import storm_error
+from app.services import engine
+from app.services.engine.control import founder
+from app.core.errors import ServiceError
+
+router = APIRouter()
+
+def _require_local(request: Request) -> None:
+    if not is_local_mutation(request):
+        raise HTTPException(status_code=403, detail={
+            "code": "not_local",
+            "message": "Stop, pause, resume and paid usage are set only from this machine: its own pages, or a "
+                       "proxy on it."})
+
+
+@router.get("/api/chat/intent")
+async def list_intents() -> dict:
+    try:
+        running = engine.current()
+        return {"intents": [dataclasses.asdict(i) for i in await founder.live(running)],
+                "pools": running.paid_pools()}
+    except ServiceError as exc:
+        raise storm_error(exc)
+
+
+@router.post("/api/chat/intent/stop", dependencies=[Depends(_require_local)])
+async def stop(body: Held) -> dict:
+    try:
+        return (await founder.stop(engine.current(), body.scope, body.scope_id, cites=body.cites)).record()
+    except ServiceError as exc:
+        raise storm_error(exc)
+
+
+@router.post("/api/chat/intent/pause", dependencies=[Depends(_require_local)])
+async def pause(body: Held) -> dict:
+    try:
+        return (await founder.pause(engine.current(), body.scope, body.scope_id, cites=body.cites)).record()
+    except ServiceError as exc:
+        raise storm_error(exc)
+
+
+@router.post("/api/chat/intent/resume", dependencies=[Depends(_require_local)])
+async def resume(body: Lifted) -> dict:
+    try:
+        return {"resumed": await founder.resume(engine.current(), body.scope, body.scope_id)}
+    except ServiceError as exc:
+        raise storm_error(exc)
+
+
+@router.post("/api/chat/intent/paid", dependencies=[Depends(_require_local)])
+async def paid(body: PaidMode) -> dict:
+    try:
+        return (await founder.set_paid(engine.current(), body.scope, body.scope_id, body.value, until=body.until,
+                                       cites=body.cites)).record()
+    except ServiceError as exc:
+        raise storm_error(exc)

@@ -47,7 +47,7 @@ jobs:
       - name: No committed .env files
         run: |
           # The template and the fixture state root are tracked on purpose
-          # (tests/test_checkout_hygiene.py keeps the same list).
+          # (tests/repo/test_checkout_hygiene.py keeps the same list).
           found=$(git ls-files | grep -E '(^|/)(\.env(\..*)?|[^/]*\.env)$' \
             | grep -vxF -e .env.example \
                 -e tests/fixtures/quirq-state/secrets/secrets.env \
@@ -71,7 +71,7 @@ jobs:
           venv/bin/python -m pip install --quiet -r requirements.txt -r requirements-dev.txt
 
       - name: Byte-compile on 3.12
-        run: venv/bin/python -m compileall -q server.py config routers services utils scripts tests
+        run: venv/bin/python -m compileall -q server.py app config routers services utils scripts tests
 
       - name: Test suite (pytest)
         run: venv/bin/python -m pytest -q -p no:cacheprovider
@@ -88,15 +88,5 @@ jobs:
       - name: Plugin scripts parse
         run: |
           # One file per `bash -n`: given several, bash parses only the first.
-          bash -n plugins/quirq/scripts/space.sh
-          bash -n plugin/scripts/discover.sh
-
-      - name: Space UI modules parse
-        run: |
-          # Through stdin as a module: `node --check file.js` exits 0 on a
-          # module with a syntax error (module detection swallows it).
-          failed=0
-          while IFS= read -r f; do
-            node --input-type=module --check < "$f" || { echo "::error file=$f::does not parse"; failed=1; }
-          done < <(find space_ui/js -name '*.js' | sort)
-          exit $failed
+          bash -n plugins/codex/scripts/space.sh
+          bash -n plugins/claude_code/scripts/discover.sh

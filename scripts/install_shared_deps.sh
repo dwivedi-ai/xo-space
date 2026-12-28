@@ -13,7 +13,7 @@
 #     gnupg   — xo-projects-sync encrypted backup/restore (gpg + gpg-agent)
 #
 # Also stops a leftover Argus telemetry daemon: the usage service
-# (services/telemetry) reads every runtime's files in the server process now,
+# (app/services/usage) reads every runtime's files in the server process now,
 # and imports ~/.argus/argus.db's history once, so Argus has no job left.
 #
 # Idempotent: each dep is skipped if already on PATH, so repeat boots are

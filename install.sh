@@ -30,7 +30,7 @@
 #
 # Root directory precedence:
 #     XO_PROJECTS_ROOT / QUIRQ_STATE_ROOT exported in the caller's shell
-#         → settings/roots.env saved by the Setup tab
+#         → settings/roots.env saved by Settings
 #         → the checkout's .env from the first install
 #         → the launch directory, and ./.quirq inside it
 #
@@ -53,7 +53,7 @@ LAUNCH_DIR="$PWD"
 # Captured before .env is loaded into the environment, so the resolution
 # below can tell a root the caller exported (beats everything) apart from
 # one that merely came out of the checkout's .env (loses to roots.env —
-# the Setup tab's saved roots must actually apply on the next run).
+# Settings' saved roots must actually apply on the next run).
 SHELL_XO_PROJECTS_ROOT="${XO_PROJECTS_ROOT:-}"
 SHELL_QUIRQ_STATE_ROOT="${QUIRQ_STATE_ROOT:-}"
 # Named after the repository, the way a plain `git clone` would name it, so
@@ -487,11 +487,8 @@ print_reporting_notice() {
 └─────────────────────────────────────────────────────────────────────────┘
 NOTICE
     # The server logs every decision it makes about reporting; this is the
-    # one-liner that shows them, since the terminal itself stays quiet. The
-    # same decision is the first thing on the Setup tab's "Agent and
-    # watcher" card, for people who never open the log.
+    # one-liner that shows them, since the terminal itself stays quiet.
     printf '  See what it decided:  grep usage_sync %s\n' "$log_file"
-    printf '  Live status:          Setup tab → Agent and watcher (top of the card)\n'
 }
 
 # ==============================================================
@@ -538,8 +535,8 @@ validate_separate_roots() {
         "${projects_root}/"*)
             # One nesting is allowed: the state root as a hidden directory
             # directly inside the projects root, which is the default layout
-            # (./ and ./.quirq). quirq_catalog skips dot-prefixed entries when
-            # it enumerates projects, so ".quirq" there can never be mistaken
+            # (./ and ./.quirq). Dot-prefixed entries are skipped when
+            # enumerating projects, so ".quirq" there can never be mistaken
             # for one. Anything deeper, or not hidden, would be — and equal
             # roots fall through to the failure too.
             relative="${state_root#"${projects_root}/"}"
@@ -573,7 +570,7 @@ prepare_state_root() {
 }
 
 # ==============================================================
-# Port. utils/local_port.py only auto-falls-back for the historical
+# Port. app/core/local_port.py only auto-falls-back for the historical
 # default 5002, so an explicit port is handed straight to Uvicorn.
 # Check it here to fail with something actionable instead of a
 # traceback — reusing the app's own bind check rather than a second
@@ -589,7 +586,7 @@ ensure_port_available() {
 import os
 import sys
 
-from utils.local_port import is_port_available
+from app.core.local_port import is_port_available
 
 host = os.environ["QUIRQ_CHECK_HOST"]
 port = int(os.environ["QUIRQ_CHECK_PORT"])
@@ -612,7 +609,7 @@ PY
 #       Running natively the host path is the true path, and
 #       runtime_config renders it when they are unset.
 #   QUIRQ_MANAGED_CONTAINER / QUIRQ_ALLOW_SELF_RESTART  both
-#       default to false, so the Setup tab correctly reports that
+#       default to false, so Settings correctly reports that
 #       it cannot restart this process instead of offering a
 #       control that would fail.
 #
@@ -622,7 +619,7 @@ PY
 # CLI and no backend would work. Setting it makes the first run
 # self-sufficient.
 # It stays overridable, and runtime.env (loaded with override=True)
-# still wins, so the Setup tab remains authoritative.
+# still wins, so Settings remains authoritative.
 # ==============================================================
 # ==============================================================
 # .env — the checkout's own configuration file.
@@ -636,7 +633,7 @@ PY
 #     3. the defaults below
 #
 # which matches how the server itself loads it: python-dotenv's plain
-# load_dotenv() fills only what the environment left unset. The Setup tab's
+# load_dotenv() fills only what the environment left unset. Settings'
 # runtime.env and secrets.env are loaded with override=True and beat all
 # three, so the tab stays authoritative for anything it manages.
 # ==============================================================
@@ -704,7 +701,7 @@ write_env_file() {
 # Quirq configuration, created by install.sh on first run.
 #
 # Edit, then re-run ./install.sh to apply. Variables exported in your shell
-# still win over this file, and the Setup tab's runtime.env / secrets.env
+# still win over this file, and Settings' runtime.env / secrets.env
 # override both.
 #
 # Gitignored, and never rewritten once it exists.
@@ -734,7 +731,7 @@ QUIRQ_WATCHER_SOURCE_MODE=${QUIRQ_WATCHER_SOURCE_MODE}
 # QUIRQ_TERMINAL_ENABLED=0
 
 # --- Credentials ---
-# Uncomment and fill in, or configure them through the Setup tab instead.
+# Uncomment and fill in, or configure them through Settings instead.
 # Leave them commented rather than blank: an empty value overrides the
 # server's own default with an empty string.
 # ANTHROPIC_API_KEY=
@@ -789,7 +786,7 @@ start_server() {
         mv "${state_root}/quirq.log" "$log_file"
     fi
 
-    printf '\n▶️  Starting Quirq: http://localhost:%s/space/\n\n' "$PORT"
+    printf '\n▶️  Starting Quirq: http://localhost:%s/\n\n' "$PORT"
     printf '    Logs:  %s\n' "$log_file"
     printf '    Press Ctrl-C to stop.\n\n'
     print_restart_hint
@@ -819,7 +816,7 @@ print_restart_hint() {
             "$LAUNCH_DIR" "$INSTALL_URL" "$ref_prefix"
     else
         printf '    Start again later:  cd %s && ./install.sh\n' "$REPO_DIR"
-        printf '    Update:             Setup tab → Update, or git pull --ff-only, then start again\n\n'
+        printf '    Update:             Settings → Updates & server, or git pull --ff-only, then start again\n\n'
     fi
 }
 
@@ -881,6 +878,11 @@ main() {
 
     mkdir -p "$projects_root"
     prepare_state_root "$anchor_dir" "$state_root"
+
+    # The pages Space serves (install/ui-build.json names the build). Space runs
+    # without them and fetches them at its next start, so this never stops it.
+    QUIRQ_STATE_ROOT="$state_root" "$VENV_PYTHON" -m app.services.ui_build install ||
+        printf "The UI wasn't installed; Space fetches it when it starts.\n"
 
     printf '\nQuirq source: %s (%s)\nXO projects: %s\nQuirq state: %s\n' \
         "$REPO_DIR" "$source_label" "$projects_root" "$state_root"

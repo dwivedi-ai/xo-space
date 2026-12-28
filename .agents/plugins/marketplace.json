@@ -8,7 +8,7 @@
       "name": "quirq",
       "source": {
         "source": "local",
-        "path": "./plugins/quirq"
+        "path": "./plugins/codex"
       },
       "policy": {
         "installation": "AVAILABLE",

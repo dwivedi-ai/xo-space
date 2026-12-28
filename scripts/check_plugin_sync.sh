@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Claude Code plugin (plugin/) and the Codex plugin (plugins/quirq/)
+# The Claude Code plugin (plugins/claude_code/) and the Codex plugin (plugins/codex/)
 # share discovery logic that must not drift. Run from the repo root; exits
 # non-zero with a diff when the copies disagree.
 set -u
@@ -14,7 +14,7 @@ compare() {
     fi
 }
 
-compare plugin/scripts/discover.sh plugins/quirq/scripts/discover.sh
+compare plugins/claude_code/scripts/discover.sh plugins/codex/scripts/discover.sh
 
 if [ "$fail" -eq 0 ]; then
     printf 'Plugin bundles in sync.\n'

@@ -1,0 +1,115 @@
+{
+ "start": [
+  "thread switch time",
+  "install pointer",
+  "state layout migration",
+  "ui writer key",
+  "agent setup",
+  "template runtime install",
+  "shared dependencies",
+  "sign-in from the start link",
+  "rclone check",
+  "gnupg check",
+  "bundled skills",
+  "start startup skills",
+  "start gateway reconcile",
+  "xo.json",
+  "start xo.json status",
+  "start usage",
+  "start usage sync",
+  "tier migration",
+  "start github poller",
+  "start connections poller",
+  "start watcher",
+  "start storage upkeep",
+  "start relay poller",
+  "start advisory",
+  "start file events",
+  "start file watch",
+  "start engine",
+  "  listeners: Bus",
+  "  preparers: Worktrees",
+  "  checks: IntegrityWatch",
+  "  notes: Replacement, PersonEdits, SinceLastTurn",
+  "  conversation: Conversation",
+  "runtime policy",
+  "default runtime install",
+  "start chats",
+  "start agent jobs",
+  "start Worktrees",
+  "start Made",
+  "start FileVersions",
+  "start Summaries",
+  "start LateShares",
+  "start IntegrityWatch",
+  "start stream",
+  "exit signals taken",
+  "start loop watchdog"
+ ],
+ "stop": [
+  "stop loop watchdog",
+  "stop advisory",
+  "stop stream",
+  "exit signals given back",
+  "stop Worktrees",
+  "stop Made",
+  "stop FileVersions",
+  "stop file watch",
+  "stop file events",
+  "stop Summaries",
+  "stop LateShares",
+  "stop IntegrityWatch",
+  "stop agent jobs",
+  "stop chats",
+  "stop engine",
+  "stop terminals",
+  "stop launchpad runs",
+  "stop clones",
+  "stop usage",
+  "stop usage sync",
+  "stop storage upkeep",
+  "stop watcher",
+  "stop relay poller",
+  "stop startup skills",
+  "stop xo.json status",
+  "stop github poller",
+  "stop connections poller",
+  "stop gateway reconcile"
+ ],
+ "registered": [
+  [
+   "gateway reconcile",
+   {
+    "finishes_by_design": true
+   }
+  ],
+  [
+   "usage",
+   {}
+  ],
+  [
+   "usage sync",
+   {}
+  ],
+  [
+   "github poller",
+   {}
+  ],
+  [
+   "connections poller",
+   {}
+  ],
+  [
+   "watcher",
+   {}
+  ],
+  [
+   "relay poller",
+   {}
+  ]
+ ],
+ "handlers": {
+  "before a worktree goes": 1,
+  "after a turn": 1
+ }
+}

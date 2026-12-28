@@ -504,7 +504,7 @@ run_dev() {
         log_warn "No .env found; using safe local defaults"
         log "Copy .env.example to .env when you need runtime or connector settings"
     fi
-    log "Starting development server at http://${dev_host}:${dev_port}/space/"
+    log "Starting development server at http://${dev_host}:${dev_port}/"
     log "Press Ctrl+C to stop"
 
     cd "$SCRIPT_DIR" || return 1

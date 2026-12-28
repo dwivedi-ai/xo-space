@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Route-parity guard for the agent-modular broker."""
+"""Route-parity guard for the agent-modular broker, and for the routes other programs call.
+
+``promised_routes.csv`` lists those routes; one with an ``agent`` is only that
+agent's. A route leaves the list only once nothing calls it any more."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
@@ -16,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent
 # scripts/ — the repo root has to go on the path before `utils` resolves.
 sys.path.insert(0, str(REPO))
 
-from utils.commands import run_sync  # noqa: E402
+from app.core.commands import run_sync  # noqa: E402
 
 # Emitted inside the subprocess: the app's OpenAPI paths plus whatever this
 # agent's own routes.py contributes, so the parent can check one against the
@@ -26,16 +30,24 @@ import contextlib, io, json, warnings
 warnings.simplefilter("ignore")
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     import server
-    from services.cowork_agent.adapters.loader import try_load_capability
+    from app.agents.shared.loader import try_load_capability
     mod = try_load_capability("routes")
     router = getattr(mod, "router", None) if mod else None
     own = sorted({r.path for r in getattr(router, "routes", [])}) if router is not None else []
-print(json.dumps({"paths": sorted(server.app.openapi()["paths"]), "own": own}))
+    paths = server.app.openapi()["paths"]
+    calls = {f"{method.upper()} {path}" for path, methods in paths.items() for method in methods}
+    todo = [server.app]
+    while todo:                     # sockets aren't in the API description
+        item = todo.pop()
+        if type(item).__name__ == "APIWebSocketRoute":
+            calls.add(f"WS {item.path}")
+        todo += getattr(getattr(item, "original_router", item), "routes", None) or []
+print(json.dumps({"paths": sorted(paths), "own": own, "calls": sorted(calls)}))
 """
 
 
 def discover_agents() -> list[str]:
-    d = REPO / "config" / "agents"
+    d = REPO / "app" / "agents"
     return sorted(
         p.name
         for p in d.iterdir()
@@ -45,8 +57,14 @@ def discover_agents() -> list[str]:
 
 def is_runtime(agent: str) -> bool:
     """A manifest with a ``boot_rank`` runs storm threads; one without is an exception."""
-    manifest = json.loads((REPO / "config" / "agents" / agent / "manifest.json").read_text(encoding="utf-8"))
+    manifest = json.loads((REPO / "app" / "agents" / agent / "manifest.json").read_text(encoding="utf-8"))
     return manifest.get("boot_rank") is not None
+
+
+def promised(agent: str) -> set[str]:
+    """``METHOD path`` of every route other programs call on a Space with this agent."""
+    with open(REPO / "scripts" / "promised_routes.csv", encoding="utf-8", newline="") as rows:
+        return {f"{row['method']} {row['path']}" for row in csv.DictReader(rows) if row["agent"] in ("", agent)}
 
 
 def probe(agent: str, roots: Path) -> dict:
@@ -112,6 +130,10 @@ def main() -> int:
 
     for a in agents:
         expected = core | own[a]
+        gone = sorted(promised(a) - set(data[a]["calls"]))
+        if gone:
+            failures.append(f"{a}: {len(gone)} route(s) that other programs call are gone:\n    "
+                            + "\n    ".join(gone))
         missing = expected - sets[a]
         extra = sets[a] - expected
         if missing:
@@ -125,14 +147,14 @@ def main() -> int:
             # owned route.
             failures.append(
                 f"{a}: {len(extra)} path(s) present but not in core and not "
-                f"declared by adapters/{a}/routes.py:\n    "
+                f"declared by app/agents/{a}/routes.py:\n    "
                 + "\n    ".join(sorted(extra))
             )
 
     # Runtimes' surfaces are dispatched per call; only an exception mounts a routes.py at boot.
     for a in agents:
         if own[a] and is_runtime(a):
-            failures.append(f"{a}: a runtime ships adapters/{a}/routes.py; serve it per call from a core router")
+            failures.append(f"{a}: a runtime ships app/agents/{a}/routes.py; serve it per call from a core router")
 
     # An agent-owned route must not appear under any other agent.
     for a in agents:

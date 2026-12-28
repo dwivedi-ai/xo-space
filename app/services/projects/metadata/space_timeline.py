@@ -1,0 +1,33 @@
+"""``~/.quirq/projects/timeline.jsonl``: the multiplexed workspace timeline."""
+
+from __future__ import annotations
+
+from typing import Iterable
+
+from app.core.paths.project_layout import workspace_timeline_path
+from app.core.storage.atomic_write import append_jsonl
+
+
+def apply(events: Iterable[dict], *, project_id: str) -> bool:
+    """Append timeline-schema events tagged with ``project_id`` to
+    the workspace timeline.
+
+    ``events`` is a list of already-rendered timeline event dicts
+    (the per-project ``timeline`` sink's output — same shape it
+    wrote to its own ``timeline.jsonl``). We add ``project_id`` to
+    each line, append, and return whether anything was written.
+
+    No rotation at the workspace tier today — workspace traffic is
+    smaller (events × projects, but with high overlap on quiet
+    periods).
+    """
+    lines = []
+    for ev in events:
+        if isinstance(ev, dict):
+            tagged = dict(ev)
+            tagged["project_id"] = project_id
+            lines.append(tagged)
+    if not lines:
+        return False
+    append_jsonl(workspace_timeline_path(), lines)
+    return True

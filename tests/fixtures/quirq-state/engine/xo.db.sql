@@ -1,6 +1,6 @@
 -- The sample of ~/.quirq/engine/xo.db, as text (a binary database is never
 -- committed). Load it into an empty file with `sqlite3 xo.db < xo.db.sql`.
--- Its schema must match services/cowork_agent/storm/store/schema.sql exactly:
+-- Its schema must match app/db/schema.sql exactly:
 -- tests/test_storm_store.py fails until both agree.
 
 PRAGMA user_version = 14;
@@ -515,7 +515,7 @@ CREATE TABLE integrity_baselines (
 -- ── the founder's records (v3, record design v2) ───────────────────────────
 
 -- The founder's saved choice for one scope, set only by the founder, and
--- only through storm/records/intents.py: each change writes its `intent`
+-- only through app/db/repositories/intents.py: each change writes its `intent`
 -- event and its ledger entry in the same transaction. `run` holds the work
 -- in a scope (stopped or paused); `paid` says whether a pool may go past its
 -- plan (never or ask; no row means never). `scope_id` is '' for the space,
@@ -537,7 +537,7 @@ CREATE TABLE intents (
 );
 
 -- One entry per change to a record the founder relies on, chained by hash
--- (storm/records/ledger.py). `record` names what changed
+-- (app/db/repositories/ledger.py). `record` names what changed
 -- (intent:<scope>:<scope_id>:<key>, goal:<id>, task:<id>, result:<id>,
 -- timer:<id> or lease:<id>);
 -- `row_sha256` is the hash of its row as written (of null for a removal);
@@ -565,7 +565,7 @@ END;
 
 -- What the founder asked for, with an end time (v3, W5): set by a coordinator
 -- with set_goal, citing the founder's own message in this chat (`cites`,
--- checked by the server), and only through storm/records/goals.py, which
+-- checked by the server), and only through app/db/repositories/goals.py, which
 -- writes its `goal` event and its ledger entry in the same transaction. A
 -- goal is never edited in place, only moved forward by a state change.
 -- `asked_by` is founder or the session (cse_…) that asked; a retried
@@ -591,7 +591,7 @@ CREATE INDEX goals_by_chat ON goals (chat_id, state);
 -- or result. `asked_by` is founder when the thread's root (`thread_ts`, the
 -- citation) is the founder's own message, else the session that asked.
 -- `last_report` is the thread's latest report, as reported, which wakes no
--- one. Written only through storm/records/tasks.py, with its event and its
+-- one. Written only through app/db/repositories/tasks.py, with its event and its
 -- ledger entry.
 CREATE TABLE tasks (
     id           TEXT PRIMARY KEY,
@@ -633,7 +633,7 @@ END;
 -- the session ran (`cli-default` when it ran its CLI's default and that
 -- couldn't be named); `cost_usd` is the session's spend through its last
 -- finished turn (null when no turn reported one). Written only through
--- storm/records/results.py, with its event and its ledger entry.
+-- app/db/repositories/results.py, with its event and its ledger entry.
 CREATE TABLE results (
     id           TEXT PRIMARY KEY,
     task_id      TEXT NOT NULL REFERENCES tasks (id),
@@ -659,7 +659,7 @@ CREATE INDEX results_by_task ON results (task_id, created_at);
 -- (`approved_by`: founder, or the review item). armed → fired, cancelled, or
 -- expired (its task or goal ended); an `every` stays armed, `due_at` moved to
 -- its next slot. `fired` is its last fire as recorded. Written only through
--- storm/records/timers.py, with its event and its ledger entry.
+-- app/db/repositories/timers.py, with its event and its ledger entry.
 CREATE TABLE timers (
     id           TEXT PRIMARY KEY,
     kind         TEXT NOT NULL CHECK (kind IN ('at', 'every', 'on')),
@@ -697,7 +697,7 @@ CREATE INDEX timers_on_event ON timers (event) WHERE state = 'armed';
 -- the process that uses the thing (by default the session's own CLI process;
 -- pid and start ticks name one process for good within a boot). Released by
 -- its holder, when that process exits, when it expires, or when its task or
--- goal ends (`released_why`). Written only through storm/records/leases.py,
+-- goal ends (`released_why`). Written only through app/db/repositories/leases.py,
 -- with its event and its ledger entry.
 CREATE TABLE leases (
     id                 TEXT PRIMARY KEY,

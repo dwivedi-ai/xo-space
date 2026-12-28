@@ -1,0 +1,22 @@
+# What Space itself uses. The reasons are in requirements.txt at the top of the repo.
+# Not here: gunicorn, requests and mcp (nothing that is shipped imports them).
+#
+# Two packages are only published as source, so the lock can't hold a ready-made file for them:
+# xo-launchpad (not on PyPI) and pysher (composio needs it). Both are plain Python;
+# install/python-build.json pins them and build.py copies them in.
+#
+# After a change here, write the lock again, then check that python-build.json has the pysher it wants:
+#   uv pip compile --universal --python-version 3.14 --generate-hashes --no-emit-package pysher \
+#     install/requirements.in -o install/requirements.lock
+fastapi>=0.141.1
+uvicorn[standard]>=0.27.0
+pydantic>=2.5.0
+python-dotenv>=1.0.0
+httpx>=0.26.0
+websockets>=13.0
+watchfiles>=1.0
+tzdata>=2024.1
+python-multipart>=0.0.20
+Pillow>=11.3.0
+PyYAML>=6.0
+composio>=0.18,<0.19

@@ -177,6 +177,20 @@ check "secrets/ survives uninstall; the rest of the state root goes" "$state6" "
 case "$kept6" in *"credentials in $W/ws6/.quirq/secrets"*) ok "the summary names the kept credentials";;
   *) bad "the summary names the kept credentials" "$kept6";; esac
 
+# ---- the newer installer took this state root over: it stays --------------
+make_install "$W/ws7"
+cp "$SRC" "$W/ws7/xo-space/uninstall.sh"
+printf '#!/bin/sh\ntouch "%s"\n' "$W/stopped7" > "$W/ws7/xo-space/cowork-api.sh"
+chmod +x "$W/ws7/xo-space/cowork-api.sh"
+mkdir -p "$W/ws7/.quirq/install" "$W/home7/.argus" "$W/tmp7"
+echo '{}' > "$W/ws7/.quirq/install/settings.json"
+kept7="$( cd "$W/ws7" && HOME="$W/home7" PORT=59999 QUIRQ_DAEMON_TMPDIR="$W/tmp7" \
+          XO_PROJECTS_ROOT="$W/ws7" QUIRQ_STATE_ROOT="$W/ws7/.quirq" \
+          bash ./xo-space/uninstall.sh --yes 2>&1 )" || bad "uninstall beside a newer install exits 0" "$kept7"
+state7="$([ -e "$W/ws7/xo-space" ] && echo checkout || echo nocheckout)|$([ -f "$W/ws7/.quirq/state.json" ] && echo state || echo nostate)"
+state7="$state7|$([ -e "$W/stopped7" ] && echo stopped || echo running)|$([ -e "$W/home7/.argus" ] && echo argus || echo noargus)"
+check "a newer install keeps its state, its server and ~/.argus" "$state7" "nocheckout|state|running|argus"
+
 # ---- summary ---------------------------------------------------------------
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
